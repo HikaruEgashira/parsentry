@@ -18,7 +18,7 @@ allowed-tools: Bash(parsentry:*) Read Write Edit Agent Glob Grep TaskCreate Task
 # Parsentry
 
 Parsentry runs on this machine. Its state (scans, tasks, runs, activity) is in the local
-store that the web screen (`bun web/src/server.ts`, http://127.0.0.1:8765) renders. You are
+store that the web screen (`bun web/src/server.ts`, http://127.0.0.1:8766) renders. You are
 the harness: parsentry prints what to do, you do it, parsentry checks it.
 
 ## Goal

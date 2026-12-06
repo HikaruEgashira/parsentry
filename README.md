@@ -112,7 +112,14 @@ changed inputs rebuild the model from the previous one and the report lists new 
 The local screen for the same state, loopback only.
 
 ```bash
-cd web && PARSENTRY_BIN=$(which parsentry) bun src/server.ts     # http://127.0.0.1:8765
+cd web && PARSENTRY_BIN=$(which parsentry) bun src/server.ts     # http://127.0.0.1:8766
+```
+
+Keep it running on macOS (launchd, restarted on exit and at login):
+
+```bash
+scripts/install-launchd.sh             # builds the worker, loads dev.parsentry.web
+scripts/install-launchd.sh uninstall
 ```
 
 - **Dashboard** — scans, evaluations, tokens and cost; start a scan from paths, repositories, or uploaded files and folders.

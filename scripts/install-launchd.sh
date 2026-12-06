@@ -1,0 +1,65 @@
+#!/bin/sh
+# Keep the parsentry local screen running: render launchd/*.plist.in with this
+# checkout's path and this machine's tool paths into ~/Library/LaunchAgents and
+# (re)load them. Scans it starts run detached with the harnesses on PATH.
+#
+#   scripts/install-launchd.sh            # build the worker, install and load
+#   scripts/install-launchd.sh uninstall  # unload and remove
+#
+# Overrides: PARSENTRY_BUN, PARSENTRY_BIN (default: this checkout's release build),
+# PARSENTRY_HOME, PARSENTRY_PORT (8766), PARSENTRY_LABEL_PREFIX (dev.parsentry).
+set -eu
+repo_root=$(cd "$(dirname "$0")/.." && pwd)
+dest="$HOME/Library/LaunchAgents"
+prefix=${PARSENTRY_LABEL_PREFIX:-dev.parsentry}
+domain="gui/$(id -u)"
+
+unload() {
+  launchctl bootout "$domain/$1" 2>/dev/null || true
+  i=0; while launchctl print "$domain/$1" >/dev/null 2>&1 && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done
+}
+
+if [ "${1:-}" = uninstall ]; then
+  for tmpl in "$repo_root"/launchd/*.plist.in; do
+    label="$prefix.$(basename "$tmpl" .plist.in)"
+    unload "$label"
+    rm -f "$dest/$label.plist"
+    echo "removed $label"
+  done
+  exit 0
+fi
+
+need() { p=$(command -v "$1" 2>/dev/null) || { echo "install-launchd: $1 not found on PATH" >&2; exit 1; }; echo "$p"; }
+bun=${PARSENTRY_BUN:-$(need bun)}
+if [ -z "${PARSENTRY_BIN:-}" ]; then
+  (cd "$repo_root" && cargo build --release --locked -q)
+  bin="$repo_root/target/release/parsentry"
+else
+  bin=$PARSENTRY_BIN
+fi
+home=${PARSENTRY_HOME:-"$HOME/Library/Application Support/parsentry"}
+port=${PARSENTRY_PORT:-8766}
+mkdir -p "$dest" "$home/logs"
+"$bin" setup >/dev/null || echo "install-launchd: warning: TLC is not ready (needs Java); scans will report Not Run" >&2
+
+# launchd starts with a minimal PATH: carry the harnesses (claude, codex), java and git over.
+path="$(dirname "$bun"):$(dirname "$bin")"
+for t in claude codex java git pdftotext; do
+  p=$(command -v "$t" 2>/dev/null) && path="$path:$(dirname "$p")"
+done
+path="$path:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+esc() { printf '%s' "$1" | sed -e 's/[&#\\]/\\&/g'; }
+for tmpl in "$repo_root"/launchd/*.plist.in; do
+  label="$prefix.$(basename "$tmpl" .plist.in)"
+  out="$dest/$label.plist"
+  unload "$label"
+  sed -e "s#@LABEL@#$(esc "$label")#g" -e "s#@REPO_ROOT@#$(esc "$repo_root")#g" \
+    -e "s#@BUN@#$(esc "$bun")#g" -e "s#@PARSENTRY_BIN@#$(esc "$bin")#g" \
+    -e "s#@PARSENTRY_HOME@#$(esc "$home")#g" -e "s#@PORT@#$port#g" -e "s#@PATH@#$(esc "$path")#g" \
+    "$tmpl" > "$out"
+  plutil -lint "$out" >/dev/null
+  launchctl bootstrap "$domain" "$out"
+  echo "loaded $label -> $out"
+done
+echo "parsentry web: http://127.0.0.1:$port (logs: $home/logs)"

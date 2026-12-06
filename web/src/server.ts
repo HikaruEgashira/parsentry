@@ -28,7 +28,7 @@ function defaultHome(env: NodeJS.ProcessEnv) {
 export function configFromEnv(env = process.env): Config {
   return {
     host: env.PARSENTRY_HOST ?? "127.0.0.1",
-    port: Number(env.PARSENTRY_PORT ?? 8765),
+    port: Number(env.PARSENTRY_PORT ?? 8766),
     home: defaultHome(env),
     bin: env.PARSENTRY_BIN ?? "parsentry",
   };
