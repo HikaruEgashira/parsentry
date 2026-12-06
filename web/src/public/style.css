@@ -256,3 +256,15 @@ button.pnode:hover { background: var(--muted); }
 .bc-text .md { flex: 1; min-width: 0; }
 .report { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .report .md { flex: 1; min-width: 0; }
+
+/* Findings grouped by requirement / threat / asset / … with counts */
+.fgroup { border-top: 1px solid var(--border); }
+.fgroup > summary { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; cursor: pointer; list-style: none; }
+.fgroup > summary::-webkit-details-marker { display: none; }
+.fgroup > summary::before { content: "›"; color: var(--muted-foreground); width: 12px; transition: transform .15s; }
+.fgroup[open] > summary::before { transform: rotate(90deg); }
+.fgroup .gl { flex: 1; min-width: 0; }
+.fgroup .gc { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.fgroup .gc b { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.glevels { display: inline-flex; gap: 4px; }
+.fgroup > .finding { margin-left: 18px; }
