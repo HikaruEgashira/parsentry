@@ -60,6 +60,12 @@ type Activity = {
   is_error: number;
   summary: string;
 };
+type AssetResult = {
+  asset: { id: string; kind: string; name: string; service?: string | null; location?: { artifact: string; locator: string } | null; personal_data: { handles: boolean; categories: string[]; operations: string[] }; description?: string };
+  result: string;
+  verdicts: { asset: string; requirement: string; verdict: string; evidence: string; artifact?: string | null; line?: number | null }[];
+  findings: string[];
+};
 type Detail = {
   scan: Scan;
   model: any;
@@ -69,6 +75,7 @@ type Detail = {
   tasks: Task[];
   runs: Run[];
   feedback: { finding: string; verdict: string; note: string }[];
+  assets: AssetResult[] | null;
   frameworks: { framework: string; criterion: string; title: string; result: string; requirements: string[] }[] | null;
 };
 
@@ -197,6 +204,26 @@ pass: "合格",
 "Discovering…": "探索中…",
 "Candidate": "候補",
 "Frameworks": "フレームワーク",
+"assets": "資産",
+"Assets": "資産",
+"Personal data": "個人情報",
+"Personal data only": "個人情報を扱う資産のみ",
+"Kinds": "種類",
+"Evidence": "根拠",
+"Location": "場所",
+"No requirement applies to this asset.": "この資産に適用される要件はありません。",
+"No asset inventory. It is built when the inputs contain code, IaC or interface definitions.": "資産の一覧はありません。入力にコード・IaC・API 定義があるときに作られます。",
+"complies": "適合",
+"violates": "不適合",
+"unknown": "不明",
+"Not Applicable": "適用なし",
+"service": "サービス",
+"endpoint": "エンドポイント",
+"table": "テーブル",
+"queue": "キュー",
+"bucket": "バケット",
+"job": "ジョブ",
+"function": "関数",
 "frameworks": "フレームワーク",
 "Criterion": "基準",
 "addressed": "件に対応",
@@ -256,7 +283,7 @@ const TONE: Record<string, string> = {
   Failed: "t-err", error: "t-err", failed: "t-err", critical: "t-err", high: "t-err", violation: "t-err",
   "Needs Review": "t-warn", warning: "t-warn", medium: "t-warn", waiting: "t-warn", failover: "t-warn", stopped: "t-warn", canceled: "t-muted",
   Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
-  running: "t-info", "Not Addressed": "t-warn", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
+  running: "t-info", "Not Addressed": "t-warn", violates: "t-err", complies: "t-ok", unknown: "t-warn", "Not Applicable": "t-muted", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
 };
 const badge = (s: string | null | undefined) => h("span", { class: `badge ${TONE[s ?? ""] ?? "t-muted"}` }, s ? t(s) : "—");
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
@@ -513,8 +540,9 @@ async function scanPage(id: string) {
       findings: d.findings?.length,
       sessions: d.tasks.length || undefined,
       threats: d.model?.threats?.length,
+      assets: d.assets?.length,
     };
-    const tabs = ["overview", "frameworks", "findings", "sessions", "threats", "spec", "activity", "outputs"];
+    const tabs = ["overview", "assets", "frameworks", "findings", "sessions", "threats", "spec", "activity", "outputs"];
     body.replaceChildren(
       h(
         "div",
@@ -535,6 +563,8 @@ async function scanPage(id: string) {
         return findingsView(d, id, refresh);
       case "frameworks":
         return frameworksView(d);
+      case "assets":
+        return assetsView(d);
       case "sessions":
         return sessionsView();
       case "threats":
@@ -685,6 +715,63 @@ function overview(d: Detail): Node {
       ),
     ),
   );
+}
+
+let assetsPdOnly = false;
+function assetsView(d: Detail): Node {
+  const all = d.assets ?? [];
+  if (!all.length) return h("div", { class: "card empty" }, t("No asset inventory. It is built when the inputs contain code, IaC or interface definitions."));
+  const wrap = h("div", { class: "grid" });
+  const draw = () => {
+    const rows = all.filter((a) => !assetsPdOnly || a.asset.personal_data.handles);
+    const kinds = [...new Set(all.map((a) => a.asset.kind))];
+    const pd = all.filter((a) => a.asset.personal_data.handles);
+    const toggle = h("label", { style: "display:flex;gap:6px;align-items:center;margin:0;font-weight:400" }, h("input", { type: "checkbox", checked: assetsPdOnly, onchange: (e: Event) => ((assetsPdOnly = (e.target as HTMLInputElement).checked), draw()) }), t("Personal data only"));
+    wrap.replaceChildren(
+      h(
+        "div",
+        { class: "kpis" },
+        ...([
+          [t("Assets"), String(all.length)],
+          [t("Personal data"), `${pd.length}`],
+          [t("Failed"), String(all.filter((a) => a.result === "Failed").length)],
+          [t("Kinds"), kinds.join(", ")],
+        ] as [string, string][]).map(([l, v]) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v", style: "font-size:15px" }, v))),
+      ),
+      card(
+        t("Assets"),
+        h(
+          "div",
+          {},
+          ...rows.map((a) =>
+            h(
+              "details",
+              { class: "finding", style: "display:block" },
+              h(
+                "summary",
+                { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0;color:var(--foreground)" },
+                badge(a.result),
+                h("span", { class: "badge plain" }, t(a.asset.kind)),
+                h("b", { class: "mono" }, a.asset.name),
+                a.asset.personal_data.handles ? h("span", { class: "badge t-warn" }, `${t("Personal data")}: ${a.asset.personal_data.categories.join(", ")}`) : null,
+                a.asset.service ? h("span", { class: "sub" }, a.asset.service) : null,
+                a.asset.location ? h("span", { class: "sub mono" }, `${a.asset.location.artifact} ${a.asset.location.locator}`) : null,
+              ),
+              a.verdicts.length
+                ? table(
+                    [t("Requirement"), t("Result"), t("Evidence"), t("Location")],
+                    a.verdicts.map((v) => [h("b", { class: "mono" }, v.requirement), badge(v.verdict), v.evidence, v.artifact ? h("code", {}, `${v.artifact}${v.line ? `:${v.line}` : ""}`) : "—"]),
+                  )
+                : h("p", { class: "sub" }, t("No requirement applies to this asset.")),
+            ),
+          ),
+        ),
+        toggle,
+      ),
+    );
+  };
+  draw();
+  return wrap;
 }
 
 function frameworksView(d: Detail): Node {

@@ -58,6 +58,10 @@ pub struct Requirement {
     /// External framework references, e.g. `SOC2:CC8.1`.
     #[serde(default)]
     pub mappings: Vec<String>,
+    /// Inventory assets the requirement applies to: asset or service ids,
+    /// `kind:<kind>` (e.g. `kind:table`), or `personal-data`.
+    #[serde(default)]
+    pub applies_to: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

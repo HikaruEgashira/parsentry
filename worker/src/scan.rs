@@ -13,6 +13,7 @@
 use crate::events::Events;
 use crate::findings::{self, Finding, ModelRun, Review};
 use crate::input::{self, Artifact, Kind};
+use crate::inventory::{self, AssetReview, Inventory};
 use crate::model::ThreatModel;
 use crate::{prompt, report, tlc};
 use anyhow::{Context, Result};
@@ -93,6 +94,64 @@ impl Scan {
         let corpus = self.ingest()?;
         let corpus_key = key_of(corpus.iter().map(|a| format!("{} {}", a.id, a.sha256)));
 
+        // ---- inventory ---------------------------------------------------
+        // Enumerate assets (services, endpoints, tables, …) from code, IaC and
+        // interface definitions, with how each handles personal data.
+        let has_code = corpus.iter().any(|a| {
+            matches!(
+                a.kind,
+                Kind::Source | Kind::Infrastructure | Kind::Interface | Kind::Manifest
+            )
+        });
+        let inventory: Option<Inventory> = if has_code {
+            let path = self.p("inventory.json");
+            let loaded = path.is_file().then(|| {
+                std::fs::read_to_string(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|t| Ok(serde_json::from_str::<Inventory>(&t)?))
+            });
+            let errors: Vec<String> = match &loaded {
+                None => vec![],
+                Some(Err(e)) => vec![format!("inventory.json does not parse: {e}")],
+                Some(Ok(i)) => i.validate(),
+            };
+            let ok_key = |k: &str| read(&self.p(k)).as_deref() == Some(&corpus_key);
+            match loaded {
+                Some(Ok(i))
+                    if errors.is_empty()
+                        && (ok_key("inventory.key") || ok_key("inventory.pending_key")) =>
+                {
+                    std::fs::write(self.p("inventory.key"), &corpus_key)?;
+                    Some(i)
+                }
+                _ => {
+                    std::fs::write(self.p("inventory.pending_key"), &corpus_key)?;
+                    let text = prompt::inventory(
+                        &self.workdir,
+                        &prompt::corpus_table(&corpus, &self.p("text")),
+                        &path,
+                        &errors,
+                        &self.rerun,
+                    ) + &self.extra();
+                    self.events.emit(
+                        "phase",
+                        serde_json::json!({ "phase": "inventory", "errors": errors }),
+                    );
+                    return Ok(Step::Agent {
+                        phase: "inventory",
+                        prompts: vec![self.task("inventory", text, "inventory.prompt.md")?],
+                    });
+                }
+            }
+        } else {
+            None
+        };
+        // The model depends on the inventory too.
+        let corpus_key = match &inventory {
+            Some(i) => key_of([corpus_key, serde_json::to_string(i)?].into_iter()),
+            None => corpus_key,
+        };
+
         // ---- model -------------------------------------------------------
         let model_path = self.model_dir().join("threat-model.json");
         let accepted = read(&self.p("model.key"));
@@ -146,7 +205,12 @@ impl Scan {
                     errors: &errors,
                     previous: prev.is_file().then_some(prev.as_path()),
                     rerun: &self.rerun,
-                }) + &crate::frameworks::prompt_section(&self.frameworks)
+                }) + &prompt::inventory_note(
+                    inventory
+                        .as_ref()
+                        .map(|_| self.p("inventory.json"))
+                        .as_deref(),
+                ) + &crate::frameworks::prompt_section(&self.frameworks)
                     + &self.extra();
                 self.events.emit(
                     "phase",
@@ -270,6 +334,67 @@ impl Scan {
                 file: dir.join("prompt.md"),
             });
         }
+        // Asset reviews: per service, does each asset comply with each requirement
+        // that applies to it? Runs in the same parallel round as conformance.
+        let mut asset_reviews: Vec<AssetReview> = Vec::new();
+        if let Some(inv) = &inventory {
+            for (group, assets) in inv.groups() {
+                let items: Vec<(&inventory::Asset, Vec<&crate::model::Requirement>)> = assets
+                    .iter()
+                    .map(|a| (*a, inventory::applicable(&model, a)))
+                    .filter(|(_, r)| !r.is_empty())
+                    .collect();
+                if items.is_empty() {
+                    continue;
+                }
+                let dir = self.p(&format!("assets/{}", sanitize(&group)));
+                std::fs::create_dir_all(&dir)?;
+                let locs: Vec<&str> = items
+                    .iter()
+                    .filter_map(|(a, _)| a.location.as_ref().map(|l| l.artifact.as_str()))
+                    .collect();
+                let k = key_of(
+                    std::iter::once(serde_json::to_string(
+                        &items
+                            .iter()
+                            .map(|(a, r)| {
+                                (a, r.iter().map(|x| (&x.id, &x.text)).collect::<Vec<_>>())
+                            })
+                            .collect::<Vec<_>>(),
+                    )?)
+                    .chain(
+                        corpus
+                            .iter()
+                            .filter(|a| locs.contains(&a.id.as_str()))
+                            .map(|a| a.sha256.clone()),
+                    ),
+                );
+                let result = dir.join("result.json");
+                let done = read(&dir.join("prompt.key")).as_deref() == Some(&k)
+                    && read(&result)
+                        .and_then(|s| serde_json::from_str::<AssetReview>(&s).ok())
+                        .is_some()
+                    && newer(&result, &dir.join("prompt.md"));
+                if done {
+                    asset_reviews.push(serde_json::from_str(&read(&result).unwrap())?);
+                    continue;
+                }
+                let paths: Vec<(String, String)> = corpus
+                    .iter()
+                    .filter(|a| locs.contains(&a.id.as_str()))
+                    .map(|a| (a.id.clone(), a.path.display().to_string()))
+                    .collect();
+                let text = prompt::asset_review(&group, &items, &paths, &result) + &self.extra();
+                std::fs::write(dir.join("prompt.md"), &text)?;
+                std::fs::write(dir.join("prompt.key"), &k)?;
+                let _ = std::fs::remove_file(&result);
+                pending.push(Task {
+                    id: format!("assets-{}", sanitize(&group)),
+                    prompt: text,
+                    file: dir.join("prompt.md"),
+                });
+            }
+        }
         if !pending.is_empty() {
             self.events.emit("phase", serde_json::json!({ "phase": "conformance", "pending": pending.iter().map(|t| &t.id).collect::<Vec<_>>() }));
             return Ok(Step::Agent {
@@ -284,6 +409,12 @@ impl Scan {
         let mut all = findings::from_checks(&model, &check.runs);
         for (id, r) in &reviews {
             all.extend(findings::from_review(&model, id, r));
+        }
+        let assets = inventory
+            .as_ref()
+            .map(|inv| findings::assets(&model, inv, &asset_reviews, &mut all));
+        if let Some(a) = &assets {
+            std::fs::write(self.p("assets.json"), serde_json::to_string_pretty(a)?)?;
         }
         // People's triage wins: a finding marked false positive no longer counts.
         if let Some(store) = &self.events.store {
@@ -325,7 +456,15 @@ impl Scan {
                 &model, &results, &fw, version, &now,
             ))?,
         )?;
-        let md = report::markdown(&model, &results, &all, previous.as_deref(), &fw, &self.lang);
+        let md = report::markdown(
+            &model,
+            &results,
+            &all,
+            previous.as_deref(),
+            &fw,
+            assets.as_deref(),
+            &self.lang,
+        );
         std::fs::write(self.p("report.md"), &md)?;
         for f in &all {
             self.events.emit("finding", serde_json::to_value(f)?);

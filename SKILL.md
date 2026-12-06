@@ -46,6 +46,12 @@ the work directory other than the ones a prompt tells you to write.
 
 ## Phases
 
+- **inventory** — Enumerate the system's assets from code, IaC and interface definitions:
+  services, every endpoint (`METHOD /path`, GraphQL operations, webhooks, consumers), every
+  database table, queues, buckets, jobs, functions, secrets. For each, record whether it handles
+  personal data, which categories, which operations, and where it is defined. Be exhaustive for
+  endpoints and tables; never invent assets the inputs do not show. Grep for routers, decorators,
+  ORM models, migrations and IaC resources rather than reading files one by one.
 - **model** — Write `threat-model.json` and the TLA+ modules and configs. If the prompt lists
   problems with the current model, fix every one in a single pass.
   - Model the design the inputs describe, including the paths they mention in passing
@@ -56,7 +62,10 @@ the work directory other than the ones a prompt tells you to write.
     implementation to make TLC pass.** A violation is the result the user needs.
 - **fix** — Only syntax, undefined symbols, unbounded state spaces and mismatched constants.
   The same "never weaken" rule applies.
-- **conformance** — The output lists one prompt file per threat. Launch one subagent per
+- **conformance** — The output lists one prompt file per threat and one per service of the
+  inventory (`assets-<service>`): the latter asks, for each asset and each requirement that applies
+  to it (for example a privacy policy's collection, retention, sharing, deletion and access rules),
+  whether the asset complies, violates or cannot be told, with the artifact and line as evidence. Launch one subagent per
   prompt, in parallel, named `parsentry_<threat id>_conformance` (lowercase, `_` for other
   characters). Open each brief with the goal and pass the prompt file path rather than its
   text. Each subagent writes the result file its prompt names. You own their results: read
@@ -71,7 +80,8 @@ tell the user:
 1. The evaluation (Passed / Failed / Needs Review / Not Run counts).
 2. Each Failed requirement: the violated property and its counterexample in one sentence
    (the steps that lead to the violation), and whether conformance confirmed it in code.
-3. Non-conformances with `artifact:line`.
+3. Non-conformances with `artifact:line`, and the assets that fail — especially those handling
+   personal data — with the requirement each one violates.
 4. What evidence is missing (Needs Review), so the user knows what to provide next.
 
 Point to `findings.sarif.json` and `evaluation-log.yaml` for tooling, and to the web screen for

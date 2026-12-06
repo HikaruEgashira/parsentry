@@ -1,0 +1,24 @@
+{
+  "system": "Example Notes",
+  "summary": "A Flask API storing accounts and notes in SQLite. Its privacy policy limits collection to email and display name, logs to 30 days, forbids sharing, and promises deletion and owner-only access.",
+  "requirements": [
+    { "id": "PP-1", "text": "Collect only email address and display name, only to provide the account.", "source": { "artifact": "privacy-service/privacy-policy.md", "locator": "PP-1" }, "applies_to": ["personal-data"], "mappings": ["SOC2:C1"] },
+    { "id": "PP-2", "text": "Delete access logs containing IP addresses after 30 days.", "source": { "artifact": "privacy-service/privacy-policy.md", "locator": "PP-2" }, "applies_to": ["access-logs"] },
+    { "id": "PP-3", "text": "Do not provide personal information to third parties.", "source": { "artifact": "privacy-service/privacy-policy.md", "locator": "PP-3" }, "applies_to": ["kind:endpoint"] },
+    { "id": "PP-4", "text": "Delete personal information without delay when the account is deleted.", "source": { "artifact": "privacy-service/privacy-policy.md", "locator": "PP-4" }, "applies_to": ["delete-user", "users"] },
+    { "id": "PP-5", "text": "Only the account owner can read their profile and notes.", "source": { "artifact": "privacy-service/privacy-policy.md", "locator": "PP-5" }, "applies_to": ["kind:endpoint"], "mappings": ["SOC2:CC6.1"] }
+  ],
+  "threats": [
+    { "id": "T1", "title": "Any caller reads any profile", "description": "GET /users/<id> has no authentication.", "severity": "high", "stride": ["Information disclosure"], "assets": ["get-user", "users"], "requirements": ["PP-5"], "properties": ["OnlyOwnerReads"], "cwe": ["CWE-639"] }
+  ],
+  "specs": [{ "module": "spec/Notes.tla", "level": "implementation", "sources": ["privacy-service/src/app.py"], "models": [
+    { "config": "spec/Notes.cfg", "expect": "pass" },
+    { "config": "spec/Reachable.cfg", "expect": "violation", "property": "NoRead" } ] }],
+  "traceability": [
+    { "requirement": "PP-1", "properties": [], "reason": "data fields, checked per asset" },
+    { "requirement": "PP-2", "properties": [], "reason": "retention job, checked per asset" },
+    { "requirement": "PP-3", "properties": [], "reason": "outbound calls, checked per asset" },
+    { "requirement": "PP-4", "properties": [], "reason": "deletion behaviour, checked per asset" },
+    { "requirement": "PP-5", "properties": ["OnlyOwnerReads"] }
+  ]
+}

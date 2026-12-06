@@ -298,3 +298,121 @@ pub fn context(lang: &str, lessons: &[(String, String, String, String)]) -> Stri
     }
     s
 }
+
+pub fn inventory(
+    workdir: &Path,
+    corpus: &str,
+    out: &Path,
+    errors: &[String],
+    rerun: &str,
+) -> String {
+    let mut s = format!(
+        "# Parsentry: asset inventory\n\n\
+You are enumerating the assets of the system so each one can be evaluated against the requirements \
+(controls, privacy policy, specifications). Read the code, IaC and interface definitions below.\n\n\
+## Inputs\n\nThe corpus index is at {workdir}/corpus.json.\n{corpus}\n\
+## Enumerate\n\n\
+- **service** — each deployable unit (web app, API, worker, function app). Other assets name it in `service`.\n\
+- **endpoint** — every externally or internally reachable entry point: HTTP routes (method + path), GraphQL \
+operations, gRPC methods, webhooks, CLI commands, message consumers. Use `METHOD /path` as the name.\n\
+- **table** — every database table / collection / index, from schemas, migrations, ORM models and IaC.\n\
+- **queue**, **bucket**, **job**, **function**, **secret**, **other** — message queues and topics, object \
+storage, scheduled jobs, serverless functions, secrets and keys.\n\n\
+For every asset decide whether it handles **personal data** — information about an identifiable person \
+(name, email, phone, address, birthdate, IP address, device id, location, payment, health, government id, \
+free text written by users). List the `categories` and the `operations` it performs \
+(collect | store | read | transmit | share | delete). Point `location` at the artifact and line that \
+defines the asset. Be exhaustive for endpoints and tables; do not invent assets the inputs do not show.\n\n\
+## Output\n\nWrite {out} as JSON:\n\n```json\n{{\n  \"assets\": [\n    {{ \"id\": \"api\", \"kind\": \"service\", \"name\": \"api\", \"description\": \"…\" }},\n    \
+{{ \"id\": \"post-signup\", \"kind\": \"endpoint\", \"name\": \"POST /signup\", \"service\": \"api\",\n      \
+\"location\": {{ \"artifact\": \"<artifact id>\", \"locator\": \"line 12\" }},\n      \
+\"personal_data\": {{ \"handles\": true, \"categories\": [\"email\", \"name\"], \"operations\": [\"collect\", \"store\"] }} }},\n    \
+{{ \"id\": \"users\", \"kind\": \"table\", \"name\": \"users\", \"service\": \"api\", \"personal_data\": {{ \"handles\": true, \"categories\": [\"email\"], \"operations\": [\"store\"] }} }}\n  ]\n}}\n```\n",
+        workdir = workdir.display(),
+        out = out.display(),
+    );
+    if !errors.is_empty() {
+        let _ = write!(
+            s,
+            "\n## Fix these problems in the current inventory\n\n- {}\n",
+            errors.join("\n- ")
+        );
+    }
+    let _ = write!(
+        s,
+        "\n## When done\n\n{}\n",
+        next(
+            rerun,
+            "and follow its output until it prints PARSENTRY_SCAN_COMPLETE"
+        )
+    );
+    s
+}
+
+/// Added to the model prompt when an inventory exists.
+pub fn inventory_note(path: Option<&Path>) -> String {
+    let Some(p) = path else { return String::new() };
+    format!(
+        "\n## Assets\n\nThe asset inventory is at {}. Use asset ids in threats' `assets`. For every requirement \
+that applies to particular assets, set `applies_to` to asset or service ids, `kind:<kind>` (e.g. `kind:table`, \
+`kind:endpoint`) or `personal-data` (every asset that handles personal data). Requirements from a privacy \
+policy — purposes of collection, data minimisation, retention, third-party sharing, cross-border transfer, \
+access, correction and deletion requests, consent, security of processing — normally apply to `personal-data`. \
+Each asset is then reviewed against the requirements that apply to it.\n",
+        p.display()
+    )
+}
+
+pub fn asset_review(
+    group: &str,
+    items: &[(&crate::inventory::Asset, Vec<&crate::model::Requirement>)],
+    paths: &[(String, String)],
+    out: &Path,
+) -> String {
+    let mut s = format!(
+        "# Parsentry: asset review — {group}\n\n\
+For each asset below and each requirement listed under it, decide from the code whether the asset \
+**complies**, **violates** or the inputs do not let you tell (**unknown**). Trace the data: what each \
+endpoint accepts, stores, returns and forwards; which columns a table keeps and for how long; who can \
+read it. A violation needs concrete evidence (the artifact and line, and what happens). Use unknown \
+rather than guessing.\n\n## Assets\n\n"
+    );
+    for (a, reqs) in items {
+        let pd = if a.personal_data.handles {
+            format!(
+                "personal data: {} ({})",
+                a.personal_data.categories.join(", "),
+                a.personal_data.operations.join(", ")
+            )
+        } else {
+            "no personal data recorded".into()
+        };
+        let loc = a
+            .location
+            .as_ref()
+            .map(|l| format!(" — {} {}", l.artifact, l.locator))
+            .unwrap_or_default();
+        let _ = writeln!(
+            s,
+            "### `{}` {} `{}`{loc}\n\n{pd}. {}\n",
+            a.id, a.kind, a.name, a.description
+        );
+        for r in reqs {
+            let _ = writeln!(s, "- {}: {}", r.id, r.text);
+        }
+        s.push('\n');
+    }
+    let _ = write!(s, "## Read\n\n");
+    for (id, p) in paths {
+        let _ = writeln!(s, "- `{id}` → {p}");
+    }
+    let _ = write!(
+        s,
+        "\nFollow imports, handlers, ORM models and migrations as needed.\n\n## Output\n\nWrite {} as JSON, \
+one verdict per asset × requirement listed above:\n\n```json\n{{ \"verdicts\": [\n  {{ \"asset\": \"post-signup\", \
+\"requirement\": \"PP-2\", \"verdict\": \"violates\", \"evidence\": \"stores birthdate, which the policy does not list\", \
+\"artifact\": \"<artifact id>\", \"line\": 21 }}\n] }}\n```\n",
+        out.display()
+    );
+    s
+}

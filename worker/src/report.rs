@@ -192,9 +192,34 @@ pub fn markdown(
     findings: &[Finding],
     previous: Option<&[Finding]>,
     frameworks: &[crate::frameworks::CriterionResult],
+    assets: Option<&[crate::inventory::AssetResult]>,
     lang: &str,
 ) -> String {
     let mut s = markdown_en(model, results, findings, previous);
+    if let Some(assets) = assets {
+        s += "\n## Assets\n\n| Asset | Kind | Personal data | Result | Violations |\n|---|---|---|---|---|\n";
+        for a in assets {
+            let pd = if a.asset.personal_data.handles {
+                a.asset.personal_data.categories.join(", ")
+            } else {
+                "—".into()
+            };
+            let bad: Vec<&str> = a
+                .verdicts
+                .iter()
+                .filter(|v| v.verdict == "violates")
+                .map(|v| v.requirement.as_str())
+                .collect();
+            s += &format!(
+                "| {} | {} | {} | {} | {} |\n",
+                cell(&a.asset.name),
+                a.asset.kind,
+                cell(&pd),
+                a.result,
+                bad.join(", ")
+            );
+        }
+    }
     if !frameworks.is_empty() {
         s += "\n## Frameworks\n\n| Framework | Addressed | Passed | Failed | Needs Review | Not Addressed criteria |\n|---|---|---|---|---|---|\n";
         let mut by: BTreeMap<&str, Vec<&crate::frameworks::CriterionResult>> = BTreeMap::new();
@@ -247,6 +272,10 @@ fn localize_ja(s: &str) -> String {
             "## 脅威\n\n| 脅威 | 深刻度 | STRIDE | 性質 |",
         ),
         ("## Changes since the previous run", "## 前回からの変化"),
+        (
+            "## Assets\n\n| Asset | Kind | Personal data | Result | Violations |",
+            "## 資産\n\n| 資産 | 種類 | 個人情報 | 結果 | 不適合の要件 |",
+        ),
         (
             "## Frameworks\n\n| Framework | Addressed | Passed | Failed | Needs Review | Not Addressed criteria |",
             "## フレームワーク\n\n| フレームワーク | 対応済み | 適合 | 不適合 | 要確認 | 未対応の基準 |",
@@ -397,6 +426,7 @@ mod tests {
                 line: Some(3),
             }),
             cwe: vec!["CWE-284".into()],
+            assets: vec![],
         };
         let v = sarif(&[f], "4.0.0");
         let r = &v["runs"][0]["results"][0];

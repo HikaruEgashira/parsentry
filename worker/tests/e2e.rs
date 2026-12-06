@@ -234,3 +234,64 @@ fn invalid_model_is_sent_back_with_errors() {
     assert!(s.contains("Fix these problems"), "{s}");
     assert!(s.contains("requirements is empty"));
 }
+
+#[test]
+fn privacy_policy_is_evaluated_per_asset() {
+    if !tlc_available() {
+        if std::env::var("CI").is_ok() {
+            panic!("TLC must be available in CI");
+        }
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let r = root();
+    let out = bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg("--agent")
+        .arg(r.join("tests/fixtures/fake-agent.sh"))
+        .arg(r.join("examples/privacy-service"))
+        .env("FIXTURE", r.join("tests/fixtures/privacy-service"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let assets: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(work.path().join("assets.json")).unwrap())
+            .unwrap();
+    let a = |id: &str| {
+        assets
+            .iter()
+            .find(|x| x["asset"]["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    // Assets that handle personal data are evaluated against the policy, one verdict per requirement.
+    assert_eq!(a("users")["asset"]["personal_data"]["handles"], true);
+    assert_eq!(a("users")["result"], "Failed");
+    assert_eq!(a("get-notes")["result"], "Passed");
+    assert_eq!(a("notes")["result"], "Not Applicable");
+    let v = a("get-user")["verdicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["requirement"] == "PP-5")
+        .unwrap()
+        .clone();
+    assert_eq!(v["verdict"], "violates");
+    // The code-level spec finds the same breach as a counterexample.
+    let findings: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(work.path().join("findings.json")).unwrap())
+            .unwrap();
+    assert!(findings.iter().any(
+        |f| f["rule"] == "spec/property-violated" && f["spec"]["property"] == "OnlyOwnerReads"
+    ));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["rule"] == "asset/violation" && f["assets"][0] == "access-logs")
+    );
+}

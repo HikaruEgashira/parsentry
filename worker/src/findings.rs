@@ -27,6 +27,9 @@ pub struct Finding {
     pub location: Option<Location>,
     #[serde(default)]
     pub cwe: Vec<String>,
+    /// Inventory assets the finding is about.
+    #[serde(default)]
+    pub assets: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -70,6 +73,8 @@ pub mod rules {
     pub const UNTRACED: &str = "trace/requirement-without-property";
     pub const UNMITIGATED: &str = "model/threat-without-property";
     pub const CONFORMANCE: &str = "impl/nonconformance";
+    pub const ASSET_VIOLATION: &str = "asset/violation";
+    pub const ASSET_UNKNOWN: &str = "asset/unverified";
 }
 
 fn fp(parts: &[&str]) -> String {
@@ -154,6 +159,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     trace: r.result.trace.clone(),
                     location: None,
                     cwe: vec![],
+                    assets: vec![],
                 });
             }
             (Expect::Violation, Outcome::Pass) => {
@@ -173,6 +179,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     trace: vec![],
                     location: None,
                     cwe: vec![],
+                    assets: vec![],
                 });
             }
             (Expect::Violation, Outcome::Violation)
@@ -191,6 +198,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     trace: r.result.trace.clone(),
                     location: None,
                     cwe: vec![],
+                    assets: vec![],
                 });
             }
             (_, Outcome::Error) | (_, Outcome::Unavailable) => {
@@ -211,6 +219,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     trace: vec![],
                     location: None,
                     cwe: vec![],
+                    assets: vec![],
                 });
             }
             _ => {}
@@ -240,6 +249,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                 trace: vec![],
                 location: None,
                 cwe: vec![],
+                assets: vec![],
             });
         }
         for p in &t.properties {
@@ -256,6 +266,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     trace: vec![],
                     location: None,
                     cwe: vec![],
+                    assets: vec![],
                 });
             }
         }
@@ -274,6 +285,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                 trace: vec![],
                 location: None,
                 cwe: t.cwe.clone(),
+                assets: vec![],
             });
         }
     }
@@ -306,6 +318,81 @@ fn property_index(model: &ThreatModel) -> BTreeMap<&str, Vec<String>> {
         }
     }
     m
+}
+
+/// Asset results, and a finding per violated (error) or unverifiable (note)
+/// asset × requirement. Violations fail the requirement in the evaluation.
+pub fn assets(
+    model: &ThreatModel,
+    inv: &crate::inventory::Inventory,
+    reviews: &[crate::inventory::AssetReview],
+    all: &mut Vec<Finding>,
+) -> Vec<crate::inventory::AssetResult> {
+    let verdicts: Vec<&crate::inventory::Verdict> =
+        reviews.iter().flat_map(|r| r.verdicts.iter()).collect();
+    for v in &verdicts {
+        let (rule, level) = match v.verdict.as_str() {
+            "violates" => (rules::ASSET_VIOLATION, "error"),
+            "complies" => continue,
+            _ => (rules::ASSET_UNKNOWN, "note"),
+        };
+        let name = inv
+            .assets
+            .iter()
+            .find(|a| a.id == v.asset)
+            .map(|a| a.name.as_str())
+            .unwrap_or(&v.asset);
+        let req = model
+            .requirement(&v.requirement)
+            .map(|r| r.text.trim_end_matches(['.', '。']).to_string())
+            .unwrap_or_default();
+        all.push(Finding {
+            id: fp(&[rule, &v.asset, &v.requirement]),
+            rule: rule.into(),
+            level: level.into(),
+            title: format!("{name} — {}: {req}", v.requirement),
+            message: v.evidence.clone(),
+            requirements: vec![v.requirement.clone()],
+            threats: vec![],
+            spec: None,
+            trace: vec![],
+            location: v.artifact.clone().map(|a| Location {
+                artifact: a,
+                line: v.line,
+            }),
+            cwe: vec![],
+            assets: vec![v.asset.clone()],
+        });
+    }
+    inv.assets
+        .iter()
+        .map(|a| {
+            let mine: Vec<crate::inventory::Verdict> = verdicts
+                .iter()
+                .filter(|v| v.asset == a.id)
+                .map(|v| (*v).clone())
+                .collect();
+            let threats: Vec<&str> = model
+                .threats
+                .iter()
+                .filter(|t| t.assets.contains(&a.id))
+                .map(|t| t.id.as_str())
+                .collect();
+            crate::inventory::AssetResult {
+                result: crate::inventory::result_of(&mine).into(),
+                findings: all
+                    .iter()
+                    .filter(|f| {
+                        f.assets.contains(&a.id)
+                            || f.threats.iter().any(|t| threats.contains(&t.as_str()))
+                    })
+                    .map(|f| f.id.clone())
+                    .collect(),
+                verdicts: mine,
+                asset: a.clone(),
+            }
+        })
+        .collect()
 }
 
 /// What the agent writes for a conformance review of one threat.
@@ -362,6 +449,7 @@ pub fn from_review(model: &ThreatModel, threat_id: &str, review: &Review) -> Vec
                     line: f.line,
                 }),
                 cwe: f.cwe.clone(),
+                assets: vec![],
             }
         })
         .collect()

@@ -37,7 +37,7 @@ export function configFromEnv(env = process.env): Config {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Files under a scan's work directory the API may serve. */
 const SERVABLE =
-  /^(report\.md|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
+  /^(report\.md|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -196,12 +196,13 @@ export function createServer(cfg: Config) {
     const row = one<ScanRow>("SELECT * FROM scans WHERE id = $id", { id });
     if (!row) return json({ error: "not found" }, 404);
     const wd = row.workdir;
-    const [model, findings, evaluation, check, frameworks] = await Promise.all([
+    const [model, findings, evaluation, check, frameworks, assets] = await Promise.all([
       readJson(join(wd, "model/threat-model.json")),
       readJson(join(wd, "findings.json")),
       readJson(join(wd, "evaluation.json")),
       readJson(join(wd, "check.json")),
       readJson(join(wd, "frameworks.json")),
+      readJson(join(wd, "assets.json")).then((a) => a ?? readJson(join(wd, "inventory.json")).then((i: any) => i?.assets?.map((asset: any) => ({ asset, result: "Not Run", verdicts: [], findings: [] })) ?? null)),
     ]);
     const tasks = all("SELECT * FROM tasks WHERE scan = $id ORDER BY phase, id", { id });
     const feedback = all("SELECT finding, verdict, note FROM feedback WHERE scan = $id", { id });
@@ -209,7 +210,7 @@ export function createServer(cfg: Config) {
       "SELECT id, task, phase, profile, model, started, ended, latency_ms, status, input_tokens, output_tokens, cache_read, cache_write, cost_usd, error FROM runs WHERE scan = $id ORDER BY id",
       { id },
     );
-    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback, frameworks });
+    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback, frameworks, assets });
   }
 
   async function serveFile(id: string, rel: string): Promise<Response> {

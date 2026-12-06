@@ -6,6 +6,7 @@ mod findings;
 mod frameworks;
 mod harness;
 mod input;
+mod inventory;
 mod model;
 mod prompt;
 mod report;
