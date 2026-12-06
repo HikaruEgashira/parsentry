@@ -290,11 +290,16 @@ fn real_main() -> Result<()> {
             json,
             explain,
         } => {
-            let roots = if roots.is_empty() {
+            let roots: Vec<PathBuf> = if roots.is_empty() {
                 discover::ghq_root().into_iter().collect()
             } else {
                 roots
             };
+            if roots.is_empty() {
+                eprintln!(
+                    "local: no root found (set GHQ_ROOT, `git config --global ghq.root`, or pass --root); only GitHub is searched"
+                );
+            }
             let opts = discover::Options {
                 roots,
                 owners,
@@ -312,6 +317,16 @@ fn real_main() -> Result<()> {
             let report = discover::discover(&opts, &mut |l| eprintln!("{l}"));
             let found = &report.candidates;
             let (new, updated) = discover::save(&store, found)?;
+            let dupes: Vec<Vec<String>> = report
+                .skipped
+                .iter()
+                .filter(|s| s.reason == "duplicate")
+                .map(|s| vec![s.input.clone()])
+                .collect();
+            let withdrawn = store.withdraw_drafts(&dupes)?;
+            if withdrawn > 0 {
+                eprintln!("drafts: withdrew {withdrawn} duplicate checkouts");
+            }
             if json {
                 println!(
                     "{}",
@@ -325,7 +340,7 @@ fn real_main() -> Result<()> {
                     );
                 }
                 println!(
-                    "\n{} examined: {} candidates ({new} new drafts, {updated} refreshed); passed over: {} below score {}, {} stale (> {} days), {} unreadable, {} beyond the limit, {} waiting for API budget",
+                    "\n{} examined: {} candidates ({new} new drafts, {updated} refreshed); passed over: {} below score {}, {} stale (> {} days), {} unreadable, {} beyond the limit, {} waiting for API budget, {} duplicate checkouts",
                     report.examined,
                     found.len(),
                     report.count("below-score"),
@@ -335,6 +350,7 @@ fn real_main() -> Result<()> {
                     report.count("unreadable"),
                     report.count("truncated"),
                     report.count("budget"),
+                    report.count("duplicate"),
                 );
                 let near: Vec<_> = report
                     .skipped
