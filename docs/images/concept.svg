@@ -1,55 +1,69 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 520" width="1100" height="520" font-family="Geist, Inter, Helvetica Neue, Arial, sans-serif">
+<style>.cam{transform-origin:0 0;animation:cam 16s cubic-bezier(.65,0,.35,1) infinite}@keyframes cam{0%,8%{transform:none}14.1%,25.5%{transform:translate(11.4px,175.1px) scale(1.632)}31.6%,43.0%{transform:translate(71.6px,-167.7px) scale(1.450)}49.1%,60.5%{transform:translate(-777.2px,-195.3px) scale(1.543)}66.6%,78.0%{transform:translate(-739.5px,-466.4px) scale(1.632)}86%,100%{transform:none}}@keyframes h0{0%,8.9%{}14.1%,25.5%{stroke:var(--hc);stroke-width:2.5px}29.5%,100%{}}.s0{animation:h0 16s ease-in-out infinite}@keyframes h1{0%,26.4%{}31.6%,43.0%{stroke:var(--hc);stroke-width:2.5px}47.0%,100%{}}.s1{animation:h1 16s ease-in-out infinite}@keyframes h2{0%,43.9%{}49.1%,60.5%{stroke:var(--hc);stroke-width:2.5px}64.5%,100%{}}.s2{animation:h2 16s ease-in-out infinite}@keyframes h3{0%,61.4%{}66.6%,78.0%{stroke:var(--hc);stroke-width:2.5px}82.0%,100%{}}.s3{animation:h3 16s ease-in-out infinite}.spark{stroke-dasharray:6 94;stroke-dashoffset:100;animation:spark 1.8s linear infinite}@keyframes spark{to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.cam,.hl,.spark{animation:none}.spark{display:none}}</style>
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#a1a1a1"/></marker></defs>
-<rect x="30" y="24" width="250" height="56" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect width="100%" height="100%" fill="none"/><g class="cam">
+<rect x="30" y="24" width="250" height="56" rx="10" class="hl s0" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(100.3 41.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></g>
 <text x="132.3" y="57.5" font-size="16" font-weight="600" fill="#0a0a0a">Discovery</text>
 <path d="M 280 52 L 380 52" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 280 52 L 380 52" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
 <text x="330.0" y="42.0" text-anchor="middle" font-size="13" fill="#737373">drafts</text>
-<rect x="380" y="24" width="250" height="56" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect x="380" y="24" width="250" height="56" rx="10" class="hl s0" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(463.2 41.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></g>
 <text x="495.2" y="57.5" font-size="16" font-weight="600" fill="#0a0a0a">Inputs</text>
 <path d="M 505 80 L 505 140" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
-<rect x="30" y="140" width="250" height="56" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<path d="M 505 80 L 505 140" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="30" y="140" width="250" height="56" rx="10" class="hl s1" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(57.3 157.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></g>
 <text x="89.3" y="173.5" font-size="16" font-weight="600" fill="#0a0a0a">Controls · Policies</text>
-<rect x="30" y="214" width="250" height="56" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect x="30" y="214" width="250" height="56" rx="10" class="hl s1" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(53.0 231.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></g>
 <text x="85.0" y="247.5" font-size="16" font-weight="600" fill="#0a0a0a">Designs · Frameworks</text>
-<rect x="30" y="320" width="250" height="56" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect x="30" y="320" width="250" height="56" rx="10" class="hl s1" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(96.0 337.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></g>
 <text x="128.0" y="353.5" font-size="16" font-weight="600" fill="#0a0a0a">Code · IaC</text>
-<rect x="30" y="394" width="250" height="56" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect x="30" y="394" width="250" height="56" rx="10" class="hl s1" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(61.6 411.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></g>
 <text x="93.6" y="427.5" font-size="16" font-weight="600" fill="#0a0a0a">Endpoints · Tables</text>
-<rect x="380" y="140" width="250" height="130" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect x="380" y="140" width="250" height="130" rx="10" class="hl s1" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(446.0 194.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 4H6l6 8-6 8h12"/></g>
 <text x="478.0" y="210.5" font-size="16" font-weight="600" fill="#0a0a0a">Properties</text>
-<rect x="380" y="320" width="250" height="130" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect x="380" y="320" width="250" height="130" rx="10" class="hl s1" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(450.3 374.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9z"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></g>
 <text x="482.3" y="390.5" font-size="16" font-weight="600" fill="#0a0a0a">Code spec</text>
 <path d="M 280 168 L 380 190" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 280 168 L 380 190" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
 <path d="M 280 242 L 380 220" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 280 242 L 380 220" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
 <path d="M 280 348 L 380 370" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 280 348 L 380 370" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
 <path d="M 280 422 L 380 400" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
-<rect x="710" y="255" width="170" height="80" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<path d="M 280 422 L 380 400" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="710" y="255" width="170" height="80" rx="10" class="hl s2" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(723.1 284.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14 16 9"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></g>
 <text x="755.1" y="300.5" font-size="16" font-weight="600" fill="#0a0a0a">Model checker</text>
 <path d="M 630 205 L 710 280" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 630 205 L 710 280" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
 <path d="M 630 385 L 710 310" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
-<rect x="950" y="150" width="130" height="56" rx="10" fill="#ffffff" stroke="#009966" stroke-width="1.5"/>
+<path d="M 630 385 L 710 310" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="950" y="150" width="130" height="56" rx="10" class="hl s2" style="--hc:#009966" fill="#ffffff" stroke="#009966" stroke-width="1.5"/>
 <g transform="translate(977.5 167.0) scale(0.9167)" fill="none" stroke="#009966" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></g>
 <text x="1009.5" y="183.5" font-size="16" font-weight="600" fill="#009966">Proof</text>
-<rect x="925" y="384" width="170" height="56" rx="10" fill="#ffffff" stroke="#e7000b" stroke-width="1.5"/>
+<rect x="925" y="384" width="170" height="56" rx="10" class="hl s2" style="--hc:#e7000b" fill="#ffffff" stroke="#e7000b" stroke-width="1.5"/>
 <g transform="translate(933.8 401.0) scale(0.9167)" fill="none" stroke="#e7000b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></g>
 <text x="965.8" y="417.5" font-size="16" font-weight="600" fill="#e7000b">Counterexample</text>
 <path d="M 880 280 L 950 180" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 880 280 L 950 180" pathLength="100" class="spark" fill="none" stroke="#009966" stroke-width="2.5" stroke-linecap="round"/>
 <text x="915.0" y="220.0" text-anchor="middle" font-size="13" fill="#009966">passed</text>
 <path d="M 880 310 L 940 384" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 880 310 L 940 384" pathLength="100" class="spark" fill="none" stroke="#e7000b" stroke-width="2.5" stroke-linecap="round"/>
 <text x="910.0" y="337.0" text-anchor="middle" font-size="13" fill="#e7000b">failed</text>
-<rect x="800" y="460" width="180" height="50" rx="10" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
+<rect x="800" y="460" width="180" height="50" rx="10" class="hl s3" style="--hc:#0a0a0a" fill="#ffffff" stroke="#e5e5e5" stroke-width="1.5"/>
 <g transform="translate(848.2 474.0) scale(0.9167)" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></g>
 <text x="880.2" y="490.5" font-size="16" font-weight="600" fill="#0a0a0a">Triage</text>
 <path d="M 1010 440 L 980 470" fill="none" stroke="#a1a1a1" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M 1010 440 L 980 470" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
 <path d="M 800 485 Q 640 500 505 450" fill="none" stroke="#a1a1a1" stroke-width="1.5" stroke-dasharray="6 6" marker-end="url(#ar)"/>
+<path d="M 800 485 Q 640 500 505 450" pathLength="100" class="spark" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linecap="round"/>
 <text x="640" y="496" text-anchor="middle" font-size="13" fill="#737373">lessons</text>
-</svg>
+</g></svg>

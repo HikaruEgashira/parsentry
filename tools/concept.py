@@ -32,12 +32,18 @@ W, H = 1100, 520
 out = []
 a = out.append
 a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="Geist, Inter, Helvetica Neue, Arial, sans-serif">')
+STAGES = []  # (focus rect, box titles) — the camera visits each in turn.
+CYCLE = 16  # seconds
+a("<style>@@STYLE@@</style>")
 a(f'<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="{ARROW}"/></marker></defs>')
+a('<rect width="100%" height="100%" fill="none"/><g class="cam">')
 
 
 def box(x, y, w, h, title, icon, tone=None):
     color = tone or INK
-    a(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="{FILL}" stroke="{tone or BORDER}" stroke-width="1.5"/>')
+    sid = next((i for i, (_, names) in enumerate(STAGES) if title in names), None)
+    cls = f' class="hl s{sid}" style="--hc:{color}"' if sid is not None else ""
+    a(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10"{cls} fill="{FILL}" stroke="{tone or BORDER}" stroke-width="1.5"/>')
     # icon + title, centred as a group
     tw = len(title) * 8.6
     gx = x + (w - (22 + 10 + tw)) / 2
@@ -50,11 +56,19 @@ def arrow(x1, y1, x2, y2, text="", dash=False, curve=None, tone=None):
     d = f"M {x1} {y1} " + (f"Q {curve[0]} {curve[1]} {x2} {y2}" if curve else f"L {x2} {y2}")
     dash_attr = ' stroke-dasharray="6 6"' if dash else ""
     a(f'<path d="{d}" fill="none" stroke="{ARROW}" stroke-width="1.5"{dash_attr} marker-end="url(#ar)"/>')
+    # a spark travelling along the edge: the affordance of flow
+    a(f'<path d="{d}" pathLength="100" class="spark" fill="none" stroke="{tone or INK}" stroke-width="2.5" stroke-linecap="round"/>')
     if text:
         lx, ly = (curve[0], curve[1] - 4) if curve else ((x1 + x2) / 2, (y1 + y2) / 2 - 10)
         a(f'<text x="{lx}" y="{ly}" text-anchor="middle" font-size="13" fill="{tone or MUTED}">{text}</text>')
 
 
+STAGES[:] = [
+    ((20, 14, 620, 76), {"Discovery", "Inputs"}),
+    ((20, 130, 620, 330), {"Controls · Policies", "Designs · Frameworks", "Code · IaC", "Endpoints · Tables", "Properties", "Code spec"}),
+    ((620, 140, 480, 310), {"Model checker", "Proof", "Counterexample"}),
+    ((480, 370, 620, 150), {"Triage"}),
+]
 box(30, 24, 250, 56, "Discovery", "search")
 arrow(280, 52, 380, 52, "drafts")
 box(380, 24, 250, 56, "Inputs", "files")
@@ -81,5 +95,31 @@ arrow(880, 310, 940, 384, "failed", tone=BAD)
 box(800, 460, 180, 50, "Triage", "loop")
 arrow(1010, 440, 980, 470)
 arrow(800, 485, 505, 450, "lessons", dash=True, curve=(640, 500))
-a("</svg>")
-print("\n".join(out))
+a("</g></svg>")
+
+
+def style():
+    # camera: whole view → each stage (hold) → whole view
+    n = len(STAGES)
+    seg = 70 / n  # % of cycle spent on stages; rest is the overview
+    cam, frames = [], ["0%,8%{transform:none}"]
+    for i, ((x, y, w, h), _) in enumerate(STAGES):
+        s = min(W / w, H / h, 2.2) * 0.92
+        tx, ty = W / 2 - s * (x + w / 2), H / 2 - s * (y + h / 2)
+        t0 = 8 + i * seg + seg * 0.35
+        t1 = 8 + (i + 1) * seg
+        frames.append(f"{t0:.1f}%,{t1:.1f}%{{transform:translate({tx:.1f}px,{ty:.1f}px) scale({s:.3f})}}")
+        hi = f"{t0:.1f}%,{t1:.1f}%{{stroke:var(--hc);stroke-width:2.5px}}"
+        cam.append(f"@keyframes h{i}{{0%,{t0 - seg * 0.3:.1f}%{{}}{hi}{t1 + 4:.1f}%,100%{{}}}}.s{i}{{animation:h{i} {CYCLE}s ease-in-out infinite}}")
+    frames.append("86%,100%{transform:none}")
+    return (
+        f".cam{{transform-origin:0 0;animation:cam {CYCLE}s cubic-bezier(.65,0,.35,1) infinite}}"
+        f"@keyframes cam{{{''.join(frames)}}}"
+        + "".join(cam)
+        + ".spark{stroke-dasharray:6 94;stroke-dashoffset:100;animation:spark 1.8s linear infinite}"
+        "@keyframes spark{to{stroke-dashoffset:0}}"
+        "@media (prefers-reduced-motion:reduce){.cam,.hl,.spark{animation:none}.spark{display:none}}"
+    )
+
+
+print("\n".join(out).replace("@@STYLE@@", style()))
