@@ -103,6 +103,9 @@ enum Cmd {
         min_score: u32,
         #[arg(long, default_value_t = 50)]
         limit: usize,
+        /// At most this many GitHub file-tree requests per run (the quota is shared).
+        #[arg(long, default_value_t = 40)]
+        max_api_calls: usize,
         #[arg(long)]
         json: bool,
     },
@@ -235,6 +238,7 @@ fn real_main() -> Result<()> {
             max_age_days,
             min_score,
             limit,
+            max_api_calls,
             json,
         } => {
             let roots = if roots.is_empty() {
@@ -246,6 +250,7 @@ fn real_main() -> Result<()> {
                 roots,
                 owners,
                 github: !no_github,
+                max_api_calls,
                 max_age_days,
                 min_score,
                 limit,

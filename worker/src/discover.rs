@@ -224,6 +224,18 @@ fn gh_json(args: &[&str]) -> Option<serde_json::Value> {
     serde_json::from_slice(&o.stdout).ok()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Cached {
+    pushed_at: String,
+    score: u32,
+    signals: BTreeMap<String, Vec<String>>,
+}
+
+/// Remaining REST quota (the rate_limit endpoint itself is free).
+fn remaining() -> Option<i64> {
+    gh_json(&["api", "rate_limit"]).and_then(|v| v["resources"]["core"]["remaining"].as_i64())
+}
+
 pub struct Options {
     pub roots: Vec<PathBuf>,
     pub owners: Vec<String>,
@@ -231,6 +243,8 @@ pub struct Options {
     pub max_age_days: u64,
     pub min_score: u32,
     pub limit: usize,
+    /// At most this many file-tree requests per run.
+    pub max_api_calls: usize,
 }
 
 pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
@@ -281,6 +295,12 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
     }
 
     if opts.github {
+        let cache_path = crate::store::home().join("discover-cache.json");
+        let mut cache: BTreeMap<String, Cached> = std::fs::read_to_string(&cache_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let mut fetched = 0usize;
         let mut owners = opts.owners.clone();
         if owners.is_empty() {
             if let Some(u) =
@@ -328,19 +348,44 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
                 {
                     continue;
                 }
-                let Some(tree) =
-                    gh_json(&["api", &format!("repos/{full}/git/trees/HEAD?recursive=1")])
-                else {
-                    continue;
+                // The REST quota is shared with every tool on this account: reuse the
+                // last scoring while the repository has not been pushed, and stop
+                // fetching trees once the budget or the remaining quota runs low.
+                let pushed = r["pushedAt"].as_str().unwrap_or("").to_string();
+                let (score, signals) = match cache.get(full).filter(|c| c.pushed_at == pushed) {
+                    Some(c) => (c.score, c.signals.clone()),
+                    None => {
+                        if fetched >= opts.max_api_calls || remaining().is_some_and(|n| n < 1500) {
+                            log(&format!(
+                                "github: API budget reached; {full} and later repositories wait for the next run"
+                            ));
+                            break;
+                        }
+                        fetched += 1;
+                        let Some(tree) =
+                            gh_json(&["api", &format!("repos/{full}/git/trees/HEAD?recursive=1")])
+                        else {
+                            continue;
+                        };
+                        let paths: Vec<String> = tree["tree"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|e| e["type"] == "blob")
+                            .filter_map(|e| e["path"].as_str().map(String::from))
+                            .collect();
+                        let sc = score(&paths);
+                        cache.insert(
+                            full.to_string(),
+                            Cached {
+                                pushed_at: pushed,
+                                score: sc.0,
+                                signals: sc.1.clone(),
+                            },
+                        );
+                        sc
+                    }
                 };
-                let paths: Vec<String> = tree["tree"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|e| e["type"] == "blob")
-                    .filter_map(|e| e["path"].as_str().map(String::from))
-                    .collect();
-                let (score, signals) = score(&paths);
                 if score >= opts.min_score {
                     found.push(Candidate {
                         title: full.to_string(),
@@ -352,6 +397,9 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
                     });
                 }
             }
+        }
+        if let Ok(j) = serde_json::to_string(&cache) {
+            let _ = std::fs::write(&cache_path, j);
         }
     }
     found.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.cmp(&b.title)));
