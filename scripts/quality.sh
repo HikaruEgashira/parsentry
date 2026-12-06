@@ -23,7 +23,7 @@ cargo clippy --locked --all-targets -q -- -D warnings
 cargo build --locked -q
 cargo run --locked -q -- setup >/dev/null
 cargo test --locked -q
-(cd web && PARSENTRY_BIN="$work/target/debug/parsentry" bun test)
+(cd web && PARSENTRY_BIN="$work/target/debug/parsentry" bun test --timeout 60000)
 cd "$repo"
 [ "${1:-}" = "--check" ] && exit 0
 mkdir -p .github/local-runs

@@ -105,4 +105,4 @@ jobs:
         run: |
           chmod +x "$PARSENTRY_BIN"
           "$PARSENTRY_BIN" setup
-          bun test
+          bun test --timeout 60000

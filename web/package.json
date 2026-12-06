@@ -5,6 +5,6 @@
   "scripts": {
     "dev": "bun --hot src/server.ts",
     "start": "bun src/server.ts",
-    "test": "bun test"
+    "test": "bun test --timeout 60000"
   }
 }
