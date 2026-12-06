@@ -233,8 +233,6 @@ button.pnode:hover { background: var(--muted); }
 .pnode .pk::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--kc, var(--dim)); }
 .pnode .pl { font-weight: 500; overflow-wrap: anywhere; }
 .pnode.k-phase { font-size: 13px; }
-.pnode.st-dismissed { opacity: .55; }
-.pnode.st-dismissed .pl { text-decoration: line-through; }
 .pnode.st-confirmed { border-color: var(--border-strong); }
 .pnode.live { border-color: var(--brand); }
 .k-phase { --kc: oklch(0.55 0.02 260); }
