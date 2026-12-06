@@ -465,6 +465,10 @@ const table = (head: (string | [string, string])[], rows: Child[][]) =>
     ),
   );
 const num = (c: Child) => h("td", { class: "num" }, c);
+/** An explanation kept out of the layout: shown on hover or keyboard focus of the mark. */
+const hint = (text: string) =>
+  h("span", { class: "hint", tabindex: "0", "aria-label": text }, h("span", { class: "hint-i", "aria-hidden": "true" }, "?"), h("span", { class: "hint-pop", role: "tooltip" }, text));
+
 const card = (title: Child, body: Child, action?: Child) =>
   h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", {}, title), action ?? null), body);
 
@@ -1482,7 +1486,7 @@ function scopesCard(sc: Scopes, compact = false) {
   ]);
   const file = h("details", { class: "yaml" }, h("summary", { class: "sub" }, sc.configured ? sc.config ?? "scopes.yaml" : `${t("Defaults in force; write them to edit:")} parsentry scope init`), h("pre", {}, sc.text ?? ""));
   return card(
-    `${sc.scopes.length} ${t("Scopes")}`,
+    h("span", {}, `${sc.scopes.length} ${t("Scopes")} `, hint(`${t("Edit scopes.yaml to change what is discovered. New or changed scopes are discovered at once, every scope again every")} ${every(sc.interval)}.`)),
     h(
       "div",
       {},
@@ -1493,7 +1497,6 @@ function scopesCard(sc: Scopes, compact = false) {
       h(
         "div",
         { class: "card-b", style: "border-top:1px solid var(--border);display:grid;gap:6px" },
-        h("span", { class: "sub" }, `${t("Edit scopes.yaml to change what is discovered. New or changed scopes are discovered at once, every scope again every")} ${every(sc.interval)}.`),
         file,
       ),
     ),
