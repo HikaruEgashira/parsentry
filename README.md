@@ -56,3 +56,5 @@ infrastructure and pipelines. Parsentry closes the distance between the two.
 | Discovery | Agent sessions |
 |---|---|
 | ![Discovery](docs/images/discovery.png) | ![Sessions](docs/images/scan-sessions.png) |
+
+![Parsentry social preview](docs/images/social-preview.png)

@@ -43,3 +43,5 @@ https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKI
 | 自動探索 | エージェントのセッション |
 |---|---|
 | ![自動探索](docs/images/discovery.png) | ![セッション](docs/images/scan-sessions.png) |
+
+![Parsentry social preview](docs/images/social-preview.png)
