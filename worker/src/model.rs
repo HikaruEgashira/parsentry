@@ -168,6 +168,10 @@ pub struct Trace {
     /// (e.g. a static configuration value checked elsewhere).
     #[serde(default)]
     pub reason: String,
+    /// Deterministic checks that back the requirement without an LLM (hand-written models
+    /// only; see `verify`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::verify::Check>,
 }
 
 impl ThreatModel {
@@ -285,9 +289,9 @@ impl ThreatModel {
                     t.requirement
                 ));
             }
-            if t.properties.is_empty() && t.reason.trim().is_empty() {
+            if t.properties.is_empty() && t.reason.trim().is_empty() && t.checks.is_empty() {
                 e.push(format!(
-                    "traceability {}: no properties and no reason",
+                    "traceability {}: no properties, no checks and no reason",
                     t.requirement
                 ));
             }
@@ -297,7 +301,12 @@ impl ThreatModel {
                 e.push(format!("requirement {r} has no traceability entry"));
             }
         }
+        e.extend(crate::verify::validate(self));
         e
+    }
+
+    pub fn has_checks(&self) -> bool {
+        self.traceability.iter().any(|t| !t.checks.is_empty())
     }
 
     pub fn requirement(&self, id: &str) -> Option<&Requirement> {
@@ -403,7 +412,7 @@ mod tests {
             "spec/A.tla",
             "spec/A.cfg",
             "needs the property",
-            "no properties and no reason",
+            "no properties, no checks and no reason",
             "R2 has no traceability",
         ] {
             assert!(e.contains(needle), "missing {needle} in\n{e}");

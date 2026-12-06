@@ -17,6 +17,7 @@ mod scope;
 mod store;
 mod tlc;
 mod translate;
+mod verify;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
@@ -146,6 +147,10 @@ enum Cmd {
         /// never written or repaired by an agent (no inventory, model, fix or translate phase).
         #[arg(long, value_name = "DIR")]
         model: Option<PathBuf>,
+        /// Results of deterministic checks from CI: `terraform test -json` output, or a JSON
+        /// object `{ "<check id>": "pass" | "fail" }`. Repeatable.
+        #[arg(long, value_name = "FILE")]
+        check_results: Vec<PathBuf>,
         /// Work directory holding the scan state (default: user cache dir).
         #[arg(long, env = "PARSENTRY_WORKDIR")]
         workdir: Option<PathBuf>,
@@ -517,6 +522,7 @@ fn real_main() -> Result<()> {
         Cmd::Scan {
             inputs,
             model,
+            check_results,
             workdir,
             harness,
             agent,
@@ -556,9 +562,9 @@ fn real_main() -> Result<()> {
             let rerun = if drive {
                 String::new()
             } else if lang == "en" {
-                rerun_command(&inputs, model.as_deref(), &workdir)
+                rerun_command(&inputs, model.as_deref(), &check_results, &workdir)
             } else {
-                rerun_command(&inputs, model.as_deref(), &workdir).replacen(
+                rerun_command(&inputs, model.as_deref(), &check_results, &workdir).replacen(
                     "parsentry scan",
                     &format!("parsentry scan --lang {lang}"),
                     1,
@@ -578,6 +584,14 @@ fn real_main() -> Result<()> {
                 fetch_tlc: fetch_tlc || drive,
                 tlc_timeout: Duration::from_secs(tlc_timeout),
                 fixed_model: model,
+                check_results: check_results
+                    .iter()
+                    .map(|p| {
+                        p.canonicalize()
+                            .map_err(|e| anyhow::anyhow!("--check-results {}: {e}", p.display()))
+                    })
+                    .collect::<Result<_>>()?,
+                verified: Default::default(),
             };
             let pool = harness::Pool {
                 profiles,
@@ -1111,6 +1125,7 @@ fn results(
 fn rerun_command(
     inputs: &[String],
     model: Option<&std::path::Path>,
+    check_results: &[PathBuf],
     workdir: &std::path::Path,
 ) -> String {
     let q = |s: &str| {
@@ -1129,6 +1144,10 @@ fn rerun_command(
     if let Some(m) = model {
         c.push_str(" --model ");
         c.push_str(&q(&m.display().to_string()));
+    }
+    for f in check_results {
+        c.push_str(" --check-results ");
+        c.push_str(&q(&f.display().to_string()));
     }
     for i in inputs {
         c.push(' ');

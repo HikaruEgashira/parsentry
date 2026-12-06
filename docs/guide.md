@@ -127,6 +127,7 @@ parsentry discover --keyword "pci" --dry-run --json   # search only: nothing is 
 | `trace/requirement-without-property` | A requirement has no behavioural property (reason recorded; needs other evidence). |
 | `model/threat-without-property` | A high/critical threat has no property in the specification. |
 | `impl/nonconformance` | The implementation does not provide a guard the specification assumes. |
+| `impl/check-failed` | A deterministic check of a hand-written model did not pass (failed, stale, or no evidence). |
 
 Each requirement is evaluated as **Passed**, **Failed**, **Needs Review** or **Not Run** and written to a
 Gemara-shaped `evaluation-log.yaml`.
@@ -138,7 +139,8 @@ give it as the fixed input with `--model`. The claim to an auditor is then "this
 specification holds in every state", and no agent reinterprets it.
 
 ```bash
-parsentry scan --model examples/change-control/model examples/change-control/catalog.yaml
+parsentry scan --model examples/change-control/model \
+  --check-results examples/change-control/tftest.json examples/change-control/catalog.yaml
 ```
 
 The directory holds `threat-model.json` (the same format the agent writes) and the modules and configs
@@ -154,8 +156,42 @@ reports; there is no inventory, model, fix or translate phase.
 - Threats with `locations` that point into the inputs still get a conformance review by the agent.
 
 [`examples/change-control`](../examples/change-control) has a catalog and a model with a model that
-passes, a sanity model TLC must violate (the guard is not vacuous), and an emergency path that breaks a
-requirement.
+passes, a sanity model TLC must violate (the guard is not vacuous), an emergency path that breaks a
+requirement, and deterministic checks for a configuration value
+(`--check-results examples/change-control/tftest.json`).
+
+## Deterministic checks
+
+A requirement with no behavioural property — a configuration value, a periodic job — can be backed by
+checks that need no LLM. They are taken only from a hand-written model (`--model`): checks run commands,
+and a model an agent wrote from untrusted inputs is refused if it carries any.
+
+```json
+{ "requirement": "CC-02.01", "properties": [], "reason": "a configuration value",
+  "checks": [
+    { "id": "storage-kms", "kind": "script", "run": "grep -q 'aws:kms' storage.tf", "cwd": "../infra" },
+    { "id": "storage-tftest", "kind": "tftest", "test": "../infra/tests/storage.tftest.hcl#encrypted_at_rest" },
+    { "id": "restore-drill", "kind": "run", "repo": "acme/ops", "workflow": "restore.yml",
+      "branch": "main", "artifact": "restore-report", "max_age": "8d" },
+    { "id": "access-review", "kind": "external", "description": "the quarterly access review record" }
+  ] }
+```
+
+| Kind | Passes when |
+|---|---|
+| `script` | `sh -c run` exits 0 (in `cwd`, default the model directory; `timeout` default 10m) |
+| `tftest` | the `terraform test` run `<root>/tests/<file>#<run>` passes: from `--check-results` (the `terraform test -json` output of CI), else `terraform test` runs in `<root>` |
+| `run` | the latest completed run of the workflow (through `gh`) succeeded within `max_age` and, if named, still holds the artifact |
+| `external` | never: the requirement needs review, with the description as the reason |
+
+Paths are relative to the model directory. Anything short of a pass — a failure, a stale or missing run,
+missing evidence, a tool that cannot run — is an `impl/check-failed` error and fails the requirement; it is
+never Needs Review. A requirement whose checks all pass is Passed even without a property.
+
+The `verify` phase runs between ingest and check, once per `parsentry scan`, and records every outcome in
+`verify.json`. Parsentry holds no credentials: commands inherit the environment (`GH_TOKEN` for `gh`,
+cloud credentials for `terraform`). `--check-results <file>` (repeatable) also takes a JSON object
+`{ "<check id>": "pass" | "fail" }`, so CI can hand in any check's result.
 
 ## Usage
 

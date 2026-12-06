@@ -1,0 +1,6 @@
+{"@level":"info","@message":"Terraform 1.9.8","@module":"terraform.ui","type":"version","terraform":"1.9.8","ui":"1.2"}
+{"@level":"info","@message":"Found 1 file and 1 run block","@module":"terraform.ui","test_abstract":{"tests/storage.tftest.hcl":["encrypted_at_rest"]},"type":"test_abstract"}
+{"@level":"info","@message":"tests/storage.tftest.hcl... in progress","@module":"terraform.ui","@testfile":"tests/storage.tftest.hcl","test_file":{"path":"tests/storage.tftest.hcl","progress":"starting"},"type":"test_file"}
+{"@level":"info","@message":"  \"encrypted_at_rest\"... pass","@module":"terraform.ui","@testfile":"tests/storage.tftest.hcl","@testrun":"encrypted_at_rest","test_run":{"path":"tests/storage.tftest.hcl","run":"encrypted_at_rest","progress":"complete","status":"pass"},"type":"test_run"}
+{"@level":"info","@message":"tests/storage.tftest.hcl... pass","@module":"terraform.ui","@testfile":"tests/storage.tftest.hcl","test_file":{"path":"tests/storage.tftest.hcl","progress":"complete","status":"pass"},"type":"test_file"}
+{"@level":"info","@message":"Success! 1 passed, 0 failed.","@module":"terraform.ui","test_summary":{"status":"pass","passed":1,"failed":0,"errored":0,"skipped":0},"type":"test_summary"}

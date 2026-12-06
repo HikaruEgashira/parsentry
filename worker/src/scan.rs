@@ -38,6 +38,11 @@ pub struct Scan {
     /// A hand-written model (`--model <dir>`: `threat-model.json` and its specs). It is
     /// the fixed input: validated and checked, never written or repaired by an agent.
     pub fixed_model: Option<PathBuf>,
+    /// `--check-results`: CI results for deterministic checks (terraform test -json, or
+    /// `{ "<check id>": "pass" | "fail" }`).
+    pub check_results: Vec<PathBuf>,
+    /// Checks run once per process: later steps of the same run reuse `verify.json`.
+    pub verified: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug)]
@@ -64,6 +69,12 @@ pub struct Summary {
     pub findings: usize,
     pub errors: usize,
     pub report: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct VerifyFile {
+    key: String,
+    outcomes: Vec<crate::verify::Outcome>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -188,7 +199,15 @@ impl Scan {
                         })
                         .map(|a| a.id.clone())
                         .collect();
-                    m.validate_with(&self.model_dir(), &code)
+                    let mut e = m.validate_with(&self.model_dir(), &code);
+                    // Checks run commands: only a model a person wrote may define them.
+                    for t in m.traceability.iter().filter(|t| !t.checks.is_empty()) {
+                        e.push(format!(
+                            "traceability {}: checks are taken only from a hand-written model (--model); remove them",
+                            t.requirement
+                        ));
+                    }
+                    e
                 }
             };
             let model = match loaded {
@@ -231,6 +250,10 @@ impl Scan {
             };
             (inventory, model)
         };
+
+        // ---- verify ------------------------------------------------------
+        // Deterministic checks (no LLM): scripts, terraform tests, workflow runs.
+        let outcomes = self.verify(&model)?;
 
         // ---- check -------------------------------------------------------
         let spec_key = key_of(
@@ -418,6 +441,7 @@ impl Scan {
         self.events
             .emit("phase", serde_json::json!({ "phase": "report" }));
         let mut all = findings::from_checks(&model, &check.runs);
+        all.extend(findings::from_verify(&outcomes));
         for (id, r) in &reviews {
             all.extend(findings::from_review(&model, id, r));
         }
@@ -439,7 +463,7 @@ impl Scan {
                 }
             }
         }
-        let mut results = findings::evaluate(&model, &check.runs, &all);
+        let mut results = findings::evaluate(&model, &check.runs, &all, &outcomes);
 
         // ---- translate ---------------------------------------------------
         // Every artifact is bilingual: whatever still lacks Japanese is
@@ -600,6 +624,51 @@ impl Scan {
             serde_json::json!({ "phase": "model", "fixed": src, "key": key }),
         );
         Ok(m)
+    }
+
+    /// Run the model's deterministic checks, once per process; `verify.json` keeps the result.
+    fn verify(&self, model: &ThreatModel) -> Result<Vec<crate::verify::Outcome>> {
+        use std::sync::atomic::Ordering;
+        let path = self.p("verify.json");
+        if !model.has_checks() {
+            let _ = std::fs::remove_file(&path);
+            return Ok(vec![]);
+        }
+        let mut parts = vec![serde_json::to_string(&model.traceability)?];
+        for f in &self.check_results {
+            parts.push(input::sha256(&std::fs::read(f)?));
+        }
+        let key = key_of(parts.into_iter());
+        if self.verified.load(Ordering::SeqCst)
+            && let Some(v) = read(&path).and_then(|s| serde_json::from_str::<VerifyFile>(&s).ok())
+            && v.key == key
+        {
+            return Ok(v.outcomes);
+        }
+        self.events
+            .emit("phase", serde_json::json!({ "phase": "verify" }));
+        let results = crate::verify::load_results(&self.check_results)?;
+        let now = now_rfc3339();
+        let base = self.fixed_model.clone().unwrap_or_else(|| self.model_dir());
+        let ctx = crate::verify::Ctx {
+            base: &base,
+            results: &results,
+            now: crate::verify::parse_rfc3339(&now).unwrap_or(0),
+            at: &now,
+        };
+        let outcomes = crate::verify::run_all(model, &ctx, |o| {
+            self.events
+                .emit("verify", serde_json::to_value(o).unwrap_or_default());
+        });
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&VerifyFile {
+                key,
+                outcomes: outcomes.clone(),
+            })?,
+        )?;
+        self.verified.store(true, Ordering::SeqCst);
+        Ok(outcomes)
     }
 
     fn task(&self, id: &str, prompt: String, file: &str) -> Result<Task> {

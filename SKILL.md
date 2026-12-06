@@ -44,7 +44,8 @@ with `目標:` and restates the goal.
 
 When the user already has a hand-written threat model (a directory with `threat-model.json` and its
 TLA+ modules), run `parsentry scan --model <dir> <inputs…>` instead: the model is used as written, so
-there is no model or fix phase, and you never edit it.
+there is no model or fix phase, and you never edit it. Its deterministic checks (`checks` in the
+traceability) run without you; never add checks to a model you write.
 
 The command decides the phase from state; never pick a phase yourself, never edit files under
 the work directory other than the ones a prompt tells you to write.
