@@ -1,14 +1,33 @@
 <div align="center">
 
-<img width="200" src="./logo.svg" alt="Parsentry">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./logo-dark.svg">
+  <img width="200" src="./logo.svg" alt="Parsentry">
+</picture>
 
 # Parsentry
 
-**Self-improving Security Scanner at Scale**
+**Recursively Self-improving Security for "Governance at Scale"**
 
 [English](README.md) · [サイト](https://hikaruegashira.github.io/parsentry/)
 
 </div>
+
+## はじめる
+
+コーディングエージェントを開き、次の一行を貼り付けます。
+
+```text
+https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
+```
+
+あとは言葉でスキャンを頼みます。
+
+```text
+parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
+```
+
+[導入手順](skills/setup-parsentry/SKILL.md) · [ガイド](docs/guide.md) · [スキャンの手順](SKILL.md) · [リリース](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
 
 ![Parsentry](docs/images/scan-overview.png)
 
@@ -30,19 +49,3 @@
 | 自動探索 | エージェントのセッション |
 |---|---|
 | ![自動探索](docs/images/discovery.png) | ![セッション](docs/images/scan-sessions.png) |
-
-## はじめる
-
-コーディングエージェントを開き、次の一行を貼り付けます。
-
-```text
-https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
-```
-
-あとは言葉でスキャンを頼みます。
-
-```text
-parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
-```
-
-[導入手順](skills/setup-parsentry/SKILL.md) · [ガイド](docs/guide.md) · [スキャンの手順](SKILL.md) · [リリース](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0

@@ -12,6 +12,7 @@ The mark redraws the original hand-drawn logo on exact construction lines:
 * The tick ring has 72 marks (5° each) and leaves gaps exactly where satellites cross it.
 
 Run: python3 tools/logo.py > logo.svg
+     python3 tools/logo.py --dark > logo-dark.svg
      python3 tools/logo.py --current > web/src/public/logo.svg
 """
 from math import cos, sin, pi, radians, sqrt
@@ -21,7 +22,8 @@ S = 1024
 O = (512.0, 512.0)
 import sys
 # `--current` draws with currentColor for inline use (follows the page theme).
-INK = "currentColor" if "--current" in sys.argv else "#1d2140"
+# `--dark` draws a light ink for dark backgrounds (README <picture> dark variant).
+INK = "currentColor" if "--current" in sys.argv else "#e6e8f5" if "--dark" in sys.argv else "#1d2140"
 
 R_TICK = 452           # tick ring (outer)
 R_RING = 404           # main orbit
