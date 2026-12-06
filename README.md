@@ -7,7 +7,7 @@
 
 # Parsentry
 
-**Self-improving Security Scanner at Scale**
+**Recursively Self-improving Security for "Governance at Scale"**
 
 [日本語](README.ja.md) · [Site](https://hikaruegashira.github.io/parsentry/)
 
