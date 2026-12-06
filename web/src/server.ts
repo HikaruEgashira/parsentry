@@ -5,9 +5,10 @@
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { monacoAsset } from "./monaco";
 import index from "./public/index.html";
 
 export interface Config {
@@ -308,6 +309,98 @@ export function createServer(cfg: Config) {
     return json({ ...info, health, usage, now: Math.floor(Date.now() / 1000) });
   }
 
+  /** Run the worker and wait: exit code, stdout, stderr. */
+  async function worker(args: string[]) {
+    const p = Bun.spawn([cfg.bin, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, PARSENTRY_HOME: cfg.home } });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, out: out.trim(), err: err.trim() };
+  }
+
+  /** Discovery runs detached, like scans: the screen polls discover-last.json for its report. */
+  function discoverDetached(args: string[]) {
+    const child = spawn(cfg.bin, ["discover", ...args], { detached: true, stdio: "ignore", env: { ...process.env, PARSENTRY_HOME: cfg.home } });
+    child.on("error", () => {});
+    child.unref();
+  }
+
+  /** Scopes are defined in scopes.yaml (like harness.yaml); the screen only shows them. */
+  async function scopes(): Promise<Response> {
+    const r = await worker(["scope", "ls", "--json"]);
+    let body: { scopes?: { id: string }[]; error?: string } & Record<string, unknown>;
+    try {
+      body = JSON.parse(r.out);
+    } catch {
+      // An invalid scopes.yaml: show why, so it can be fixed in the file.
+      return json({ scopes: [], error: r.err.replace(/^parsentry: /, "") || "cannot read scopes" });
+    }
+    const counts = new Map(
+      all<{ scope: string; n: number }>("SELECT scope, count(*) AS n FROM drafts WHERE status = 'draft' AND scope IS NOT NULL GROUP BY scope").map((c) => [c.scope, c.n]),
+    );
+    return json({ ...body, scopes: (body.scopes ?? []).map((s) => ({ ...s, candidates: counts.get(s.id) ?? 0 })) });
+  }
+
+  /** Search: dig for a keyword (local clones, GitHub repository and code search) and keep nothing. */
+  async function search(req: Request): Promise<Response> {
+    const b = (await req.json().catch(() => null)) as { q?: unknown } | null;
+    const q = typeof b?.q === "string" ? b.q.trim() : "";
+    if (!q || q.length > 200 || q.startsWith("-")) return json({ error: "a search is 1–200 characters and does not start with '-'" }, 400);
+    // A small budget: a search answers in seconds, and repeats are served from the cache.
+    const r = await worker(["discover", "--dry-run", "--json", "--max-api-calls", "20", `--keyword=${q}`]);
+    try {
+      return json(JSON.parse(r.out));
+    } catch {
+      return json({ error: r.err.replace(/^parsentry: /, "") || "search failed" }, 500);
+    }
+  }
+
+  // Completion for the editors: what this machine already knows, no network.
+  let completeCache: { at: number; body: unknown } | null = null;
+  async function ghqRoot(): Promise<string | null> {
+    const fromGit = async () => {
+      const p = Bun.spawn(["git", "config", "--global", "--get", "ghq.root"], { stdout: "pipe", stderr: "ignore" });
+      return (await new Response(p.stdout).text()).trim().split("\n")[0] || null;
+    };
+    const r = process.env.GHQ_ROOT || (await fromGit().catch(() => null)) || join(homedir(), "ghq");
+    const abs = r.startsWith("~/") ? join(homedir(), r.slice(2)) : r;
+    return existsSync(abs) ? abs : null;
+  }
+  async function complete(): Promise<Response> {
+    if (completeCache && Date.now() - completeCache.at < 60_000) return json(completeCache.body);
+    type Item = { label: string; kind: string; detail?: string };
+    const items: Item[] = [];
+    const seen = new Set<string>();
+    const add = (i: Item) => {
+      if (!seen.has(`${i.kind}:${i.label}`)) seen.add(`${i.kind}:${i.label}`), items.push(i);
+    };
+    const root = await ghqRoot();
+    if (root) {
+      add({ label: root, kind: "path", detail: "ghq root" });
+      const ls = async (d: string) => (await readdir(d, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith("."));
+      for (const host of await ls(root)) {
+        for (const owner of await ls(join(root, host.name))) {
+          if (host.name === "github.com") add({ label: `org:${owner.name}`, kind: "org", detail: "GitHub owner (local clones)" });
+          for (const repo of await ls(join(root, host.name, owner.name))) {
+            add({ label: join(root, host.name, owner.name, repo.name), kind: "path", detail: `${host.name}/${owner.name}/${repo.name}` });
+            if (host.name === "github.com") add({ label: `${owner.name}/${repo.name}`, kind: "repo", detail: "local clone" });
+          }
+        }
+      }
+    }
+    const fw = await worker(["frameworks", "--json"]).catch(() => null);
+    try {
+      for (const f of JSON.parse(fw?.out ?? "[]") as { id: string; title: string }[]) add({ label: `framework:${f.id}`, kind: "framework", detail: f.title });
+    } catch {}
+    const cache = (await readJson(join(cfg.home, "discover-cache.json"))) as Record<string, unknown> | null;
+    for (const full of Object.keys(cache ?? {})) add({ label: full, kind: "repo", detail: "GitHub (seen by discovery)" });
+    for (const s of all<{ kind: string; value: string }>("SELECT kind, value FROM scope_state")) {
+      if (s.kind === "path" || s.kind === "repo") add({ label: s.value, kind: s.kind, detail: "scope" });
+      if (s.kind === "url") add({ label: `url:${s.value}`, kind: "url", detail: "scope" });
+    }
+    const body = { home: homedir(), items };
+    completeCache = { at: Date.now(), body };
+    return json(body);
+  }
+
   const guard =
     (h: (req: Request & { params: Record<string, string> }) => Response | Promise<Response>) =>
     (req: Request & { params: Record<string, string> }) =>
@@ -324,6 +417,10 @@ export function createServer(cfg: Config) {
       "/harness": index,
       "/discovery": index,
       "/api/health": () => json({ ok: true }),
+      "/monaco/:file": (req) => monacoAsset(req.params.file),
+      "/api/complete": guard(complete),
+      "/api/scopes": { GET: guard(scopes) },
+      "/api/search": { POST: guard(search) },
       "/api/scans": {
         GET: guard(() =>
           json(all<ScanRow>("SELECT * FROM scans ORDER BY created DESC LIMIT 200").map(scanView)),
@@ -440,7 +537,7 @@ export function createServer(cfg: Config) {
       }),
       "/api/drafts": guard(() =>
         json(
-          all<{ inputs: string; signals: string }>("SELECT * FROM drafts ORDER BY status = 'draft' DESC, score DESC LIMIT 300").map((d) => ({
+          all<{ inputs: string; signals: string }>("SELECT * FROM drafts WHERE status != 'dismissed' ORDER BY status = 'draft' DESC, score DESC LIMIT 300").map((d) => ({
             ...d,
             inputs: JSON.parse(d.inputs),
             signals: JSON.parse(d.signals),
@@ -448,7 +545,7 @@ export function createServer(cfg: Config) {
         ),
       ),
       "/api/discover/last": guard(async () => {
-        // What the last discovery run saw, including what it passed over and why.
+        // The last discovery run's report: the screen waits for it to change after "Run discovery".
         try {
           return new Response(Bun.file(join(cfg.home, "discover-last.json")), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
         } catch {
@@ -456,10 +553,9 @@ export function createServer(cfg: Config) {
         }
       }),
       "/api/discover": {
+        // Discover every scope of scopes.yaml now (the launchd job does it when due).
         POST: guard(() => {
-          const child = spawn(cfg.bin, ["discover"], { detached: true, stdio: "ignore", env: { ...process.env, PARSENTRY_HOME: cfg.home } });
-          child.on("error", () => {});
-          child.unref();
+          discoverDetached([]);
           return json({ started: true }, 202);
         }),
       },

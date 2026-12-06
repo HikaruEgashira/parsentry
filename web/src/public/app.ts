@@ -92,20 +92,6 @@ const JA: Record<string, string> = {
   Download: "ダウンロード",
   File: "ファイル",
   "not written by this scan": "このスキャンでは作成されていません",
-  "below score": "スコア不足",
-  stale: "更新なし",
-  unreadable: "読めない",
-  "beyond limit": "上限超過",
-  "API budget": "API 予算待ち",
-  "duplicate checkout": "重複した checkout",
-  "Filter by name": "名前で絞り込み",
-  Repository: "リポジトリ",
-  examined: "件を調査",
-  candidates: "件の候補",
-  "Nothing passed over.": "見送ったものはありません。",
-  "Run `parsentry discover --explain <repo>` for a repository's full score breakdown.": "リポジトリごとの採点の内訳は `parsentry discover --explain <repo>` で確認できます。",
-  "Last run": "前回の探索",
-  "Passed over": "見送り",
   "Audit report (PDF)": "監査報告書 (PDF)",
   "Writing…": "作成中…",
   Back: "戻る",
@@ -279,6 +265,31 @@ pass: "合格",
 "Score": "スコア",
 "Signals": "手がかり",
 "Run discovery": "探索を実行",
+"Scopes": "スコープ",
+"Scope": "スコープ",
+"scope": "スコープ",
+"Kind": "種類",
+"Discovered": "探索",
+"not yet": "未探索",
+"keyword": "キーワード",
+"local": "ローカル",
+"github": "GitHub",
+"network": "ネットワーク",
+"Search": "検索",
+"Found": "見つかったもの",
+"not saved": "保存されません",
+"Filter the candidates": "候補を絞り込む",
+"Search candidates, Enter to dig: keyword, owner/repo, path…": "候補を検索、Enter で発掘: キーワード、owner/repo、パス…",
+"Enter: search local clones and GitHub (nothing is saved)": "Enter: 手元のリポジトリと GitHub を検索 (何も保存しません)",
+"Searching local clones and GitHub…": "手元のリポジトリと GitHub を検索中…",
+"Nothing new found for this search.": "この検索で新しく見つかったものはありません。",
+"Scopes are discovered passively; start a scan from the candidates.": "スコープを受動的に探索し、候補からスキャンを開始します。",
+"No candidate matches.": "一致する候補はありません。",
+"No candidates yet. Add scopes to scopes.yaml, or wait for the launchd job.": "候補はまだありません。scopes.yaml にスコープを追加するか、launchd の定期実行を待ってください。",
+"No scopes. Add them to scopes.yaml.": "スコープがありません。scopes.yaml に追加してください。",
+"Defaults in force; write them to edit:": "既定値を使用中。編集するには書き出してください:",
+"Edit scopes.yaml to change what is discovered. New or changed scopes are discovered at once, every scope again every": "探索対象は scopes.yaml で変更します。追加・変更したスコープはすぐに、すべてのスコープは次の間隔で探索し直します:",
+"Inputs, one per line: paths, owner/repo, url:<URL>. ⌘Enter starts the scan.": "入力を 1 行に 1 つ: パス、owner/repo、url:<URL>。⌘Enter でスキャン開始。",
 "No candidates yet. Run discovery, or let the launchd job find them.": "候補はまだありません。探索を実行するか、launchd の定期実行を待ってください。",
 "Scan candidates found from your local repositories and GitHub. Start the ones worth scanning.": "手元のリポジトリと GitHub から見つけたスキャン候補です。スキャンするものを開始してください。",
 "Discovering…": "探索中…",
@@ -457,6 +468,77 @@ const num = (c: Child) => h("td", { class: "num" }, c);
 const card = (title: Child, body: Child, action?: Child) =>
   h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", {}, title), action ?? null), body);
 
+// ---- editors ----------------------------------------------------------------
+
+// Monaco (src/public/editor.ts) is a separate bundle the server builds from npm and
+// serves under /monaco/; it loads on the first editor. Until then, and in the static
+// demo, a field is a plain input or textarea with the same keys.
+type EditorModule = typeof import("./editor");
+type CompletionItem = import("./editor").Item;
+let editorModule: Promise<EditorModule | null> | null = null;
+function loadEditor(): Promise<EditorModule | null> {
+  if (STATIC) return Promise.resolve(null);
+  editorModule ??= (async () => {
+    document.head.append(h("link", { rel: "stylesheet", href: "/monaco/editor.css" }));
+    const url = "/monaco/editor.js";
+    return (await import(url)) as EditorModule;
+  })().catch((e) => {
+    console.warn("editor unavailable; using plain fields", e);
+    return null;
+  });
+  return editorModule;
+}
+let completions: { at: number; p: Promise<{ home: string; items: CompletionItem[] }> } | null = null;
+const completionSource = () => {
+  if (!completions || Date.now() - completions.at > 60_000) completions = { at: Date.now(), p: api("/api/complete") };
+  return completions.p;
+};
+type Field = { el: HTMLElement; value(): string; setValue(v: string): void; focus(): void };
+const liveFields = new Set<{ dispose(): void; el: HTMLElement }>();
+/** A scan-inputs field: one input per line, ⌘/Ctrl+Enter submits. */
+function field(o: { value?: string; placeholder?: string; onModEnter?: (v: string) => void; onChange?: (v: string) => void }): Field {
+  const el = h("div", { class: "field" });
+  const plain = h("textarea", { placeholder: o.placeholder ?? "", rows: "4" });
+  plain.value = o.value ?? "";
+  plain.addEventListener("keydown", (e) => {
+    const k = e as KeyboardEvent;
+    if (k.key !== "Enter" || k.isComposing) return;
+    if (k.metaKey || k.ctrlKey) {
+      e.preventDefault();
+      o.onModEnter?.(plain.value);
+    }
+  });
+  plain.addEventListener("input", () => o.onChange?.(plain.value));
+  el.append(plain);
+  let ed: import("./editor").Field | null = null;
+  void loadEditor().then(async (m) => {
+    // The field is placed in the page right after it is made; wait a frame for that.
+    await new Promise((r) => requestAnimationFrame(r));
+    if (!m || !el.isConnected) return;
+    const focused = document.activeElement === plain;
+    const host = h("div", { class: "monaco-host" });
+    plain.replaceWith(host);
+    ed = m.create(host, { ...o, value: plain.value, source: completionSource });
+    liveFields.add({ dispose: () => ed?.dispose(), el });
+    if (focused) ed.focus();
+  });
+  return {
+    el,
+    value: () => (ed ? ed.value() : plain.value),
+    setValue: (v) => (ed ? ed.setValue(v) : (plain.value = v)),
+    focus: () => (ed ? ed.focus() : plain.focus()),
+  };
+}
+/** Free the editors of a page that is gone. */
+function disposeFields() {
+  for (const f of liveFields) {
+    if (!f.el.isConnected) {
+      f.dispose();
+      liveFields.delete(f);
+    }
+  }
+}
+
 // ---- shell ------------------------------------------------------------------
 
 const ICONS: Record<string, string> = {
@@ -518,6 +600,7 @@ document.addEventListener("click", (e) => {
 function route() {
   cleanup?.();
   cleanup = null;
+  queueMicrotask(disposeFields);
   const p = currentPath();
   const m = p.match(/^\/scans\/([^/]+)$/);
   if (m) {
@@ -544,57 +627,12 @@ const fail = (x: unknown) => app.replaceChildren(h("p", { class: "err-msg" }, St
 
 async function dashboard() {
   crumbs.replaceChildren(h("b", {}, t("Dashboard")));
-  const err = h("p", { class: "err-msg" });
-  const inputs = h("textarea", { placeholder: "/path/to/controls.md\n/path/to/repo\nowner/repo" });
-  const files = h("input", { type: "file", multiple: true });
-  const dir = h("input", { type: "file", multiple: true });
-  dir.setAttribute("webkitdirectory", "");
-  const submit = h("button", { class: "btn", type: "submit" }, t("Start scan"));
-  // Frameworks are scan inputs (framework:<id>), so they are part of what is scanned.
-  const fwBox = h("div", { style: "display:flex;flex-wrap:wrap;gap:6px 14px" });
-  api<{ id: string; title: string }[]>("/api/frameworks").then((fs) =>
-    fwBox.replaceChildren(
-      ...fs.map((f) => h("label", { style: "display:flex;gap:5px;align-items:center;margin:0;font-weight:400", title: f.title }, h("input", { type: "checkbox", name: "fw", value: f.id, checked: true }), f.id)),
-    ),
-  ).catch(() => {});
-  const form = h(
-    "form",
-    { class: "card-b" },
-    "",
-    h("label", {}, t("Paths or repositories, one per line")),
-    inputs,
-    h("label", {}, t("Frameworks")),
-    fwBox,
-    h("label", {}, t("Files")),
-    files,
-    h("label", {}, t("Folder")),
-    dir,
-    h("div", { style: "margin-top:14px;display:flex;gap:8px;align-items:center" }, submit),
-    err,
-  );
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    submit.disabled = true;
-    err.textContent = "";
-    const fd = new FormData();
-    const fws = [...fwBox.querySelectorAll<HTMLInputElement>("input[name=fw]:checked")].map((c) => `framework:${c.value}`);
-    fd.set("inputs", [inputs.value, ...fws].join("\n"));
-    fd.set("lang", lang);
-    for (const f of [...(files.files ?? []), ...(dir.files ?? [])]) fd.append("files", f, (f as any).webkitRelativePath || f.name);
-    try {
-      const { id } = await api<{ id: string }>("/api/scans", { method: "POST", body: fd });
-      setTimeout(() => navigate(`/scans/${encodeURIComponent(id)}`), 600);
-    } catch (x) {
-      err.textContent = String((x as Error).message);
-      submit.disabled = false;
-    }
-  });
-
-  const [scans, sum] = await Promise.all([
+  const [scans, sum, sc] = await Promise.all([
     api<Scan[]>("/api/scans"),
     api<{ scans: any; runs: any }>("/api/summary"),
-  ]).catch((x) => (fail(x), [null, null] as const));
-  if (!scans || !sum) return;
+    api<Scopes>("/api/scopes").catch(() => ({ scopes: [] }) as Scopes),
+  ]).catch((x) => (fail(x), [null, null, null] as const));
+  if (!scans || !sum || !sc) return;
   const kpi = (l: string, v: Child) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v));
   app.replaceChildren(
     h("h1", {}, t("Dashboard")),
@@ -628,7 +666,7 @@ async function dashboard() {
             )
           : h("div", { class: "empty" }, t("No scans yet.")),
       ),
-      STATIC ? card(t("New scan"), h("div", { class: "card-b sub" }, t("This is a read-only demo of scans run on the bundled examples. Install parsentry to scan your own systems."))) : card(t("New scan"), form),
+      STATIC ? card(t("Scopes"), h("div", { class: "card-b sub" }, t("This is a read-only demo of scans run on the bundled examples. Install parsentry to scan your own systems."))) : scopesCard(sc, true),
     ),
   );
   const timer = setInterval(async () => {
@@ -1424,18 +1462,62 @@ function outputsView(id: string): Node {
 
 // ---- discovery ----------------------------------------------------------------
 
-type Draft = { id: string; title: string; inputs: string[]; source: string; score: number; signals: Record<string, string[]>; reason: string; status: string; scan: string | null; updated: string };
+type Draft = { id: string; title: string; inputs: string[]; source: string; score: number; signals: Record<string, string[]>; reason: string; status: string; scan: string | null; updated: string; scope?: string | null };
+
+type ScopeRow = { id: string; kind: string; value: string; last_discovered: string | null; candidates: number };
+type Scopes = { config?: string; configured?: boolean; interval?: number; text?: string; scopes: ScopeRow[]; error?: string };
+type Hit = { title: string; inputs: string[]; source: string; score: number; signals: Record<string, string[]>; reason: string };
+
+/** A scope as written in scopes.yaml. */
+const scopeText = (s: { kind: string; value: string }) => `${s.kind}: ${s.value}`;
+const every = (sec?: number) => (!sec ? "6h" : sec % 86400 === 0 ? `${sec / 86400}d` : sec % 3600 === 0 ? `${sec / 3600}h` : `${Math.round(sec / 60)}m`);
+let discoveryQuery = "";
+
+/** Scopes, read-only: they are edited in scopes.yaml, like harness.yaml. */
+function scopesCard(sc: Scopes, compact = false) {
+  const rows = sc.scopes.map((s) => [
+    h("span", { class: "badge plain" }, s.kind),
+    h("span", { class: "mono" }, s.value),
+    ...(compact ? [] : [num(s.candidates || "—"), h("span", { class: "sub" }, s.last_discovered ? ago(s.last_discovered) : t("not yet"))]),
+  ]);
+  const file = h("details", { class: "yaml" }, h("summary", { class: "sub" }, sc.configured ? sc.config ?? "scopes.yaml" : `${t("Defaults in force; write them to edit:")} parsentry scope init`), h("pre", {}, sc.text ?? ""));
+  return card(
+    `${sc.scopes.length} ${t("Scopes")}`,
+    h(
+      "div",
+      {},
+      sc.error ? h("p", { class: "err-msg card-b", style: "margin:0" }, sc.error) : "",
+      rows.length
+        ? table(compact ? [t("Kind"), t("Scope")] : [t("Kind"), t("Scope"), [t("Candidates"), "num"], t("Discovered")], rows)
+        : h("div", { class: "empty" }, t("No scopes. Add them to scopes.yaml.")),
+      h(
+        "div",
+        { class: "card-b", style: "border-top:1px solid var(--border);display:grid;gap:6px" },
+        h("span", { class: "sub" }, `${t("Edit scopes.yaml to change what is discovered. New or changed scopes are discovered at once, every scope again every")} ${every(sc.interval)}.`),
+        file,
+      ),
+    ),
+    compact ? h("a", { href: "/discovery", class: "sub" }, `${t("Discovery")} →`) : undefined,
+  );
+}
 
 async function discoveryPage() {
   crumbs.replaceChildren(h("b", {}, t("Discovery")));
-  const drafts = await api<Draft[]>("/api/drafts").catch((x) => (fail(x), null));
-  if (!drafts) return;
+  const [drafts, sc] = await Promise.all([api<Draft[]>("/api/drafts"), api<Scopes>("/api/scopes").catch((x) => ({ scopes: [], error: String((x as Error).message) }) as Scopes)]).catch(
+    (x) => (fail(x), [null, null] as const),
+  );
+  if (!drafts || !sc) return;
   const last = await api<DiscoverReport | null>("/api/discover/last").catch(() => null);
-  const run = h("button", { class: "btn sm", onclick: async () => {
+  const scopeById = new Map(sc.scopes.map((s) => [s.id, s]));
+  const err = h("p", { class: "err-msg" });
+  const alertErr = (x: unknown) => (err.textContent = String((x as Error).message ?? x));
+
+  // Discovery runs in the background; re-render when it has written its report.
+  const run = h("button", { class: "btn outline sm", onclick: async () => {
+    err.textContent = "";
     run.disabled = true;
     run.textContent = t("Discovering…");
-    await api("/api/discover", { method: "POST" }).catch(() => {});
-    // Re-render when the run has written its report.
+    await api("/api/discover", { method: "POST" }).catch(alertErr);
     const before = last?.at;
     const timer = setInterval(async () => {
       const r = await api<DiscoverReport | null>("/api/discover/last").catch(() => null);
@@ -1443,15 +1525,22 @@ async function discoveryPage() {
         clearInterval(timer);
         if (currentPath() === "/discovery") route();
       }
-    }, 3000);
+    }, 2000);
     cleanup = () => clearInterval(timer);
   } }, t("Run discovery"));
+
+  const startWith = async (inputs: string[], btn: HTMLButtonElement, draft?: string) => {
+    btn.disabled = true;
+    err.textContent = "";
+    const r = await api<{ id: string }>(draft ? `/api/drafts/${draft}/start` : "/api/scans", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ inputs }) }).catch((x) => (alertErr(x), null));
+    btn.disabled = false;
+    if (r) setTimeout(() => navigate(`/scans/${encodeURIComponent(r.id)}`), 600);
+  };
+
   let frameworks: { id: string; title: string }[] | null = null;
-  /** Edit a candidate's inputs (one per line; frameworks as chips) and start it. */
-  const editor = (d: Draft, row: HTMLElement) => {
-    const paths = h("textarea", { class: "mono", rows: "4", style: "width:100%;font-size:12px" }) as HTMLTextAreaElement;
-    paths.value = d.inputs.filter((i) => !i.startsWith("framework:")).join("\n");
-    const chosen = new Set(d.inputs.filter((i) => i.startsWith("framework:")).map((i) => i.slice(10)));
+  /** Edit a candidate's inputs (one per line, with completion; frameworks as chips) and start the scan. */
+  const editor = (title: string, inputs: string[], row: HTMLElement, draft?: string) => {
+    const chosen = new Set(inputs.filter((i) => i.startsWith("framework:")).map((i) => i.slice(10)));
     const chips = h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" });
     const drawChips = () =>
       chips.replaceChildren(
@@ -1461,119 +1550,139 @@ async function discoveryPage() {
       );
     if (frameworks) drawChips();
     else api<{ id: string; title: string }[]>("/api/frameworks").then((fs) => ((frameworks = fs), drawChips())).catch(() => {});
-    const go = h("button", { class: "btn sm", onclick: async () => {
-      const inputs = [...paths.value.split("\n").map((x) => x.trim()).filter(Boolean), ...[...chosen].map((f) => `framework:${f}`)];
-      go.disabled = true;
-      const r = await api<{ id: string }>(`/api/drafts/${d.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ inputs }) }).catch((x) => (alertErr(x), null));
-      go.disabled = false;
-      if (r) setTimeout(() => navigate(`/scans/${encodeURIComponent(r.id)}`), 600);
-    } }, t("Start"));
+    const start = () => startWith([...paths.value().split("\n").map((x) => x.trim()).filter(Boolean), ...[...chosen].map((f) => `framework:${f}`)], go, draft);
+    const paths = field({ value: inputs.filter((i) => !i.startsWith("framework:")).join("\n"), onModEnter: start });
+    const go = h("button", { class: "btn sm", onclick: start }, t("Start scan"));
     row.replaceChildren(
       h(
         "td",
         { colspan: "5" },
-        h("div", { style: "display:grid;gap:8px" }, h("b", {}, d.title), paths, chips, h("div", { style: "display:flex;gap:6px" }, go, h("button", { class: "btn outline sm", onclick: () => route() }, t("Cancel")))),
+        h(
+          "div",
+          { style: "display:grid;gap:8px" },
+          h("b", {}, title),
+          h("span", { class: "sub" }, t("Inputs, one per line: paths, owner/repo, url:<URL>. ⌘Enter starts the scan.")),
+          paths.el,
+          chips,
+          h("div", { style: "display:flex;gap:6px" }, go, h("button", { class: "btn outline sm", onclick: () => route() }, t("Cancel"))),
+        ),
       ),
     );
-    paths.focus();
+    setTimeout(() => paths.focus(), 50);
+  };
+  const actions = (title: string, inputs: string[], draft?: string) => {
+    const startBtn: HTMLButtonElement = h("button", { class: "btn sm", onclick: () => startWith(inputs, startBtn, draft) }, t("Start"));
+    return h(
+      "span",
+      { style: "display:flex;gap:6px" },
+      startBtn,
+      h("button", { class: "btn outline sm", onclick: (e: Event) => editor(title, inputs, (e.currentTarget as HTMLElement).closest("tr")!, draft) }, t("Edit")),
+      draft
+        ? h("button", { class: "btn outline sm", onclick: async () => {
+            await api(`/api/drafts/${draft}/dismiss`, { method: "POST" }).catch(() => {});
+            route();
+          } }, t("Dismiss"))
+        : "",
+    );
   };
   const act = (d: Draft) => {
     if (d.status === "started" && d.scan) return h("a", { href: `/scans/${encodeURIComponent(d.scan)}` }, badge("started"));
     if (d.status !== "draft" || STATIC) return badge(d.status);
-    return h(
-      "span",
-      { style: "display:flex;gap:6px" },
-      h("button", { class: "btn sm", onclick: async () => {
-        const r = await api<{ id: string }>(`/api/drafts/${d.id}/start`, { method: "POST" }).catch((x) => (alertErr(x), null));
-        if (r) setTimeout(() => navigate(`/scans/${encodeURIComponent(r.id)}`), 600);
-      } }, t("Start")),
-      h("button", { class: "btn outline sm", onclick: (e: Event) => editor(d, (e.currentTarget as HTMLElement).closest("tr")!) }, t("Edit")),
-      h("button", { class: "btn outline sm", onclick: async () => {
-        await api(`/api/drafts/${d.id}/dismiss`, { method: "POST" }).catch(() => {});
-        route();
-      } }, t("Dismiss")),
-    );
+    return actions(d.title, d.inputs, d.id);
   };
-  const err = h("p", { class: "err-msg" });
-  const alertErr = (x: unknown) => (err.textContent = String((x as Error).message));
-  app.replaceChildren(
-    h("div", { style: "display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap" }, h("div", {}, h("h1", {}, t("Discovery")), ""), STATIC ? "" : run),
-    err,
-    h("div", { style: "height:16px" }),
-    card(
-      `${drafts.filter((d) => d.status === "draft").length} ${t("Candidates")}`,
-      drafts.length
-        ? table(
-            [[t("Score"), "num"], t("Candidate"), t("Signals"), t("Status"), ""],
-            drafts.map((d) => [
-              num(h("b", {}, d.score)),
-              h("div", {}, h("b", {}, d.title), " ", h("span", { class: "badge plain" }, d.source), h("div", { class: "sub mono" }, d.inputs.join(" "))),
-              h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, ...Object.entries(d.signals).map(([k, v]) => h("span", { class: "badge plain", title: v.join("\n") }, `${k} ${v.length}`))),
-              h("span", { class: "sub" }, ago(d.updated)),
-              act(d),
-            ]),
-          )
-        : h("div", { class: "empty" }, t("No candidates yet. Run discovery, or let the launchd job find them.")),
-    ),
-    last ? lastRun(last) : "",
-  );
-}
+  const signals = (s: Record<string, string[]>) => h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, ...Object.entries(s).map(([k, v]) => h("span", { class: "badge plain", title: v.join("\n") }, `${k} ${v.length}`)));
 
-type DiscoverReport = {
-  at: string;
-  min_score: number;
-  max_age_days: number;
-  examined: number;
-  candidates: { title: string }[];
-  skipped: { title: string; input: string; source: string; reason: string; detail: string; score: number; signals: Record<string, string[]> }[];
-};
-
-/** Feedback from the last discovery run: how much it looked at, and what it passed over and why. */
-function lastRun(r: DiscoverReport) {
-  const n = (k: string) => r.skipped.filter((s) => s.reason === k).length;
-  const REASON: Record<string, string> = { "below-score": t("below score"), stale: t("stale"), unreadable: t("unreadable"), truncated: t("beyond limit"), budget: t("API budget"), duplicate: t("duplicate checkout") };
-  const [q, setQ] = [h("input", { placeholder: t("Filter by name"), style: "max-width:260px" }), null];
-  void setQ;
-  const rows = h("div");
-  const draw = () => {
-    const f = (q as HTMLInputElement).value.toLowerCase();
-    const list = r.skipped.filter((s) => !f || s.title.toLowerCase().includes(f)).slice(0, f ? 200 : 40);
-    rows.replaceChildren(
+  // Candidates, filtered by the search box.
+  const matches = (d: Draft, q: string) => {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const scope = d.scope ? scopeById.get(d.scope) : undefined;
+    const hay = [d.title, d.source, d.reason, ...d.inputs, ...d.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")), ...Object.keys(d.signals), ...Object.values(d.signals).flat(), scope ? scopeText(scope) : ""].join(" ").toLowerCase();
+    return terms.every((x) => hay.includes(x));
+  };
+  const candidates = h("div");
+  const candTitle = h("span");
+  const drawCandidates = () => {
+    const list = drafts.filter((d) => !discoveryQuery || matches(d, discoveryQuery));
+    candTitle.textContent = `${list.filter((d) => d.status === "draft").length} ${t("Candidates")}${discoveryQuery ? ` · “${discoveryQuery}”` : ""}`;
+    candidates.replaceChildren(
       list.length
         ? table(
-            [[t("Score"), "num"], t("Repository"), t("Why"), t("Signals")],
-            list.map((s) => [
-              num(s.score || "—"),
-              h("div", {}, h("b", {}, s.title), " ", h("span", { class: "badge plain" }, s.source)),
-              h("div", {}, h("span", { class: "badge plain" }, REASON[s.reason] ?? s.reason), " ", h("span", { class: "sub" }, s.detail)),
-              h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, ...Object.entries(s.signals).map(([k, v]) => h("span", { class: "badge plain", title: v.join("\n") }, `${k} ${v.length}`))),
-            ]),
+            [[t("Score"), "num"], t("Candidate"), t("Signals"), t("Status"), ""],
+            list.map((d) => {
+              const scope = d.scope ? scopeById.get(d.scope) : undefined;
+              return [
+                num(h("b", {}, d.score)),
+                h("div", {}, h("b", {}, d.title), " ", h("span", { class: "badge plain" }, t(d.source)), h("div", { class: "sub mono" }, d.inputs.join(" ")), scope ? h("div", { class: "sub" }, `${t("scope")}: ${scopeText(scope)}`) : ""),
+                signals(d.signals),
+                h("span", { class: "sub" }, ago(d.updated)),
+                act(d),
+              ];
+            }),
           )
-        : h("div", { class: "empty" }, t("Nothing passed over.")),
+        : h("div", { class: "empty" }, discoveryQuery ? t("No candidate matches.") : t("No candidates yet. Add scopes to scopes.yaml, or wait for the launchd job.")),
     );
   };
-  q.addEventListener("input", draw);
-  draw();
-  return h(
-    "div",
-    { style: "margin-top:16px" },
-    card(
-      `${t("Last run")} · ${ago(r.at)}`,
-      h(
-        "div",
-        { class: "card-b" },
-        h(
-          "p",
-          { class: "sub", style: "margin:0 0 10px" },
-          `${r.examined} ${t("examined")} · ${r.candidates.length} ${t("candidates")} · ${n("below-score")} ${t("below score")} ${r.min_score} · ${n("stale")} ${t("stale")} (> ${r.max_age_days}d) · ${n("unreadable")} ${t("unreadable")} · ${n("truncated")} ${t("beyond limit")} · ${n("budget")} ${t("API budget")} · ${n("duplicate")} ${t("duplicate checkout")}`,
-        ),
-        h("div", { style: "display:flex;gap:8px;align-items:center;margin-bottom:8px" }, h("b", {}, t("Passed over")), q),
-        rows,
-        "",
+
+  // Search results: found now, kept nowhere (no drafts, no scopes).
+  const results = h("div");
+  let searchSeq = 0;
+  const dig = async (q: string) => {
+    const mine = ++searchSeq;
+    results.replaceChildren(card(`${t("Search")} · “${q}”`, h("div", { class: "empty" }, t("Searching local clones and GitHub…"))));
+    const r = await api<{ candidates: Hit[]; skipped: unknown[] }>("/api/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }) }).catch((x) => (alertErr(x), null));
+    if (mine !== searchSeq) return;
+    if (!r) return results.replaceChildren();
+    const known = new Set(drafts.flatMap((d) => d.inputs));
+    const hits = r.candidates.filter((c) => !c.inputs.every((i) => known.has(i)));
+    results.replaceChildren(
+      card(
+        `${t("Search")} · “${q}” · ${hits.length}`,
+        hits.length
+          ? table(
+              [[t("Score"), "num"], t("Found"), t("Signals"), ""],
+              hits.map((c) => [num(h("b", {}, c.score)), h("div", {}, h("b", {}, c.title), " ", h("span", { class: "badge plain" }, t(c.source)), h("div", { class: "sub mono" }, c.inputs.join(" "))), signals(c.signals), actions(c.title, c.inputs)]),
+            )
+          : h("div", { class: "empty" }, t("Nothing new found for this search.")),
+        h("span", { class: "sub" }, t("not saved")),
       ),
+    );
+  };
+
+  // Search only: typing filters the candidates; Enter also digs for the words.
+  const search = h("input", { type: "search", placeholder: t("Search candidates, Enter to dig: keyword, owner/repo, path…"), value: discoveryQuery }) as HTMLInputElement;
+  search.addEventListener("input", () => {
+    discoveryQuery = search.value.trim();
+    drawCandidates();
+  });
+  search.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    discoveryQuery = search.value.trim();
+    drawCandidates();
+    // A path or URL is only filtered; words are dug for.
+    if (discoveryQuery && !STATIC && !/^(\/|~|\.\/|https?:)/.test(discoveryQuery)) void dig(discoveryQuery);
+  });
+
+  app.replaceChildren(
+    h(
+      "div",
+      { class: "page-head" },
+      h("div", {}, h("h1", {}, t("Discovery")), h("p", { class: "sub", style: "margin:4px 0 0" }, t("Scopes are discovered passively; start a scan from the candidates."))),
+      h("div", { class: "search" }, search, h("div", { class: "sub search-hint" }, STATIC ? t("Filter the candidates") : t("Enter: search local clones and GitHub (nothing is saved)"))),
+      STATIC ? "" : run,
     ),
+    err,
+    results,
+    h("div", { style: "height:16px" }),
+    card(candTitle, candidates),
+    h("div", { style: "height:16px" }),
+    scopesCard(sc),
   );
+  drawCandidates();
+  if (discoveryQuery) search.focus();
 }
+
+type DiscoverReport = { at: string };
 
 // ---- records ------------------------------------------------------------------
 
@@ -1786,7 +1895,7 @@ const TOUR: { path: string; sel: string; en: [string, string]; ja: [string, stri
   { path: "/scans/release-pipeline-bd7eca64d8?tab=findings", sel: "#app .card", en: ["Findings", "A broken requirement comes with the exact steps that break it. Open one to replay the counterexample."], ja: ["指摘", "破れた要件には、破れる手順が付きます。開くと反例を再生できます。"] },
   { path: "/scans/release-pipeline-bd7eca64d8?tab=spec", sel: "#app .card", en: ["Spec", "The TLA+ model the agent wrote, for the design and for the code. The model checker runs on these."], ja: ["仕様", "エージェントが書いた TLA+ のモデルです。設計とコードの両方。モデル検査器はこれを検査します。"] },
   { path: "/scans/release-pipeline-bd7eca64d8?tab=sessions", sel: "#app .card", en: ["Sessions", "Every agent session, tool call and token, recorded on your machine."], ja: ["セッション", "エージェントのセッション、ツール呼び出し、トークンをすべて手元に記録します。"] },
-  { path: "/discovery", sel: "#app .card", en: ["Discovery", "Candidates found across your repositories become drafts. A human only presses start."], ja: ["自動探索", "リポジトリから見つけた候補が下書きになります。人は開始を押すだけです。"] },
+  { path: "/discovery", sel: "#app .card", en: ["Discovery", "Scopes (paths, repositories, organisations, URLs, keywords) are explored passively; what they turn up becomes candidates. A human picks what to scan."], ja: ["自動探索", "スコープ (パス・リポジトリ・組織・URL・キーワード) を受動的に探索し、見つかったものが候補になります。何をスキャンするかは人が選びます。"] },
 ];
 
 function tour(start = 0) {

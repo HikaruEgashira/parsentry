@@ -1,7 +1,7 @@
 // Integration tests: the web screen over the real Rust worker, with a
 // stand-in harness. Build the worker first: `cargo build`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "../src/server";
@@ -170,3 +170,98 @@ test("discovery drafts can be started", async () => {
   expect(saved.inputs).toEqual(edited);
   rmSync(repos, { recursive: true, force: true });
 });
+
+test("scopes come from scopes.yaml, are shown read-only, and become candidates; url: inputs are fetched once", async () => {
+  // A network target on loopback: one GET of the given URL, nothing else.
+  let hits = 0;
+  const api = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      hits++;
+      if (new URL(req.url).pathname !== "/openapi.json") return new Response("no", { status: 404 });
+      return Response.json({ openapi: "3.1.0", info: { title: "Pay", version: "1" }, paths: { "/charge": { post: {} } } });
+    },
+  });
+  const url = `http://127.0.0.1:${api.port}/openapi.json`;
+  const dir = mkdtempSync(join(tmpdir(), "parsentry-scope-"));
+  Bun.spawnSync(["cp", "-R", join(root, "examples/release-pipeline/."), dir]);
+  const yaml = join(home, "scopes.yaml");
+
+  // The screen cannot change scopes: there is no route for it.
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const r = await fetch(`${base}/api/scopes`, { method, headers: { ...H, "content-type": "application/json" }, body: JSON.stringify({ value: dir }) });
+    expect(r.status).not.toBe(201);
+    expect(r.status).not.toBe(200);
+  }
+
+  // Without a file, the defaults are in force and shown with the template.
+  const none = await (await fetch(`${base}/api/scopes`)).json();
+  expect(none.configured).toBe(false);
+  expect(none.scopes.map((s: any) => s.kind)).toContain("org");
+  expect(none.text).toContain("interval:");
+
+  // An invalid file is reported, not half-read.
+  await Bun.write(yaml, "scopes:\n  - nope: x\n");
+  expect((await (await fetch(`${base}/api/scopes`)).json()).error).toContain("unknown kind nope");
+
+  await Bun.write(yaml, `interval: 1h\nscopes:\n  - path: ${dir}\n  - url: ${url}\n`);
+  const listed = await (await fetch(`${base}/api/scopes`)).json();
+  expect(listed.configured).toBe(true);
+  expect(listed.scopes.map((s: any) => [s.kind, s.last_discovered])).toEqual([["path", null], ["url", null]]);
+
+  // What the launchd job runs: new scopes are due.
+  const due = Bun.spawn([bin, "discover", "--due", "--no-github"], { env: { ...process.env, PARSENTRY_HOME: home }, stderr: "pipe", stdout: "pipe" });
+  expect(await due.exited).toBe(0);
+  const ids = listed.scopes.map((s: any) => s.id);
+  const drafts = (await (await fetch(`${base}/api/drafts`)).json()).filter((d: any) => ids.includes(d.scope));
+  const net = drafts.find((d: any) => d.source === "network");
+  expect(net.inputs).toEqual([`url:${url}`]);
+  expect(Object.keys(net.signals)).toContain("interface");
+  expect(hits).toBe(1);
+  expect(drafts.find((d: any) => d.source === "local").inputs).toEqual([realpathSync(dir)]);
+  const after = await (await fetch(`${base}/api/scopes`)).json();
+  expect(after.scopes.every((s: any) => s.last_discovered)).toBe(true);
+  expect(after.scopes.find((s: any) => s.kind === "url").candidates).toBe(1);
+  // Nothing is due until the interval passes.
+  const again = Bun.spawn([bin, "discover", "--due", "--no-github"], { env: { ...process.env, PARSENTRY_HOME: home }, stderr: "pipe" });
+  expect(await again.exited).toBe(0);
+  expect(await new Response(again.stderr).text()).toContain("nothing due");
+  expect(hits).toBe(1);
+
+  // The scan input fetches the document as an artifact. (Async: the stand-in API answers from this process.)
+  const ingest = Bun.spawn([bin, "ingest", `url:${url}`], { env: { ...process.env, PARSENTRY_HOME: home }, stdout: "pipe" });
+  expect(await new Response(ingest.stdout).text()).toMatch(/interface\s+openapi\s+.*openapi\.json/);
+  expect(hits).toBe(2);
+
+  // A scope edited out of the file takes its open candidates with it.
+  await Bun.write(yaml, `scopes:\n  - path: ${dir}\n`);
+  await fetch(`${base}/api/scopes`);
+  expect((await (await fetch(`${base}/api/drafts`)).json()).some((d: any) => d.id === net.id)).toBe(false);
+
+  // Search keeps nothing; option-like searches are refused.
+  const bad = await fetch(`${base}/api/search`, { method: "POST", headers: { ...H, "content-type": "application/json" }, body: JSON.stringify({ q: "--root=/" }) });
+  expect(bad.status).toBe(400);
+  expect((await fetch(`${base}/api/search`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: "x" }) })).status).toBe(403);
+
+  rmSync(yaml);
+  api.stop(true);
+  rmSync(dir, { recursive: true, force: true });
+}, 60_000);
+
+test("editors: completion from local knowledge and the Monaco bundle from npm", async () => {
+  const c = await (await fetch(`${base}/api/complete`)).json();
+  expect(c.items.some((i: any) => i.label === "framework:SOC2" && i.kind === "framework")).toBe(true);
+  const js = await fetch(`${base}/monaco/editor.js`);
+  expect(js.status).toBe(200);
+  expect(js.headers.get("content-type")).toContain("javascript");
+  expect((await js.text()).length).toBeGreaterThan(100_000);
+  expect((await fetch(`${base}/monaco/editor.worker.js`)).status).toBe(200);
+  const css = await (await fetch(`${base}/monaco/editor.css`)).text();
+  const font = css.match(/url\((\/monaco\/[^)]+\.ttf)\)/)![1];
+  expect((await fetch(`${base}${font}`)).status).toBe(200);
+  // The screen's own bundle does not carry Monaco.
+  const html = await (await fetch(`${base}/`)).text();
+  const main = html.match(/src="(\/[^"]+\.js)"/)![1];
+  expect((await (await fetch(`${base}${main}`)).text()).length).toBeLessThan(1_000_000);
+}, 60_000);

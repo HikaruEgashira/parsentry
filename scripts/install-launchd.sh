@@ -37,6 +37,8 @@ if [ -z "${PARSENTRY_BIN:-}" ]; then
 else
   bin=$PARSENTRY_BIN
 fi
+# The screen bundles Monaco from npm (web/bun.lock).
+(cd "$repo_root/web" && "$bun" install --frozen-lockfile --silent)
 home=${PARSENTRY_HOME:-"$HOME/Library/Application Support/parsentry"}
 port=${PARSENTRY_PORT:-8766}
 mkdir -p "$dest" "$home/logs"

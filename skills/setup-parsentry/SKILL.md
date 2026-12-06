@@ -34,8 +34,11 @@ scanning skill. Do every step yourself; stop only for something that needs the u
    (the screen, restarted on exit and at login) and `dev.parsentry.discover` (discovery every 6 hours).
    On Linux, run `bun web/src/server.ts` under a systemd user unit with the same environment.
    Confirm `curl -s http://127.0.0.1:8766/api/health` returns `{"ok":true}`.
-7. **Discovery.** `parsentry discover` drafts candidates from local repositories (`ghq root`) and the
-   user's GitHub repositories. Confirm the Discovery page lists them.
+7. **Discovery.** Run `parsentry scope init` to write `$PARSENTRY_HOME/scopes.yaml` (defaults: `ghq root`
+   and the user's GitHub user and organisations) and add what the user names (paths, `owner/repo`,
+   organisations, URLs, hosts, keywords). `parsentry discover` explores the scopes passively and records
+   candidates; the launchd job re-runs it when the file changes and on its interval. Confirm the
+   Discovery page lists the scopes and candidates.
 8. **Scanning skill.** `npx skills add HikaruEgashira/parsentry` so the agent can run scans on request.
 
 Report: the version, the harness profiles, the screen URL, and the top three discovery candidates

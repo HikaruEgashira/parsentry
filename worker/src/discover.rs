@@ -1,9 +1,12 @@
-//! Automated discovery: find scan candidates and record them as drafts.
+//! Automated discovery (passive): find scan candidates in the discovery scopes
+//! (`crate::scope`) and record them as drafts.
 //!
 //! OSINT-style, from what this machine can already see — no new credentials:
-//! * local git repositories under the given roots (default: `ghq root`),
-//! * GitHub repositories of the authenticated user and their organisations,
-//!   through the local `gh` CLI (metadata plus one file-tree listing each).
+//! * `path`: git repositories under a local directory (or the path itself),
+//! * `org` / `repo`: GitHub repositories through the local `gh` CLI (metadata plus
+//!   one file-tree listing each, cached while a repository is not pushed),
+//! * `keyword`: local clone names, GitHub repository search and code search,
+//! * `url` / `host`: one GET of the URL (`crate::net`); never a probe or a crawl.
 //!
 //! Each candidate is scored from signals that make spec-driven threat modeling
 //! worthwhile: governance controls, specifications, IaC, CI pipelines, API
@@ -11,6 +14,7 @@
 //! them; discovery never starts a scan.
 
 use crate::input;
+use crate::net;
 use crate::store::Store;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -26,6 +30,12 @@ pub struct Candidate {
     pub score: u32,
     pub signals: BTreeMap<String, Vec<String>>,
     pub reason: String,
+    /// The scope that found it (`None` for ad-hoc discovery).
+    #[serde(default)]
+    pub scope: Option<String>,
+    /// A target a person named directly: kept whatever its score.
+    #[serde(skip)]
+    pub explicit: bool,
 }
 
 /// A repository discovery looked at but did not draft, and why.
@@ -34,11 +44,13 @@ pub struct Skip {
     pub title: String,
     pub input: String,
     pub source: String,
-    /// `below-score` | `stale` | `unreadable` | `budget` | `truncated` | `duplicate`
+    /// `below-score` | `stale` | `unreadable` | `unreachable` | `budget` | `truncated` | `duplicate`
     pub reason: String,
     pub detail: String,
     pub score: u32,
     pub signals: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub scope: Option<String>,
 }
 
 /// What a discovery run saw: the drafts, and everything it passed over.
@@ -48,8 +60,16 @@ pub struct Report {
     pub min_score: u32,
     pub max_age_days: u64,
     pub examined: usize,
+    /// Re-scored because their fingerprint changed / reused from the last run.
+    #[serde(default)]
+    pub changed: usize,
+    #[serde(default)]
+    pub unchanged: usize,
     pub candidates: Vec<Candidate>,
     pub skipped: Vec<Skip>,
+    /// The scopes this run covered, as `kind:value`.
+    #[serde(default)]
+    pub scopes: Vec<String>,
 }
 
 impl Report {
@@ -311,6 +331,22 @@ fn gh_json(args: &[&str]) -> Option<serde_json::Value> {
     serde_json::from_slice(&o.stdout).ok()
 }
 
+/// What discovery learnt last time, per candidate, so a periodic run re-scores only
+/// what changed (`$PARSENTRY_HOME/discover-cache.json`). Each entry is keyed by the
+/// candidate and holds the fingerprint its score was computed from.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Cache {
+    /// GitHub repositories by owner/repo.
+    #[serde(default)]
+    github: BTreeMap<String, Cached>,
+    /// Local checkouts by path.
+    #[serde(default)]
+    local: BTreeMap<String, LocalCached>,
+    /// Network targets by URL.
+    #[serde(default)]
+    urls: BTreeMap<String, UrlCached>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Cached {
     /// Scores from older rules are recomputed.
@@ -319,6 +355,125 @@ struct Cached {
     pushed_at: String,
     score: u32,
     signals: BTreeMap<String, Vec<String>>,
+    /// ETag of `repos/{full}`: a conditional request answers 304 (free) while unchanged.
+    #[serde(default)]
+    etag: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LocalCached {
+    /// [`local_key`]: rules version, HEAD commit, and the index's mtime and size.
+    key: String,
+    score: u32,
+    signals: BTreeMap<String, Vec<String>>,
+    origin: Option<String>,
+    /// Last commit, seconds since the epoch.
+    committed: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct UrlCached {
+    etag: Option<String>,
+    last_modified: Option<String>,
+    status: u16,
+    content_type: String,
+    final_url: String,
+    what: String,
+}
+
+/// A checkout's fingerprint: what its file list (and so its score) depends on.
+fn local_key(repo: &Path) -> Option<String> {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "--git-dir", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    let mut lines = out.lines();
+    let git_dir = repo.join(lines.next()?.trim());
+    let head = lines.next()?.trim().to_string();
+    let index = std::fs::metadata(git_dir.join("index")).ok()?;
+    let mtime = index
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some(format!("{RULES_VERSION}:{head}:{mtime}:{}", index.len()))
+}
+
+fn origin_of(r: &Path) -> Option<String> {
+    Command::new("git")
+        .arg("-C")
+        .arg(r)
+        .args(["remote", "get-url", "origin"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .trim_end_matches(".git")
+                .to_lowercase()
+        })
+}
+
+fn last_commit(repo: &Path) -> Option<u64> {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["log", "-1", "--format=%ct"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&o.stdout).trim().parse().ok()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// A REST request through gh, conditional on an ETag.
+enum Conditional {
+    NotModified,
+    Ok(serde_json::Value, Option<String>),
+    Failed,
+}
+
+fn gh_conditional(path: &str, etag: Option<&str>) -> Conditional {
+    let mut cmd = Command::new("gh");
+    cmd.args(["api", "-i"]);
+    if let Some(e) = etag.filter(|e| !e.chars().any(|c| c.is_control())) {
+        cmd.args(["-H", &format!("If-None-Match: {e}")]);
+    }
+    let Ok(o) = cmd.arg(path).output() else {
+        return Conditional::Failed;
+    };
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    let (head, body) = out
+        .split_once("\r\n\r\n")
+        .or_else(|| out.split_once("\n\n"))
+        .unwrap_or((&out, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|c| c.parse::<u16>().ok());
+    let etag = head.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.eq_ignore_ascii_case("etag").then(|| v.trim().to_string())
+    });
+    match status {
+        Some(304) => Conditional::NotModified,
+        Some(200) => serde_json::from_str(body)
+            .map(|v| Conditional::Ok(v, etag))
+            .unwrap_or(Conditional::Failed),
+        _ => Conditional::Failed,
+    }
 }
 
 /// Remaining REST quota (the rate_limit endpoint itself is free).
@@ -327,64 +482,221 @@ fn remaining() -> Option<i64> {
 }
 
 pub struct Options {
-    pub roots: Vec<PathBuf>,
-    pub owners: Vec<String>,
+    /// GitHub through `gh` (repositories, organisations, search). Off: local and network only.
     pub github: bool,
     pub max_age_days: u64,
     pub min_score: u32,
     pub limit: usize,
-    /// At most this many file-tree requests per run.
+    /// At most this many GitHub file-tree / metadata requests per run.
     pub max_api_calls: usize,
+    /// Where the GitHub score cache and the last run's report live (`$PARSENTRY_HOME`).
+    pub home: PathBuf,
+    /// Write the run's report (discover-last.json). Off for searches, which keep nothing.
+    pub record: bool,
 }
 
-pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Report {
-    let mut found: Vec<Candidate> = Vec::new();
-    let mut skipped: Vec<Skip> = Vec::new();
-    let mut examined = 0usize;
-    let skip = |title: &str,
-                input: &str,
-                source: &str,
-                reason: &str,
-                detail: String,
-                score: u32,
-                signals: BTreeMap<String, Vec<String>>| Skip {
-        title: title.into(),
-        input: input.into(),
-        source: source.into(),
-        reason: reason.into(),
-        detail,
-        score,
-        signals,
-    };
-    let mut seen_remote = std::collections::BTreeSet::new();
+/// What one discovery run looks at: a stored scope, or an ad-hoc one.
+#[derive(Debug, Clone)]
+pub struct Target {
+    /// The stored scope's id; `None` for ad-hoc targets (`--root`, `--keyword`).
+    pub id: Option<String>,
+    pub kind: String,
+    pub value: String,
+}
 
-    for root in &opts.roots {
-        let repos = local_repos(root);
-        log(&format!(
-            "local: {} repositories under {}",
+impl From<&crate::scope::Scope> for Target {
+    fn from(s: &crate::scope::Scope) -> Self {
+        Target {
+            id: Some(s.id.clone()),
+            kind: s.kind.clone(),
+            value: s.value.clone(),
+        }
+    }
+}
+
+/// `@me`: the signed-in GitHub user and their organisations.
+fn me_and_orgs() -> Vec<String> {
+    let mut out: Vec<String> = gh_json(&["api", "user"])
+        .and_then(|v| v["login"].as_str().map(String::from))
+        .into_iter()
+        .collect();
+    if let Some(orgs) = gh_json(&["api", "user/orgs"]) {
+        out.extend(
+            orgs.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| o["login"].as_str().map(String::from)),
+        );
+    }
+    out
+}
+
+/// Weight of a keyword hit: enough to lift a matching repository over its peers,
+/// not enough to make an empty one a candidate.
+const KEYWORD_BONUS: u32 = 10;
+
+struct Run<'a> {
+    opts: &'a Options,
+    log: &'a mut dyn FnMut(&str),
+    found: Vec<Candidate>,
+    skipped: Vec<Skip>,
+    examined: usize,
+    /// owner/repo already seen as a local clone (GitHub does not duplicate it).
+    seen_remote: std::collections::BTreeSet<String>,
+    cache: Cache,
+    /// ETags of metadata fetched this run, for repositories scored later in it.
+    etags: BTreeMap<String, String>,
+    /// Repositories whose trees were prefetched (re-scored) in this run.
+    fresh: std::collections::BTreeSet<String>,
+    fetched: usize,
+    /// Candidates re-scored because their fingerprint changed, and ones reused as they were.
+    changed: usize,
+    unchanged: usize,
+    budget_out: bool,
+    /// The scope being discovered (recorded on every candidate and skip).
+    scope: Option<String>,
+}
+
+impl Run<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn skip(
+        &mut self,
+        title: &str,
+        input: &str,
+        source: &str,
+        reason: &str,
+        detail: String,
+        score: u32,
+        signals: BTreeMap<String, Vec<String>>,
+    ) {
+        self.skipped.push(Skip {
+            title: title.into(),
+            input: input.into(),
+            source: source.into(),
+            reason: reason.into(),
+            detail,
+            score,
+            signals,
+            scope: self.scope.clone(),
+        });
+    }
+
+    /// Record a candidate, or a near miss when it scores too low. Explicit targets (a
+    /// single repository, URL or host a person put in scope) are always candidates.
+    #[allow(clippy::too_many_arguments)]
+    fn offer(
+        &mut self,
+        title: String,
+        input: String,
+        source: &str,
+        mut score: u32,
+        mut signals: BTreeMap<String, Vec<String>>,
+        explicit: bool,
+        hit: Option<String>,
+    ) {
+        if let Some(h) = hit {
+            score += KEYWORD_BONUS;
+            signals.insert("keyword".into(), vec![h]);
+        }
+        // Found twice (two scopes, or a code hit on a listed repository): keep one.
+        if let Some(c) = self.found.iter_mut().find(|c| c.inputs[0] == input) {
+            c.explicit |= explicit;
+            if score > c.score {
+                c.score = score;
+                c.reason = reason(&signals);
+                c.signals = signals;
+            }
+            return;
+        }
+        if !explicit && score < self.opts.min_score {
+            let detail = format!(
+                "score {score} < {}{}",
+                self.opts.min_score,
+                missing(&signals)
+            );
+            self.skip(
+                &title,
+                &input,
+                source,
+                "below-score",
+                detail,
+                score,
+                signals,
+            );
+            return;
+        }
+        self.found.push(Candidate {
+            title,
+            inputs: vec![input],
+            source: source.into(),
+            score,
+            reason: reason(&signals),
+            signals,
+            scope: self.scope.clone(),
+            explicit,
+        });
+    }
+
+    /// A local path: the repositories under it, or the path itself when it holds none.
+    /// `filter` keeps repositories whose path relative to `root` matches every term.
+    fn local(&mut self, root: &Path, filter: Option<&[String]>) {
+        if root.is_file() || (root.is_dir() && filter.is_none() && local_repos(root).is_empty()) {
+            self.local_self(root);
+            return;
+        }
+        let mut repos = local_repos(root);
+        let rel_of = |r: &Path| -> String {
+            match r.strip_prefix(root) {
+                Ok(p) if !p.as_os_str().is_empty() => p.display().to_string(),
+                _ => r
+                    .components()
+                    .rev()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            }
+        };
+        if let Some(terms) = filter {
+            repos.retain(|r| matches_terms(&rel_of(r), terms));
+        }
+        let single = repos.len() == 1 && repos[0] == root;
+        (self.log)(&format!(
+            "local: {} repositories under {}{}",
             repos.len(),
-            root.display()
+            root.display(),
+            filter
+                .map(|t| format!(" matching {}", t.join(" ")))
+                .unwrap_or_default()
         ));
+        // Unchanged checkouts (same HEAD, same index) reuse what was learnt last time.
+        let known: Vec<Option<LocalCached>> = repos
+            .iter()
+            .map(|r| {
+                let key = local_key(r)?;
+                self.cache
+                    .local
+                    .get(&r.display().to_string())
+                    .filter(|c| c.key == key)
+                    .cloned()
+            })
+            .collect();
         // Several checkouts of one remote (worktrees, fix branches) are one candidate:
         // keep the checkout named after the repository, or the first one.
-        let origin = |r: &Path| {
-            Command::new("git")
-                .arg("-C")
-                .arg(r)
-                .args(["remote", "get-url", "origin"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .trim()
-                        .trim_end_matches(".git")
-                        .to_lowercase()
-                })
-        };
         let mut primary: BTreeMap<String, PathBuf> = BTreeMap::new();
-        for r in &repos {
-            if let Some(u) = origin(r) {
+        let origins: Vec<Option<String>> = repos
+            .iter()
+            .zip(&known)
+            .map(|(r, k)| match k {
+                Some(k) => k.origin.clone(),
+                None => origin_of(r),
+            })
+            .collect();
+        for (r, u) in repos.iter().zip(&origins) {
+            if let Some(u) = u {
                 let named = |p: &Path| {
                     u.ends_with(&format!(
                         "/{}",
@@ -393,284 +705,807 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Report {
                             .unwrap_or_default()
                     ))
                 };
-                match primary.get(&u) {
+                match primary.get(u) {
                     Some(cur) if named(cur) || !named(r) => {}
                     _ => {
-                        primary.insert(u, r.clone());
+                        primary.insert(u.clone(), r.clone());
                     }
                 }
             }
         }
-        for repo in repos {
-            examined += 1;
-            if let Some(u) = origin(&repo)
+        for ((repo, u), known) in repos.iter().zip(origins).zip(known) {
+            self.examined += 1;
+            let title = rel_of(repo);
+            let input = repo.display().to_string();
+            if let Some(u) = u
                 && let Some(p) = primary.get(&u)
-                && p != &repo
+                && p != repo
             {
-                let title = repo
-                    .strip_prefix(root)
-                    .unwrap_or(&repo)
-                    .display()
-                    .to_string();
-                skipped.push(skip(
+                let detail = format!("another checkout of {u}: {}", p.display());
+                self.skip(
                     &title,
-                    &repo.display().to_string(),
+                    &input,
                     "local",
                     "duplicate",
-                    format!("another checkout of {u}: {}", p.display()),
+                    detail,
                     0,
                     BTreeMap::new(),
-                ));
+                );
                 continue;
             }
-            let title = repo
-                .strip_prefix(root)
-                .unwrap_or(&repo)
-                .display()
-                .to_string();
-            if let Some(d) = last_commit_days(&repo).filter(|d| *d > opts.max_age_days) {
-                skipped.push(skip(
-                    &title,
-                    &repo.display().to_string(),
-                    "local",
-                    "stale",
-                    format!("last commit {d} days ago (> {})", opts.max_age_days),
-                    0,
-                    BTreeMap::new(),
-                ));
+            let committed = match &known {
+                Some(k) => k.committed,
+                None => last_commit(repo),
+            };
+            if !single
+                && let Some(d) = committed
+                    .map(|t| now_secs().saturating_sub(t) / 86400)
+                    .filter(|d| *d > self.opts.max_age_days)
+            {
+                let detail = format!("last commit {d} days ago (> {})", self.opts.max_age_days);
+                self.skip(&title, &input, "local", "stale", detail, 0, BTreeMap::new());
                 continue;
             }
             // Remember owner/repo so GitHub discovery does not duplicate a local clone.
-            if let Ok(rel) = repo.strip_prefix(root) {
-                let parts: Vec<_> = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-                    .collect();
-                if parts.len() >= 2 {
-                    seen_remote.insert(format!(
-                        "{}/{}",
-                        parts[parts.len() - 2],
-                        parts[parts.len() - 1]
-                    ));
+            let parts: Vec<_> = title.to_lowercase().split('/').map(String::from).collect();
+            if parts.len() >= 2 {
+                self.seen_remote.insert(format!(
+                    "{}/{}",
+                    parts[parts.len() - 2],
+                    parts[parts.len() - 1]
+                ));
+            }
+            let (score, signals) = match known {
+                Some(k) => {
+                    self.unchanged += 1;
+                    (k.score, k.signals)
                 }
-            }
-            let files = git_files(&repo);
-            if files.is_empty() {
-                skipped.push(skip(
-                    &title,
-                    &repo.display().to_string(),
-                    "local",
-                    "unreadable",
-                    "git ls-files listed nothing".into(),
-                    0,
-                    BTreeMap::new(),
-                ));
-                continue;
-            }
-            let (score, signals) = score(&files);
-            if score < opts.min_score {
-                skipped.push(skip(
-                    &title,
-                    &repo.display().to_string(),
-                    "local",
-                    "below-score",
-                    format!("score {score} < {}{}", opts.min_score, missing(&signals)),
-                    score,
-                    signals,
-                ));
-            } else {
-                found.push(Candidate {
-                    title: repo
+                None => {
+                    self.changed += 1;
+                    let files = git_files(repo);
+                    if files.is_empty() {
+                        self.skip(
+                            &title,
+                            &input,
+                            "local",
+                            "unreadable",
+                            "git ls-files listed nothing".into(),
+                            0,
+                            BTreeMap::new(),
+                        );
+                        continue;
+                    }
+                    let sc = score(&files);
+                    if let Some(key) = local_key(repo) {
+                        self.cache.local.insert(
+                            input.clone(),
+                            LocalCached {
+                                key,
+                                score: sc.0,
+                                signals: sc.1.clone(),
+                                origin: origin_of(repo),
+                                committed,
+                            },
+                        );
+                    }
+                    sc
+                }
+            };
+            let hit = filter.map(|t| format!("name matches {}", t.join(" ")));
+            self.offer(title, input, "local", score, signals, single, hit);
+        }
+    }
+
+    /// Score one checkout, from the cache while it is unchanged.
+    fn local_score(&mut self, repo: &Path) -> (u32, BTreeMap<String, Vec<String>>) {
+        let path = repo.display().to_string();
+        let key = local_key(repo);
+        if let Some(c) = self
+            .cache
+            .local
+            .get(&path)
+            .filter(|c| key.as_ref() == Some(&c.key))
+        {
+            self.unchanged += 1;
+            return (c.score, c.signals.clone());
+        }
+        self.changed += 1;
+        let sc = score(&git_files(repo));
+        if let Some(key) = key {
+            self.cache.local.insert(
+                path,
+                LocalCached {
+                    key,
+                    score: sc.0,
+                    signals: sc.1.clone(),
+                    origin: origin_of(repo),
+                    committed: last_commit(repo),
+                },
+            );
+        }
+        sc
+    }
+
+    /// A file, or a directory that is not under version control: itself, scored from its files.
+    fn local_self(&mut self, root: &Path) {
+        self.examined += 1;
+        let files: Vec<String> = if root.is_file() {
+            vec![
+                root.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            ]
+        } else {
+            walkdir::WalkDir::new(root)
+                .max_depth(8)
+                .into_iter()
+                .filter_entry(|e| {
+                    e.depth() == 0
+                        || !e.file_name().to_string_lossy().starts_with('.')
+                        || e.file_name() == ".github"
+                })
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_type().is_file())
+                .take(20_000)
+                .filter_map(|e| {
+                    e.path()
                         .strip_prefix(root)
-                        .unwrap_or(&repo)
-                        .display()
-                        .to_string(),
-                    inputs: vec![repo.display().to_string()],
-                    source: "local".into(),
-                    score,
-                    reason: reason(&signals),
-                    signals,
-                });
+                        .ok()
+                        .map(|p| p.display().to_string())
+                })
+                .collect()
+        };
+        let (score, signals) = score(&files);
+        let title = root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| root.display().to_string());
+        self.offer(
+            title,
+            root.display().to_string(),
+            "local",
+            score,
+            signals,
+            true,
+            None,
+        );
+    }
+
+    /// A GitHub owner's repositories.
+    fn owner(&mut self, owner: &str) {
+        let Some(list) = gh_json(&[
+            "repo",
+            "list",
+            owner,
+            "--limit",
+            "200",
+            "--no-archived",
+            "--source",
+            "--json",
+            "nameWithOwner,pushedAt,isArchived,description",
+        ]) else {
+            (self.log)(&format!("github: cannot list {owner}"));
+            return;
+        };
+        let repos = list.as_array().cloned().unwrap_or_default();
+        (self.log)(&format!("github: {} repositories of {owner}", repos.len()));
+        for r in repos {
+            let Some(full) = r["nameWithOwner"].as_str() else {
+                continue;
+            };
+            let pushed = r["pushedAt"].as_str().unwrap_or("").to_string();
+            self.repo(full, Some(pushed), false, None);
+            if self.budget_out {
+                break;
             }
         }
     }
 
-    if opts.github {
-        let cache_path = crate::store::home().join("discover-cache.json");
-        let mut cache: BTreeMap<String, Cached> = std::fs::read_to_string(&cache_path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        let mut fetched = 0usize;
-        let mut owners = opts.owners.clone();
-        if owners.is_empty() {
-            if let Some(u) =
-                gh_json(&["api", "user"]).and_then(|v| v["login"].as_str().map(String::from))
-            {
-                owners.push(u);
-            }
-            if let Some(orgs) = gh_json(&["api", "user/orgs"]) {
-                owners.extend(
-                    orgs.as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|o| o["login"].as_str().map(String::from)),
-                );
-            }
+    /// One GitHub repository, scored from its file tree (cached while it is not pushed).
+    fn repo(&mut self, full: &str, pushed: Option<String>, explicit: bool, hit: Option<String>) {
+        if !input::is_owner_repo(full) {
+            return;
         }
-        for owner in owners {
-            let Some(list) = gh_json(&[
-                "repo",
-                "list",
-                &owner,
-                "--limit",
-                "200",
-                "--no-archived",
-                "--source",
-                "--json",
-                "nameWithOwner,pushedAt,isArchived,description",
-            ]) else {
-                log(&format!("github: cannot list {owner}"));
-                continue;
-            };
-            let repos = list.as_array().cloned().unwrap_or_default();
-            log(&format!("github: {} repositories of {owner}", repos.len()));
-            for r in repos {
-                let Some(full) = r["nameWithOwner"].as_str() else {
-                    continue;
-                };
-                if seen_remote.contains(&full.to_lowercase()) || !input::is_owner_repo(full) {
-                    continue;
-                }
-                examined += 1;
-                if let Some(d) = r["pushedAt"]
-                    .as_str()
-                    .and_then(days_since)
-                    .filter(|d| *d > opts.max_age_days)
+        if self.seen_remote.contains(&full.to_lowercase()) {
+            if explicit || hit.is_some() {
+                // A local clone was examined; point at it rather than cloning again.
+                if let Some(c) = self
+                    .found
+                    .iter_mut()
+                    .find(|c| c.title.to_lowercase().ends_with(&full.to_lowercase()))
                 {
-                    skipped.push(skip(
+                    c.explicit |= explicit;
+                    if let Some(h) = hit {
+                        c.signals.insert("keyword".into(), vec![h]);
+                        c.score += KEYWORD_BONUS;
+                    }
+                }
+            }
+            return;
+        }
+        self.examined += 1;
+        // Already cloned under ghq root: score the clone (no API call, nothing to clone later).
+        if let Some(p) = ghq_root()
+            .map(|r| r.join("github.com").join(full))
+            .filter(|p| p.join(".git").exists())
+        {
+            self.seen_remote.insert(full.to_lowercase());
+            let (score, signals) = self.local_score(&p);
+            self.offer(
+                format!("github.com/{full}"),
+                p.display().to_string(),
+                "local",
+                score,
+                signals,
+                explicit,
+                hit,
+            );
+            return;
+        }
+        let pushed = match pushed {
+            Some(p) => p,
+            None => {
+                // Conditional: 304 (free) while the repository is unchanged.
+                let prev = self.cache.github.get(full).cloned();
+                match gh_conditional(
+                    &format!("repos/{full}"),
+                    prev.as_ref().and_then(|c| c.etag.as_deref()),
+                ) {
+                    Conditional::NotModified if prev.is_some() => {
+                        prev.map(|c| c.pushed_at).unwrap_or_default()
+                    }
+                    Conditional::Ok(v, etag) if v["archived"] != true => {
+                        self.fetched += 1;
+                        let pushed = v["pushed_at"].as_str().unwrap_or("").to_string();
+                        if let Some(c) = self.cache.github.get_mut(full) {
+                            if c.pushed_at == pushed {
+                                c.etag = etag;
+                            }
+                        } else if let Some(e) = etag {
+                            self.etags.insert(full.to_string(), e);
+                        }
+                        pushed
+                    }
+                    Conditional::Ok(..) => {
+                        self.skip(
+                            full,
+                            full,
+                            "github",
+                            "stale",
+                            "archived".into(),
+                            0,
+                            BTreeMap::new(),
+                        );
+                        return;
+                    }
+                    _ => {
+                        self.skip(
+                            full,
+                            full,
+                            "github",
+                            "unreadable",
+                            "repository not readable (missing or no access)".into(),
+                            0,
+                            BTreeMap::new(),
+                        );
+                        return;
+                    }
+                }
+            }
+        };
+        if !explicit && let Some(d) = days_since(&pushed).filter(|d| *d > self.opts.max_age_days) {
+            let detail = format!("last push {d} days ago (> {})", self.opts.max_age_days);
+            self.skip(full, full, "github", "stale", detail, 0, BTreeMap::new());
+            return;
+        }
+        // The REST quota is shared with every tool on this account: reuse the last
+        // scoring while the repository has not been pushed, and stop fetching trees
+        // once the budget or the remaining quota runs low.
+        let (score, signals) = match self
+            .cache
+            .github
+            .get(full)
+            .filter(|c| c.pushed_at == pushed && c.rules == RULES_VERSION)
+        {
+            Some(c) => {
+                // Prefetched in this run: changed; otherwise reused from the last run.
+                if self.fresh.remove(full) {
+                    self.changed += 1;
+                } else {
+                    self.unchanged += 1;
+                }
+                (c.score, c.signals.clone())
+            }
+            None => {
+                self.changed += 1;
+                if !self.take_budget(full) {
+                    return;
+                }
+                let Some(tree) =
+                    gh_json(&["api", &format!("repos/{full}/git/trees/HEAD?recursive=1")])
+                else {
+                    self.skip(
                         full,
                         full,
                         "github",
-                        "stale",
-                        format!("last push {d} days ago (> {})", opts.max_age_days),
+                        "unreadable",
+                        "file tree not readable (empty repository or no access)".into(),
                         0,
                         BTreeMap::new(),
-                    ));
+                    );
+                    return;
+                };
+                let paths: Vec<String> = tree["tree"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| e["type"] == "blob")
+                    .filter_map(|e| e["path"].as_str().map(String::from))
+                    .collect();
+                let sc = score(&paths);
+                let etag = self.etags.remove(full);
+                self.cache.github.insert(
+                    full.to_string(),
+                    Cached {
+                        rules: RULES_VERSION,
+                        pushed_at: pushed,
+                        score: sc.0,
+                        signals: sc.1.clone(),
+                        etag,
+                    },
+                );
+                sc
+            }
+        };
+        self.offer(
+            full.to_string(),
+            full.to_string(),
+            "github",
+            score,
+            signals,
+            explicit,
+            hit,
+        );
+    }
+
+    /// Spend one request of the run's API budget, or record that it ran out.
+    fn take_budget(&mut self, full: &str) -> bool {
+        if self.budget_out
+            || self.fetched >= self.opts.max_api_calls
+            || remaining().is_some_and(|n| n < 1500)
+        {
+            if !self.budget_out {
+                (self.log)(&format!(
+                    "github: API budget reached; {full} and later repositories wait for the next run"
+                ));
+            }
+            self.budget_out = true;
+            self.skip(
+                full,
+                full,
+                "github",
+                "budget",
+                "API budget reached; scored on a later run".into(),
+                0,
+                BTreeMap::new(),
+            );
+            return false;
+        }
+        self.fetched += 1;
+        true
+    }
+
+    /// A URL: one GET. The response decides what it is (an OpenAPI document, a page).
+    fn network(&mut self, url: &str) {
+        self.examined += 1;
+        let input = format!("url:{url}");
+        let title = url
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_string();
+        // Conditional: an unchanged target answers 304 and its last description is reused.
+        let prev = self.cache.urls.get(url).cloned();
+        let got = net::fetch_if_changed(
+            url,
+            prev.as_ref().and_then(|c| c.etag.as_deref()),
+            prev.as_ref().and_then(|c| c.last_modified.as_deref()),
+        );
+        let got = match (got, prev) {
+            (Ok(f), Some(c)) if f.status == 304 => {
+                self.unchanged += 1;
+                Ok((
+                    net::Fetched {
+                        status: c.status,
+                        content_type: c.content_type.clone(),
+                        final_url: c.final_url.clone(),
+                        body: vec![],
+                        etag: c.etag.clone(),
+                        last_modified: c.last_modified.clone(),
+                    },
+                    c.what,
+                ))
+            }
+            (Ok(f), _) => {
+                self.changed += 1;
+                let (_, what) = net::describe(&f);
+                if f.status < 400 {
+                    self.cache.urls.insert(
+                        url.to_string(),
+                        UrlCached {
+                            etag: f.etag.clone(),
+                            last_modified: f.last_modified.clone(),
+                            status: f.status,
+                            content_type: f.content_type.clone(),
+                            final_url: f.final_url.clone(),
+                            what: what.clone(),
+                        },
+                    );
+                }
+                Ok((f, what))
+            }
+            (Err(e), _) => Err(e),
+        };
+        match got {
+            Ok((f, what)) if f.status < 400 => {
+                let mut signals = BTreeMap::new();
+                signals.insert(
+                    "network".to_string(),
+                    vec![format!("HTTP {} {}", f.status, f.content_type)],
+                );
+                let mut score = 10;
+                if what == "openapi" {
+                    signals.insert("interface".into(), vec![f.final_url.clone()]);
+                    score += 12;
+                }
+                if what.starts_with("page: ") {
+                    signals
+                        .entry("network".into())
+                        .or_default()
+                        .push(what.clone());
+                }
+                if f.final_url.starts_with("https://") {
+                    score += 3;
+                }
+                (self.log)(&format!("network: {url} → HTTP {} ({what})", f.status));
+                self.offer(title, input, "network", score, signals, true, None);
+            }
+            Ok((f, _)) => self.skip(
+                &title,
+                &input,
+                "network",
+                "unreachable",
+                format!("HTTP {}", f.status),
+                0,
+                BTreeMap::new(),
+            ),
+            Err(e) => self.skip(
+                &title,
+                &input,
+                "network",
+                "unreachable",
+                format!("{e:#}"),
+                0,
+                BTreeMap::new(),
+            ),
+        }
+    }
+
+    /// A loose term, OSINT-style: local clones whose path matches it, then GitHub
+    /// repository search and code search. Each hit is scored like any repository.
+    fn keyword(&mut self, kw: &str) {
+        let terms = terms(kw);
+        if terms.is_empty() {
+            return;
+        }
+        if let Some(root) = ghq_root() {
+            self.local(&root, Some(&terms));
+        }
+        if !self.opts.github {
+            return;
+        }
+        let mut hits: Vec<(String, Option<String>, String)> = Vec::new();
+        if let Some(list) = gh_json(&[
+            "search",
+            "repos",
+            "--limit",
+            "15",
+            "--json",
+            "fullName,pushedAt,isArchived,description",
+            "--",
+            kw,
+        ]) {
+            for r in list.as_array().into_iter().flatten() {
+                if r["isArchived"] == true {
                     continue;
                 }
-                // The REST quota is shared with every tool on this account: reuse the
-                // last scoring while the repository has not been pushed, and stop
-                // fetching trees once the budget or the remaining quota runs low.
-                let pushed = r["pushedAt"].as_str().unwrap_or("").to_string();
-                let (score, signals) = match cache
-                    .get(full)
-                    .filter(|c| c.pushed_at == pushed && c.rules == RULES_VERSION)
-                {
-                    Some(c) => (c.score, c.signals.clone()),
-                    None => {
-                        if fetched >= opts.max_api_calls || remaining().is_some_and(|n| n < 1500) {
-                            log(&format!(
-                                "github: API budget reached; {full} and later repositories wait for the next run"
-                            ));
-                            skipped.push(skip(
-                                full,
-                                full,
-                                "github",
-                                "budget",
-                                "API budget reached; scored on a later run".into(),
-                                0,
-                                BTreeMap::new(),
-                            ));
-                            break;
-                        }
-                        fetched += 1;
-                        let Some(tree) =
-                            gh_json(&["api", &format!("repos/{full}/git/trees/HEAD?recursive=1")])
-                        else {
-                            skipped.push(skip(
-                                full,
-                                full,
-                                "github",
-                                "unreadable",
-                                "file tree not readable (empty repository or no access)".into(),
-                                0,
-                                BTreeMap::new(),
-                            ));
-                            continue;
-                        };
-                        let paths: Vec<String> = tree["tree"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter(|e| e["type"] == "blob")
-                            .filter_map(|e| e["path"].as_str().map(String::from))
-                            .collect();
-                        let sc = score(&paths);
-                        cache.insert(
-                            full.to_string(),
-                            Cached {
-                                rules: RULES_VERSION,
-                                pushed_at: pushed,
-                                score: sc.0,
-                                signals: sc.1.clone(),
-                            },
-                        );
-                        sc
-                    }
-                };
-                if score < opts.min_score {
-                    skipped.push(skip(
-                        full,
-                        full,
-                        "github",
-                        "below-score",
-                        format!("score {score} < {}{}", opts.min_score, missing(&signals)),
-                        score,
-                        signals.clone(),
+                if let Some(full) = r["fullName"].as_str() {
+                    let desc = r["description"].as_str().unwrap_or("");
+                    hits.push((
+                        full.to_string(),
+                        r["pushedAt"].as_str().map(String::from),
+                        format!(
+                            "repository search “{kw}”{}",
+                            if desc.is_empty() {
+                                String::new()
+                            } else {
+                                format!(": {}", desc.chars().take(80).collect::<String>())
+                            }
+                        ),
                     ));
-                } else {
-                    found.push(Candidate {
-                        title: full.to_string(),
-                        inputs: vec![full.to_string()],
-                        source: "github".into(),
-                        score,
-                        reason: reason(&signals),
-                        signals,
-                    });
                 }
             }
+        } else {
+            (self.log)("github: repository search unavailable");
         }
-        if let Ok(j) = serde_json::to_string(&cache) {
-            let _ = std::fs::write(&cache_path, j);
+        if let Some(list) = gh_json(&[
+            "search",
+            "code",
+            "--limit",
+            "15",
+            "--json",
+            "repository,path",
+            "--",
+            kw,
+        ]) {
+            let mut by_repo: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for r in list.as_array().into_iter().flatten() {
+                if let (Some(full), Some(path)) = (
+                    r["repository"]["nameWithOwner"].as_str(),
+                    r["path"].as_str(),
+                ) {
+                    by_repo.entry(full.into()).or_default().push(path.into());
+                }
+            }
+            for (full, paths) in by_repo {
+                if !hits.iter().any(|h| h.0 == full) {
+                    hits.push((
+                        full,
+                        None,
+                        format!("code search “{kw}”: {}", paths.join(", ")),
+                    ));
+                }
+            }
+        } else {
+            (self.log)("github: code search unavailable");
         }
+        (self.log)(&format!("github: {} hits for “{kw}”", hits.len()));
+        let hits = self.prefetch(hits);
+        for (full, pushed, why) in hits {
+            self.repo(&full, pushed, false, Some(why));
+            if self.budget_out {
+                break;
+            }
+        }
+    }
+}
+
+impl Run<'_> {
+    /// Search hits are many repositories at once: read their metadata and file trees
+    /// in parallel (within the budget) so the scoring that follows finds them cached.
+    fn prefetch(
+        &mut self,
+        mut hits: Vec<(String, Option<String>, String)>,
+    ) -> Vec<(String, Option<String>, String)> {
+        let ghq = ghq_root();
+        let remote = |full: &str| {
+            self.seen_remote.contains(&full.to_lowercase())
+                || ghq
+                    .as_ref()
+                    .is_some_and(|r| r.join("github.com").join(full).join(".git").exists())
+        };
+        // Metadata of code-search hits (pushed_at), conditional on the last ETag.
+        let need: Vec<(usize, String, Option<String>)> = hits
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.1.is_none() && !remote(&h.0))
+            .map(|(i, h)| {
+                (
+                    i,
+                    h.0.clone(),
+                    self.cache.github.get(&h.0).and_then(|c| c.etag.clone()),
+                )
+            })
+            .collect();
+        let got = par_map(&need, |(_, full, etag)| {
+            gh_conditional(&format!("repos/{full}"), etag.as_deref())
+        });
+        for ((i, full, _), r) in need.into_iter().zip(got) {
+            match r {
+                Conditional::NotModified => {
+                    hits[i].1 = self.cache.github.get(&full).map(|c| c.pushed_at.clone())
+                }
+                Conditional::Ok(v, etag) => {
+                    self.fetched += 1;
+                    if v["archived"] == true {
+                        continue;
+                    }
+                    let pushed = v["pushed_at"].as_str().unwrap_or("").to_string();
+                    if let Some(e) = etag {
+                        self.etags.insert(full.clone(), e);
+                    }
+                    hits[i].1 = Some(pushed);
+                }
+                Conditional::Failed => {}
+            }
+        }
+        // File trees of the hits whose cached score is stale, as far as the budget goes.
+        let room = self.opts.max_api_calls.saturating_sub(self.fetched);
+        let stale: Vec<(String, String)> = hits
+            .iter()
+            .filter(|h| !remote(&h.0))
+            .filter_map(|h| Some((h.0.clone(), h.1.clone()?)))
+            .filter(|(full, pushed)| {
+                !self
+                    .cache
+                    .github
+                    .get(full)
+                    .is_some_and(|c| &c.pushed_at == pushed && c.rules == RULES_VERSION)
+            })
+            .take(room)
+            .collect();
+        let trees = par_map(&stale, |(full, _)| {
+            gh_json(&["api", &format!("repos/{full}/git/trees/HEAD?recursive=1")])
+        });
+        for ((full, pushed), tree) in stale.into_iter().zip(trees) {
+            self.fetched += 1;
+            let Some(tree) = tree else { continue };
+            let paths: Vec<String> = tree["tree"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|e| e["type"] == "blob")
+                .filter_map(|e| e["path"].as_str().map(String::from))
+                .collect();
+            let (score, signals) = score(&paths);
+            let etag = self.etags.remove(&full);
+            let full_key = full.clone();
+            self.cache.github.insert(
+                full,
+                Cached {
+                    rules: RULES_VERSION,
+                    pushed_at: pushed,
+                    score,
+                    signals,
+                    etag,
+                },
+            );
+            self.fresh.insert(full_key);
+        }
+        hits
+    }
+}
+
+/// Run `f` over `items` on up to 8 threads (gh and git calls wait on the network).
+fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let chunk = items.len().div_ceil(8).max(1);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = items
+            .chunks(chunk)
+            .map(|c| {
+                let f = &f;
+                s.spawn(move || c.iter().map(f).collect::<Vec<R>>())
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    })
+}
+
+/// Lowercase search terms of a keyword.
+pub fn terms(kw: &str) -> Vec<String> {
+    kw.split_whitespace().map(|t| t.to_lowercase()).collect()
+}
+
+/// Every term appears in `s` (case-insensitive), ignoring `-`, `_` and `.` so that
+/// "pay api" matches `acme/payment-api`.
+pub fn matches_terms(s: &str, terms: &[String]) -> bool {
+    let norm = |x: &str| x.to_lowercase().replace(['-', '_', '.'], "");
+    let hay = norm(s);
+    !terms.is_empty() && terms.iter().all(|t| hay.contains(&norm(t)))
+}
+
+/// Discover over the given targets. Candidates and skips carry the scope that found them.
+pub fn discover(targets: &[Target], opts: &Options, log: &mut dyn FnMut(&str)) -> Report {
+    let cache_path = opts.home.join("discover-cache.json");
+    let cache = std::fs::read_to_string(&cache_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let mut run = Run {
+        opts,
+        log,
+        found: Vec::new(),
+        skipped: Vec::new(),
+        examined: 0,
+        seen_remote: Default::default(),
+        cache,
+        etags: BTreeMap::new(),
+        fresh: Default::default(),
+        fetched: 0,
+        changed: 0,
+        unchanged: 0,
+        budget_out: false,
+        scope: None,
+    };
+    // Local scopes first, so GitHub listings do not duplicate local clones.
+    let mut ordered: Vec<&Target> = targets.iter().collect();
+    ordered.sort_by_key(|t| match t.kind.as_str() {
+        "path" => 0,
+        "keyword" => 1,
+        "repo" | "org" => 2,
+        _ => 3,
+    });
+    for t in ordered {
+        run.scope = t.id.clone();
+        (run.log)(&format!("scope {}:{}", t.kind, t.value));
+        match t.kind.as_str() {
+            "path" => run.local(Path::new(&t.value), None),
+            "keyword" => run.keyword(&t.value),
+            "repo" if opts.github => run.repo(&t.value, None, true, None),
+            "org" if opts.github && t.value == "@me" => {
+                for o in me_and_orgs() {
+                    run.owner(&o);
+                }
+            }
+            "org" if opts.github => run.owner(&t.value),
+            "url" => run.network(&t.value),
+            "host" => run.network(&format!("https://{}/", t.value)),
+            _ => (run.log)(&format!("skipped {}:{} (GitHub is off)", t.kind, t.value)),
+        }
+    }
+    if let Ok(j) = serde_json::to_string(&run.cache) {
+        let _ = std::fs::write(&cache_path, j);
+    }
+    let Run {
+        mut found,
+        mut skipped,
+        examined,
+        changed,
+        unchanged,
+        ..
+    } = run;
+    found.sort_by(|a, b| {
+        b.explicit
+            .cmp(&a.explicit)
+            .then(b.score.cmp(&a.score))
+            .then(a.title.cmp(&b.title))
+    });
+    let keep = opts.limit.max(found.iter().filter(|c| c.explicit).count());
+    for c in found.drain(keep.min(found.len())..).collect::<Vec<_>>() {
+        skipped.push(Skip {
+            title: c.title.clone(),
+            input: c.inputs[0].clone(),
+            source: c.source.clone(),
+            reason: "truncated".into(),
+            detail: format!("score {} beyond the top {}", c.score, opts.limit),
+            score: c.score,
+            signals: c.signals,
+            scope: c.scope,
+        });
     }
     found.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.cmp(&b.title)));
-    for c in found
-        .drain(opts.limit.min(found.len())..)
-        .collect::<Vec<_>>()
-    {
-        skipped.push(skip(
-            &c.title,
-            &c.inputs[0],
-            &c.source,
-            "truncated",
-            format!("score {} beyond the top {}", c.score, opts.limit),
-            c.score,
-            c.signals,
-        ));
-    }
     skipped.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.cmp(&b.title)));
     let report = Report {
         at: crate::scan::now_rfc3339(),
         min_score: opts.min_score,
         max_age_days: opts.max_age_days,
         examined,
+        changed,
+        unchanged,
         candidates: found,
         skipped,
+        scopes: targets
+            .iter()
+            .map(|t| format!("{}:{}", t.kind, t.value))
+            .collect(),
     };
-    if let Ok(j) = serde_json::to_string(&report) {
-        let _ = std::fs::write(crate::store::home().join("discover-last.json"), j);
+    if opts.record
+        && let Ok(j) = serde_json::to_string(&report)
+    {
+        let _ = std::fs::write(opts.home.join("discover-last.json"), j);
     }
     report
 }
@@ -830,6 +1665,177 @@ mod tests {
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         std::fs::create_dir_all(repo.join("nested/.git")).unwrap();
         assert_eq!(local_repos(d.path()), vec![repo]);
+    }
+
+    fn git_repo(dir: &Path, files: &[&str]) {
+        std::fs::create_dir_all(dir).unwrap();
+        let git = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(dir)
+                    .args(args)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            )
+        };
+        git(&["init", "-q"]);
+        for f in files {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        git(&["add", "-A"]);
+        git(&[
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "init",
+        ]);
+    }
+
+    fn opts() -> Options {
+        Options {
+            record: true,
+            home: std::env::temp_dir(),
+            github: false,
+            max_age_days: 180,
+            min_score: 40,
+            limit: 50,
+            max_api_calls: 0,
+        }
+    }
+
+    fn target(kind: &str, value: &str) -> Target {
+        Target {
+            id: Some(crate::scope::id(kind, value)),
+            kind: kind.into(),
+            value: value.into(),
+        }
+    }
+
+    #[test]
+    fn path_scopes_find_repositories_and_keep_explicit_ones() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("src");
+        let governed = root.join("github.com/acme/payment-api");
+        git_repo(
+            &governed,
+            &[
+                "docs/controls.md",
+                "spec/Pay.tla",
+                ".github/workflows/ci.yml",
+                "src/auth.rs",
+            ],
+        );
+        let plain = root.join("github.com/acme/notes");
+        git_repo(&plain, &["README.md"]);
+
+        let t = target("path", &root.display().to_string());
+        let r = discover(
+            std::slice::from_ref(&t),
+            &Options {
+                home: d.path().into(),
+                ..opts()
+            },
+            &mut |_| {},
+        );
+        assert_eq!(r.candidates.len(), 1, "{:?}", r.candidates);
+        assert_eq!(r.candidates[0].title, "github.com/acme/payment-api");
+        assert_eq!(r.candidates[0].scope, t.id);
+        assert_eq!(r.count("below-score"), 1);
+        assert_eq!(r.scopes, vec![format!("path:{}", root.display())]);
+
+        // A second run re-scores nothing: both checkouts are unchanged.
+        assert_eq!((r.changed, r.unchanged), (2, 0));
+        let r2 = discover(
+            std::slice::from_ref(&t),
+            &Options {
+                home: d.path().into(),
+                ..opts()
+            },
+            &mut |_| {},
+        );
+        assert_eq!((r2.changed, r2.unchanged), (0, 2));
+        assert_eq!(r2.candidates, r.candidates);
+        // A commit changes one fingerprint.
+        std::fs::write(governed.join("infra.tf"), "x").unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&governed)
+            .args(["add", "-A"])
+            .output()
+            .unwrap();
+        let r3 = discover(
+            std::slice::from_ref(&t),
+            &Options {
+                home: d.path().into(),
+                ..opts()
+            },
+            &mut |_| {},
+        );
+        assert_eq!((r3.changed, r3.unchanged), (1, 1));
+        assert!(r3.candidates[0].signals.contains_key("infrastructure"));
+
+        // Named directly, a repository is a candidate whatever it scores.
+        let r = discover(
+            &[target("path", &plain.display().to_string())],
+            &Options {
+                home: d.path().into(),
+                ..opts()
+            },
+            &mut |_| {},
+        );
+        assert_eq!(r.candidates.len(), 1);
+        assert_eq!(r.candidates[0].inputs, vec![plain.display().to_string()]);
+
+        // A folder without git (an upload): itself, scored from its files.
+        let up = d.path().join("upload");
+        std::fs::create_dir_all(up.join("infra")).unwrap();
+        std::fs::write(up.join("infra/main.tf"), "x").unwrap();
+        let r = discover(
+            &[target("path", &up.display().to_string())],
+            &Options {
+                home: d.path().into(),
+                ..opts()
+            },
+            &mut |_| {},
+        );
+        assert_eq!(r.candidates[0].title, "upload");
+        assert!(r.candidates[0].signals.contains_key("infrastructure"));
+    }
+
+    #[test]
+    fn keywords_match_loosely() {
+        let t = terms("Pay API");
+        assert!(matches_terms("github.com/acme/payment-api", &t));
+        assert!(matches_terms("acme/pay_api", &t));
+        assert!(!matches_terms("acme/payments", &t));
+        assert!(!matches_terms("anything", &[]));
+    }
+
+    #[test]
+    fn unreachable_urls_are_passed_over_with_the_reason() {
+        let d = tempfile::tempdir().unwrap();
+        // Port 9 (discard) on loopback: refused at once, nothing leaves the machine.
+        let r = discover(
+            &[target("url", "http://127.0.0.1:9/")],
+            &Options {
+                home: d.path().into(),
+                ..opts()
+            },
+            &mut |_| {},
+        );
+        assert!(r.candidates.is_empty());
+        assert_eq!(r.skipped[0].reason, "unreachable");
+        assert_eq!(r.skipped[0].input, "url:http://127.0.0.1:9/");
     }
 
     #[test]
