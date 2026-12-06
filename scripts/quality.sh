@@ -13,6 +13,14 @@ if [ -n "$(git status --porcelain --untracked-files=no -- . ':!.github/local-run
   exit 1
 fi
 sha=$(git rev-parse HEAD)
+# The e2e tests run agents inside the required sandbox: use the srt that install-launchd.sh
+# installed when it is not on PATH, and stop with a clear message when there is none.
+if [ -z "${PARSENTRY_SRT:-}" ] && ! command -v srt >/dev/null 2>&1; then
+  for c in "${PARSENTRY_HOME:-}/sandbox-runtime/bin/srt" "$HOME/Library/Application Support/parsentry/sandbox-runtime/bin/srt" "${XDG_DATA_HOME:-$HOME/.local/share}/parsentry/sandbox-runtime/bin/srt"; do
+    [ -x "$c" ] && { PARSENTRY_SRT=$c; export PARSENTRY_SRT; break; }
+  done
+  [ -n "${PARSENTRY_SRT:-}" ] || { echo "quality: srt not found; run scripts/install-launchd.sh or set PARSENTRY_SRT" >&2; exit 1; }
+fi
 work=$(mktemp -d)
 trap 'git worktree remove --force "$work" >/dev/null 2>&1 || true' EXIT
 git worktree add --detach -q "$work" "$sha"
