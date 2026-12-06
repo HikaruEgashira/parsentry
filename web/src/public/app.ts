@@ -1584,9 +1584,9 @@ async function recordsPage() {
   const name = (r: Run) => (r.inputs ? short(JSON.parse(r.inputs)) : (r.scan ?? ""));
   // Filters live in the URL so a filtered view can be linked and survives reloads.
   const q = currentQuery();
-  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", phase: q.get("phase") ?? "", profile: q.get("profile") ?? "", model: q.get("model") ?? "", status: q.get("status") ?? "", since: q.get("since") ?? "", by: q.get("by") ?? "model" };
+  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", phase: q.get("phase") ?? "", profile: q.get("profile") ?? "", model: q.get("model") ?? "", status: q.get("status") ?? "", since: q.get("since") ?? "", by: q.get("by") ?? "model", list: q.get("list") ?? "scan" };
   const sync = () => {
-    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "model")));
+    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "model") && !(k === "list" && v === "scan")));
     history.replaceState(null, "", `/records${u.size ? `?${u}` : ""}`);
   };
   const SINCE: Record<string, number> = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
@@ -1669,31 +1669,55 @@ async function recordsPage() {
         bySeg,
       ),
     );
-    const shown = rows.slice(0, 500);
-    list.replaceChildren(
-      card(
-        rows.length > shown.length ? `${fmt(rows.length)} ${t("runs")} · ${t("showing")} ${shown.length}` : `${fmt(rows.length)} ${t("runs")}`,
-        shown.length
-          ? table(
-              ["#", t("When"), t("Scan"), t("Task"), t("Profile"), t("Model"), t("Status"), [t("Latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"]],
-              shown.map((r) => [
-                h("span", { class: "mono sub" }, r.id),
-                h("span", { class: "sub", title: r.started }, ago(r.started)),
-                r.scan ? h("a", { href: `/scans/${encodeURIComponent(r.scan)}` }, name(r)) : "—",
-                chip(r.task),
-                chip(r.profile),
-                h("span", { class: "mono" }, r.model ?? "—"),
-                h("span", { title: r.error ?? "" }, badge(r.status)),
-                num(ms(r.latency_ms)),
-                num(fmt(r.input_tokens)),
-                num(fmt(r.output_tokens)),
-                num(fmt(r.cache_read + r.cache_write)),
-                num(usd(r.cost_usd)),
-              ]),
-            )
-          : h("div", { class: "empty" }, runs.length ? t("No runs match.") : t("No harness runs yet.")),
-      ),
-    );
+    const head = ["#", t("When"), t("Scan"), t("Task"), t("Profile"), t("Model"), t("Status"), [t("Latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"]] as (string | [string, string])[];
+    const line = (r: Run) => [
+      h("span", { class: "mono sub" }, r.id),
+      h("span", { class: "sub", title: r.started }, ago(r.started)),
+      r.scan ? h("a", { href: `/scans/${encodeURIComponent(r.scan)}` }, name(r)) : "—",
+      chip(r.task),
+      chip(r.profile),
+      h("span", { class: "mono" }, r.model ?? "—"),
+      h("span", { title: r.error ?? "" }, badge(r.status)),
+      num(ms(r.latency_ms)),
+      num(fmt(r.input_tokens)),
+      num(fmt(r.output_tokens)),
+      num(fmt(r.cache_read + r.cache_write)),
+      num(usd(r.cost_usd)),
+    ];
+    const listSeg = h("div", { class: "seg" }, ...["scan", "none"].map((k) => h("button", { class: k === f.list ? "on" : "", onclick: () => ((f.list = k), draw()) }, t(k === "none" ? "No grouping" : k))));
+    let content: Node;
+    if (!rows.length) content = h("div", { class: "empty" }, runs.length ? t("No runs match.") : t("No harness runs yet."));
+    else if (f.list === "none") {
+      const shown = rows.slice(0, 500);
+      content = table(head, shown.map(line));
+    } else {
+      // One group per scan, newest scan first; each header carries that scan's totals.
+      const byScan = new Map<string, Run[]>();
+      for (const r of rows) byScan.set(r.scan ?? "", [...(byScan.get(r.scan ?? "") ?? []), r]);
+      content = h(
+        "div",
+        { class: "card-b" },
+        ...[...byScan.entries()].map(([sid, xs]) => {
+          const g = total(xs);
+          const last = xs.reduce((a, r) => (r.started > a ? r.started : a), "");
+          const det = h(
+            "details",
+            { class: "fgroup" },
+            h(
+              "summary",
+              {},
+              h("span", { class: "gl" }, sid ? h("a", { href: `/scans/${encodeURIComponent(sid)}`, onclick: (e: Event) => e.stopPropagation() }, name(xs[0])) : "—", " ", h("span", { class: "sub" }, ago(last))),
+              h("span", { class: "gc" }, g.n - g.ok ? h("span", { class: "badge t-err" }, `${t("failed")} ${g.n - g.ok}`) : "", h("span", { class: "sub" }, `${fmt(g.in + g.out)} tok · ${fmt(g.cache)} cache`), h("b", {}, usd(g.cost)), h("span", { class: "sub" }, `${g.n} ${t("runs")}`)),
+            ),
+          );
+          det.addEventListener("toggle", () => {
+            if (det.open && det.childElementCount === 1) det.append(table(head.filter((_, i) => i !== 2), xs.map((r) => line(r).filter((_, i) => i !== 2))));
+          });
+          return det;
+        }),
+      );
+    }
+    list.replaceChildren(card(`${fmt(rows.length)} ${t("runs")}`, content, listSeg));
   };
   app.replaceChildren(h("h1", {}, t("Records")), controls, kpis, breakdown, h("div", { style: "height:16px" }), list);
   draw();
