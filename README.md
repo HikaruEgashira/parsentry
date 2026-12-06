@@ -2,80 +2,139 @@
 
   <img width="250" src="./logo.png" alt="Parsentry Logo">
 
-**Security Scan orchestrator for AI Agents.**
+**Spec-driven threat modeling scanner.**
 
-Parsentry analyzes repository structure, enumerates attack surfaces, and generates per-surface analysis prompts. An agent runtime (Claude Code, Codex CLI, OpenCode, Crush) drives the scan loop for parallel security analysis.
+Give Parsentry anything that describes a system — governance controls, specifications, design docs,
+IaC, CI pipelines, API definitions, source code. An AI agent writes the threat model as a **TLA+
+specification**, TLC **model-checks every requirement**, and each requirement the design cannot uphold
+comes back as a finding with a **counterexample trace**.
 
 </div>
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/HikaruEgashira/parsentry) | [日本語](README.ja.md)
+[日本語](README.ja.md)
 
-### [Agent Skill](https://agentskills.io/)
+## Why
+
+Code scanners find bugs in what was built. Governance documents state what must hold. Between them is
+the design, where the most expensive risks live: a hotfix path that skips the checks, a drift
+remediation that silently overwrites evidence, a trust policy that one missing guard turns into a
+credential leak. Parsentry makes the design executable, so those risks become reproducible traces
+instead of review comments.
+
+```
+inputs ──▶ ingest ──▶ model ──────────▶ check ──────────▶ conformance ──────▶ report
+(any)     classify   agent writes      TLC explores       agent checks the    SARIF · Gemara
+                     requirements,     every state;       implementation      EvaluationLog ·
+                     threats, TLA+,    violations =       provides the        Markdown
+                     traceability      design risks       spec's guards
+```
+
+## Inputs
+
+Mix any of these in one scan; each file is classified by name and content.
+
+| Kind | Examples |
+|---|---|
+| controls | Gemara / OSCAL catalogs, CUE, control descriptions (統制記述書) |
+| specification | Markdown, RST, AsciiDoc, **docx / pptx / xlsx**, PDF (via `pdftotext`) |
+| formal-spec | TLA+ modules and configs, Alloy, Quint, P |
+| infrastructure | Terraform, CloudFormation, Kubernetes, Dockerfile, Nix |
+| pipeline | GitHub Actions, GitLab CI, Buildkite |
+| interface | OpenAPI, AsyncAPI, GraphQL, protobuf |
+| source / manifest | 20+ languages, package manifests and lockfiles |
+
+Inputs can be local paths, `owner/repo`, or https git URLs.
+
+## Findings
+
+| Rule | Meaning |
+|---|---|
+| `spec/property-violated` | The design admits a behaviour that breaks a property a requirement relies on. Carries the TLC counterexample. |
+| `spec/vacuous-property` | A sanity model (`expect: violation`) found no violation — the guarded property may hold vacuously. |
+| `spec/model-error` | The specification could not be checked (after up to 3 agent repair rounds). |
+| `trace/property-not-checked` | A traced property is not in any passing model's INVARIANT / PROPERTY. |
+| `trace/requirement-without-property` | A requirement has no behavioural property (reason recorded; needs other evidence). |
+| `model/threat-without-property` | A high/critical threat has no property in the specification. |
+| `impl/nonconformance` | The implementation does not provide a guard the specification assumes. |
+
+Each requirement is evaluated as **Passed**, **Failed**, **Needs Review** or **Not Run** and written to a
+Gemara-shaped `evaluation-log.yaml`.
+
+## Usage
+
+### As an agent skill (Claude Code, Codex, …)
 
 ```bash
 npx skills add HikaruEgashira/parsentry
 ```
 
-Once installed, just ask your agent to scan a repository — the skill dispatches the scan process automatically.
+Ask the agent to "scan these controls and this repo with parsentry". The agent runs
+`parsentry scan <inputs…>`, follows the printed prompt, and re-runs the command until it prints
+`PARSENTRY_SCAN_COMPLETE`.
 
-### Usage
-
-Ask your agent to scan a target (e.g. "scan owner/repo with parsentry"). The agent runtime runs `parsentry scan owner/repo`, dispatches the emitted prompts (one agent per surface, in parallel), and re-runs `parsentry scan` until it prints `PARSENTRY_SCAN_COMPLETE`.
-
-`scan` is the only command you need. It inspects the cache and emits the prompt for the next phase (threat model → per-surface analysis → report).
-
-> **Deprecated:** pipe mode (`parsentry scan owner/repo | claude -p`) still works but prints a deprecation warning on stderr. Use the agent runtime (skill) instead. Add `-o report.pdf` to also render a PDF.
-
-The scan mode is decided from state, not flags:
-
-| State | Mode |
-|---|---|
-| No threat model | **Full scan** |
-| Threat model is current, some sources changed | **Incremental scan** — only affected surfaces re-run |
-| Repository structure changed since the model was built | **Model diff scan** — the previous model and its findings are kept, a new model is built, and the report diffs the findings of both models |
-
-See [HACKING.md](HACKING.md) for usage with other CLI agents.
-
-### How it works
-
-```
-parsentry scan  ─┬─ model phase    →  threat model prompt                →  model.json
-                 ├─ surface phase  →  orchestrator + per-surface prompts →  SARIF files
-                 └─ report phase   →  merged.sarif.json + report.md (+ PDF)
-parsentry log   →  monitor scan progress in real-time
-```
-
-1. **Model** — Collect repo metadata (languages, manifests, entry points), generate a threat model prompt. The agent enumerates attack surfaces into `model.json`.
-2. **Surfaces** — Read source code per surface, generate focused `prompt.md` files and an orchestrator prompt that launches parallel subagents — each writes SARIF results. Surfaces whose definition and sources are unchanged are skipped.
-3. **Report** — Merge SARIF of the current model's surfaces and write `report.md` (with a model diff section when a previous model exists).
-4. **Log** — Stream scan progress like `docker compose logs -f`.
-
-### Webhook server
-
-`parsentry serve [--host 127.0.0.1] [-p 8765] [--token TOKEN]` serves `GET /api/runs` and `GET /api/findings?run=&verdict=&level=&cwe=` over cached scans. `POST /api/scans` with `{"target": "owner/repo or path", "runtime"?, "output"?, "env"?}` enqueues a scan and returns `202 {"id": N}`; `GET /api/events` is a `text/event-stream` of job events (`queued`, `started`, `log`, `finished`, `failed`) as JSON. A non-loopback `--host` is refused unless `--token` (or `PARSENTRY_API_TOKEN`) is set, and with a token every `/api/` request needs `Authorization: Bearer TOKEN`. It also listens on `POST /webhooks/github` and enqueues an incremental scan for `push` and `pull_request` (opened / synchronize / reopened) events. Set `GITHUB_WEBHOOK_SECRET` to verify `X-Hub-Signature-256`.
+### Unattended
 
 ```bash
-docker run -p 8080:8080 -e GITHUB_WEBHOOK_SECRET=... ghcr.io/hikaruegashira/parsentry
+parsentry setup                       # download + verify the pinned tla2tools.jar (needs Java 11+)
+parsentry scan --agent "claude -p --permission-mode acceptEdits" \
+  docs/controls.md ./infra owner/service
 ```
 
-### Install
+`--agent` is any command that reads a prompt on stdin. Conformance reviews run as parallel agent
+processes (`--jobs`). `--fail-on-error` exits 1 on a Failed evaluation for CI gates.
+
+Outputs land in the work directory (`parsentry workdir <inputs…>`): `report.md`, `findings.sarif.json`,
+`evaluation-log.yaml`, `findings.json`, `evaluation.json`, `model/threat-model.json`, `model/spec/*.tla`.
+
+State is content-addressed: re-running with unchanged inputs costs nothing; changed inputs rebuild the
+model starting from the previous one and the report lists new / resolved findings.
+
+### Web UI
 
 ```bash
-# Via mise
-mise use -g github:HikaruEgashira/parsentry
-
-# Via cargo
-cargo install parsentry
+cargo build --release && cd web
+PARSENTRY_BIN=../target/release/parsentry \
+PARSENTRY_AGENT="claude -p --permission-mode acceptEdits" \
+bun src/server.ts                      # http://127.0.0.1:8765
 ```
 
-### Example Reports
+Submit repositories or upload documents and folders, watch phases and TLC runs live, and read
+requirements, findings, counterexample traces (one column per state, changed values highlighted),
+the threat model and the specification.
 
-| Repository | Surfaces |
-|-----------|----------|
-| [langgenius/dify](docs/reports/dify/) | 25 |
-| [OWASP/NodeGoat](docs/reports/NodeGoat/) | 19 |
-| [HikaruEgashira/hikae-vulnerable-python](docs/reports/hikae-vulnerable/) | 25 |
+| Variable | Default | |
+|---|---|---|
+| `PARSENTRY_HOST` / `PARSENTRY_PORT` | `127.0.0.1` / `8765` | A non-loopback host requires a token. |
+| `PARSENTRY_API_TOKEN` | — | Bearer token for every `/api/` request. |
+| `PARSENTRY_AGENT` | — | Agent command; server configuration only, never taken from requests. |
+| `PARSENTRY_INPUT_ROOTS` | — | `:`-separated local directories scans may read. Otherwise only uploads and remote repositories. |
+| `PARSENTRY_DATA` | `./data` | SQLite registry, uploads, scan work directories. |
+| `PARSENTRY_MAX_SCANS` | `2` | Concurrent scans. |
 
-### License
+```bash
+docker run -p 8765:8765 -e PARSENTRY_API_TOKEN=… -e PARSENTRY_AGENT=… ghcr.io/hikaruegashira/parsentry
+```
 
-AGPL 3.0
+## Example
+
+[`examples/release-pipeline`](examples/release-pipeline) has four controls, a design doc and a deploy
+workflow. The design's hotfix path lets a maintainer deploy without checks, and the workflow's
+`if: always()` deploys even when checks fail. A real run with Claude Code reported:
+
+```
+[error] DeployRequiresPassingChecks does not hold in the design (spec/Pipeline.cfg)
+  TLC found a 6-step behaviour of spec/Pipeline.tla that violates DeployRequiresPassingChecks.
+  The design therefore cannot satisfy: RP-01.02 …
+  Steps: Initial predicate → PRChecks → PRChecks → Merge → AssumeRole → Hotfix.
+[error] Deploy runs even when checks fail (if: always())   ci/deploy.yml:18
+```
+
+## Install
+
+```bash
+cargo install parsentry        # or: mise use -g github:HikaruEgashira/parsentry
+```
+
+## License
+
+AGPL-3.0

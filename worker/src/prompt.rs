@@ -1,0 +1,260 @@
+//! Prompts handed to the agent runtime. Each prompt is self-contained: it names
+//! every file to read and every file to write with absolute paths, and ends by
+//! telling the agent how to hand control back to parsentry.
+
+use crate::input::{Artifact, Kind};
+use crate::model::{Threat, ThreatModel};
+use std::fmt::Write;
+use std::path::Path;
+
+const SCHEMA: &str = r#"{
+  "system": "short name of the system under analysis",
+  "summary": "two or three sentences: what the system does and where its trust boundaries are",
+  "assets":     [{ "id": "A1", "name": "production AWS account", "description": "..." }],
+  "actors":     [{ "id": "U1", "name": "pull request author", "trust": "untrusted|partial|trusted" }],
+  "boundaries": [{ "id": "B1", "name": "CI → cloud credentials", "description": "..." }],
+  "requirements": [{
+    "id": "CM-01.01",                       // reuse the input's own ids when it has them
+    "text": "PR runs must not obtain write credentials.",
+    "source": { "artifact": "<artifact id from the corpus>", "locator": "heading / line / control id" },
+    "mappings": ["SOC2:CC8.1"]
+  }],
+  "threats": [{
+    "id": "T1",
+    "title": "A pull request's job assumes the deploy role",
+    "description": "attack path in one paragraph",
+    "stride": ["Elevation of privilege"],
+    "severity": "low|medium|high|critical",
+    "assets": ["A1"],
+    "requirements": ["CM-01.01"],
+    "properties": ["NoWriteCredentialOnPullRequest"],   // spec properties whose violation realises the threat
+    "locations": [{ "artifact": "<artifact id>", "locator": "where the mitigation is implemented" }],
+    "cwe": ["CWE-284"]
+  }],
+  "specs": [{
+    "module": "spec/Pipeline.tla",          // relative to the model directory
+    "models": [
+      { "config": "spec/Pipeline.cfg",  "expect": "pass", "description": "the design as implemented" },
+      { "config": "spec/Unguarded.cfg", "expect": "violation", "property": "NoWriteCredentialOnPullRequest",
+        "description": "guard removed: proves the property is not vacuous" }
+    ]
+  }],
+  "traceability": [
+    { "requirement": "CM-01.01", "properties": ["NoWriteCredentialOnPullRequest"] },
+    { "requirement": "DP-01.01", "properties": [], "reason": "static configuration value; no state transition" }
+  ]
+}"#;
+
+/// How the agent hands control back. Empty `rerun` means parsentry drives the
+/// agent (`--agent`) and continues by itself; the agent must not re-enter it.
+fn next(rerun: &str, then: &str) -> String {
+    if rerun.is_empty() {
+        "Stop when the files are written. Do not run parsentry yourself; it continues automatically.".into()
+    } else {
+        format!(
+            "Run `{rerun}`{}{then}.",
+            if then.is_empty() { "" } else { " " }
+        )
+    }
+}
+
+pub fn corpus_table(artifacts: &[Artifact], text_dir: &Path) -> String {
+    let mut s = String::new();
+    let mut kinds: Vec<Kind> = artifacts.iter().map(|a| a.kind).collect();
+    kinds.sort();
+    kinds.dedup();
+    for k in kinds {
+        let group: Vec<&Artifact> = artifacts.iter().filter(|a| a.kind == k).collect();
+        let _ = writeln!(
+            s,
+            "\n### {} ({})\n",
+            serde_json::to_string(&k).unwrap().trim_matches('"'),
+            group.len()
+        );
+        // Source trees can be huge; list governance and design inputs in full,
+        // and cap the rest so the prompt stays readable.
+        let cap = if matches!(k, Kind::Source | Kind::Manifest | Kind::Document) {
+            200
+        } else {
+            usize::MAX
+        };
+        for a in group.iter().take(cap) {
+            let extracted = text_dir.join(format!("{}.txt", &a.sha256[..16]));
+            if extracted.is_file() {
+                let _ = writeln!(
+                    s,
+                    "- `{}` [{}] → read the extracted text at {}",
+                    a.id,
+                    a.format,
+                    extracted.display()
+                );
+            } else {
+                let _ = writeln!(s, "- `{}` [{}] {}", a.id, a.format, a.path.display());
+            }
+        }
+        if group.len() > cap {
+            let _ = writeln!(s, "- … {} more (see corpus.json)", group.len() - cap);
+        }
+    }
+    s
+}
+
+pub struct ModelCtx<'a> {
+    pub workdir: &'a Path,
+    pub model_dir: &'a Path,
+    pub corpus: &'a str,
+    pub errors: &'a [String],
+    pub previous: Option<&'a Path>,
+    pub rerun: &'a str,
+}
+
+pub fn model(c: &ModelCtx) -> String {
+    let mut s = format!(
+        "# Parsentry: spec-driven threat model\n\n\
+You are a security architect. Read the inputs below — governance controls, specifications, \
+infrastructure, pipelines, interfaces and source — and produce a threat model whose behaviour is \
+written as a TLA+ specification. TLC will model-check it; every requirement the inputs promise must \
+become a property that TLC can refute with a counterexample if the design does not uphold it.\n\n\
+## Inputs\n\nThe corpus index is at {workdir}/corpus.json.\n{corpus}\n\
+## Method\n\n\
+1. **Requirements.** Extract every enforceable requirement (MUST / SHALL / 管理策 / control objective / \
+security invariant) from controls and specification inputs. Keep the inputs' own ids. If there are no \
+governance inputs, derive requirements from the specification and the code's evident security intent.\n\
+2. **System and threats.** Identify assets, actors with their trust level, and trust boundaries. \
+Enumerate threats per boundary (STRIDE) and connect each to the requirements that mitigate it.\n\
+3. **Specification.** Write TLA+ modules under {model}/spec/ that model the *design* the inputs describe: \
+the actors' actions, the guards (checks, approvals, credentials, signatures), and out-of-band events \
+(drift, compromise, failure). Model the guards as CONSTANTS where the implementation chooses them, so a \
+configuration can turn a guard off.\n\
+4. **Properties.** For each requirement with behaviour, define an invariant (safety) or temporal property \
+(liveness, e.g. `drift ~> tracked`) whose name you list in `traceability`. Static configuration values \
+(an encryption flag, a retention period) get `properties: []` and a `reason`.\n\
+5. **Models.** For each module write TLC configurations:\n\
+   - `expect: pass` with the constants the implementation actually uses, listing every traced property \
+in INVARIANT / PROPERTY. Do not weaken a property to make it pass: a violation is the point — it is a \
+risk in the design and parsentry reports it.\n\
+   - `expect: violation` sanity models that remove one guard (or check a reachability property such as \
+`NoFullCycle`) and name the `property` TLC must violate. These prove properties are not vacuous.\n\
+   Keep constants small (2–3 elements) so TLC finishes in seconds. Use `CHECK_DEADLOCK FALSE` when the \
+system legitimately terminates. Only use the standard modules (Naturals, Integers, Sequences, FiniteSets, TLC).\n\
+6. **Locations.** For threats whose mitigation is implemented in the inputs, list the artifacts \
+(`locations`) that implement it; parsentry will review them for conformance with the spec's assumptions.\n\n\
+## Output\n\nWrite {model}/threat-model.json with this shape (comments are explanatory, write plain JSON):\n\n```jsonc\n{SCHEMA}\n```\n\n\
+Paths in `specs` are relative to {model}. Every requirement needs exactly one traceability entry.\n",
+        workdir = c.workdir.display(),
+        corpus = c.corpus,
+        model = c.model_dir.display(),
+    );
+    if let Some(p) = c.previous {
+        let _ = write!(
+            s,
+            "\n## Previous model\n\nThe inputs changed since the last model at {}. Start from it: keep ids stable \
+for requirements and threats that still exist so findings can be compared across runs.\n",
+            p.display()
+        );
+    }
+    if !c.errors.is_empty() {
+        let _ = write!(
+            s,
+            "\n## Fix these problems in the current model\n\n- {}\n",
+            c.errors.join("\n- ")
+        );
+    }
+    let _ = write!(
+        s,
+        "\n## When done\n\n{}\n",
+        next(
+            c.rerun,
+            "and follow its output until it prints PARSENTRY_SCAN_COMPLETE"
+        )
+    );
+    s
+}
+
+pub fn fix(
+    model_dir: &Path,
+    errors: &[(String, String, String)],
+    attempt: u32,
+    rerun: &str,
+) -> String {
+    let mut s = format!(
+        "# Parsentry: repair the specification (attempt {attempt})\n\n\
+TLC could not check the specification under {}. Fix the TLA+ modules or configurations so they parse \
+and run. Do not remove properties or weaken them to avoid violations — only fix syntax, undefined \
+symbols, type errors, unbounded state spaces and mismatched constants.\n\n",
+        model_dir.display()
+    );
+    for (module, config, err) in errors {
+        let _ = write!(s, "## {module} with {config}\n\n```\n{err}\n```\n\n");
+    }
+    let _ = writeln!(s, "{}", next(rerun, ""));
+    s
+}
+
+pub fn conformance(
+    model: &ThreatModel,
+    t: &Threat,
+    model_dir: &Path,
+    result: &Path,
+    paths: &[(String, String)],
+) -> String {
+    let props: Vec<String> = t.properties.iter().map(|p| format!("`{p}`")).collect();
+    let reqs: Vec<String> = t
+        .requirements
+        .iter()
+        .filter_map(|id| model.requirement(id).map(|r| format!("- {id}: {}", r.text)))
+        .collect();
+    let locs: Vec<String> = paths
+        .iter()
+        .map(|(id, p)| format!("- `{id}` → {p}"))
+        .collect();
+    format!(
+        "# Parsentry: conformance review of {id}\n\n\
+**Threat:** {title} ({severity})\n\n{desc}\n\n\
+**Requirements:**\n{reqs}\n\n\
+**Spec properties:** {props}. The specification ({model_dir}/spec) proves these under assumptions about \
+the guards (its CONSTANTS and action preconditions). Your job is to check that the implementation \
+actually provides those guards.\n\n\
+## Read\n\n{locs}\n\nFollow references (called functions, included workflows, policies) as needed.\n\n\
+## Decide\n\nFor each guard the spec assumes for this threat, find the code or configuration that \
+enforces it. Report a finding for every guard that is missing, bypassable, or weaker than the spec \
+assumes — with the artifact id and line. Do not report style issues or speculative risks without a \
+concrete path.\n\n\
+## Output\n\nWrite {result} as JSON:\n\n```json\n{{\n  \"verdict\": \"conforms | deviates | unknown\",\n  \
+\"summary\": \"one paragraph\",\n  \"findings\": [{{ \"title\": \"…\", \"message\": \"the path and why the guard fails\", \
+\"level\": \"error|warning|note\", \"artifact\": \"<artifact id>\", \"line\": 42, \"cwe\": [\"CWE-284\"] }}]\n}}\n```\n",
+        id = t.id,
+        title = t.title,
+        severity = t.severity,
+        desc = t.description,
+        reqs = if reqs.is_empty() {
+            "- (none)".into()
+        } else {
+            reqs.join("\n")
+        },
+        props = if props.is_empty() {
+            "(none)".into()
+        } else {
+            props.join(", ")
+        },
+        model_dir = model_dir.display(),
+        locs = locs.join("\n"),
+        result = result.display(),
+    )
+}
+
+pub fn orchestrator(pending: &[(String, std::path::PathBuf)], rerun: &str) -> String {
+    let mut s = String::from(
+        "# Parsentry: conformance reviews\n\nLaunch one subagent per prompt below, in parallel. Each \
+subagent reads its prompt file and writes the result file the prompt names.\n\n",
+    );
+    for (id, p) in pending {
+        let _ = writeln!(s, "- {id}: {}", p.display());
+    }
+    let _ = write!(
+        s,
+        "\nWhen every subagent has finished: {}\n",
+        next(rerun, "")
+    );
+    s
+}

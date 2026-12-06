@@ -1,0 +1,549 @@
+//! Turning model-check results and conformance reviews into findings, and
+//! findings into a per-requirement evaluation.
+
+use crate::model::{Expect, ThreatModel};
+use crate::tlc::{CheckResult, Outcome, State};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Finding {
+    /// Stable fingerprint: identical risks keep their id across runs.
+    pub id: String,
+    pub rule: String,
+    /// `error` | `warning` | `note`
+    pub level: String,
+    pub title: String,
+    pub message: String,
+    #[serde(default)]
+    pub requirements: Vec<String>,
+    #[serde(default)]
+    pub threats: Vec<String>,
+    #[serde(default)]
+    pub spec: Option<SpecRef>,
+    #[serde(default)]
+    pub trace: Vec<State>,
+    #[serde(default)]
+    pub location: Option<Location>,
+    #[serde(default)]
+    pub cwe: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpecRef {
+    pub module: String,
+    pub config: String,
+    pub property: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Location {
+    pub artifact: String,
+    #[serde(default)]
+    pub line: Option<u32>,
+}
+
+/// One model run, as recorded by the check phase.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelRun {
+    pub module: String,
+    pub config: String,
+    pub expect: Expect,
+    pub property: Option<String>,
+    /// Names the config checks (INVARIANT / PROPERTY).
+    pub checks: Vec<String>,
+    /// The PROPERTY subset of `checks`; TLC does not name a violated temporal property.
+    #[serde(default)]
+    pub temporal: Vec<String>,
+    pub result: CheckResult,
+}
+
+pub mod rules {
+    pub const VIOLATED: &str = "spec/property-violated";
+    pub const VACUOUS: &str = "spec/vacuous-property";
+    pub const UNEXPECTED_VIOLATION: &str = "spec/sanity-model-wrong-violation";
+    pub const SPEC_ERROR: &str = "spec/model-error";
+    pub const UNCHECKED: &str = "trace/property-not-checked";
+    pub const UNTRACED: &str = "trace/requirement-without-property";
+    pub const UNMITIGATED: &str = "model/threat-without-property";
+    pub const CONFORMANCE: &str = "impl/nonconformance";
+}
+
+fn fp(parts: &[&str]) -> String {
+    crate::input::sha256(parts.join("\u{1f}").as_bytes())[..16].to_string()
+}
+
+/// Derive findings from the model and its check runs.
+pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let prop_reqs = property_index(model);
+    let prop_threats: BTreeMap<&str, Vec<String>> = {
+        let mut m: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for t in &model.threats {
+            for p in &t.properties {
+                m.entry(p.as_str()).or_default().push(t.id.clone());
+            }
+        }
+        m
+    };
+    let spec = |r: &ModelRun, p: Option<String>| {
+        Some(SpecRef {
+            module: r.module.clone(),
+            config: r.config.clone(),
+            property: p,
+        })
+    };
+
+    for r in runs {
+        match (&r.expect, &r.result.outcome) {
+            (Expect::Pass, Outcome::Violation) => {
+                let prop = r.result.violated.clone().or_else(|| {
+                    // A temporal violation names no property; if only one is checked it is that one.
+                    (r.result.violation_kind.as_deref() == Some("temporal")
+                        && r.temporal.len() == 1)
+                        .then(|| r.temporal[0].clone())
+                });
+                let name = prop.clone().unwrap_or_else(|| "a temporal property".into());
+                let reqs = prop
+                    .as_deref()
+                    .and_then(|p| prop_reqs.get(p))
+                    .cloned()
+                    .unwrap_or_default();
+                let threats = prop
+                    .as_deref()
+                    .and_then(|p| prop_threats.get(p))
+                    .cloned()
+                    .unwrap_or_default();
+                let req_text: Vec<String> = reqs
+                    .iter()
+                    .filter_map(|id| {
+                        model
+                            .requirement(id)
+                            .map(|q| format!("{id}: {}", q.text.trim_end_matches(['.', '。'])))
+                    })
+                    .collect();
+                out.push(Finding {
+                    id: fp(&[rules::VIOLATED, &r.module, &r.config, &name]),
+                    rule: rules::VIOLATED.into(),
+                    level: "error".into(),
+                    title: format!("{name} does not hold in the design ({})", r.config),
+                    message: format!(
+                        "TLC found a {}-step behaviour of {} that violates {name}.{}{}",
+                        r.result.trace.len(),
+                        r.module,
+                        if req_text.is_empty() {
+                            String::new()
+                        } else {
+                            format!(
+                                " The design therefore cannot satisfy: {}.",
+                                req_text.join("; ")
+                            )
+                        },
+                        steps_summary(&r.result.trace),
+                    ),
+                    requirements: reqs,
+                    threats,
+                    spec: spec(r, prop),
+                    trace: r.result.trace.clone(),
+                    location: None,
+                    cwe: vec![],
+                });
+            }
+            (Expect::Violation, Outcome::Pass) => {
+                let p = r.property.clone().unwrap_or_default();
+                out.push(Finding {
+                    id: fp(&[rules::VACUOUS, &r.module, &r.config, &p]),
+                    rule: rules::VACUOUS.into(),
+                    level: "warning".into(),
+                    title: format!("Sanity model {} found no violation of {p}", r.config),
+                    message: format!(
+                        "{} is expected to violate {p} (proving the guarded path is reachable and the guard matters), but TLC explored the full state space without a violation. Properties proven with the guard on may hold vacuously.",
+                        r.config
+                    ),
+                    requirements: prop_reqs.get(p.as_str()).cloned().unwrap_or_default(),
+                    threats: prop_threats.get(p.as_str()).cloned().unwrap_or_default(),
+                    spec: spec(r, Some(p)),
+                    trace: vec![],
+                    location: None,
+                    cwe: vec![],
+                });
+            }
+            (Expect::Violation, Outcome::Violation)
+                if r.result.violated.is_some() && r.result.violated != r.property =>
+            {
+                let got = r.result.violated.clone().unwrap_or_default();
+                out.push(Finding {
+                    id: fp(&[rules::UNEXPECTED_VIOLATION, &r.module, &r.config, &got]),
+                    rule: rules::UNEXPECTED_VIOLATION.into(),
+                    level: "warning".into(),
+                    title: format!("Sanity model {} violated {got}, not {}", r.config, r.property.clone().unwrap_or_default()),
+                    message: "TLC stops at the first violation; the expected property was not shown to be violable.".into(),
+                    requirements: vec![],
+                    threats: vec![],
+                    spec: spec(r, Some(got)),
+                    trace: r.result.trace.clone(),
+                    location: None,
+                    cwe: vec![],
+                });
+            }
+            (_, Outcome::Error) | (_, Outcome::Unavailable) => {
+                let level = if r.result.outcome == Outcome::Error {
+                    "error"
+                } else {
+                    "note"
+                };
+                out.push(Finding {
+                    id: fp(&[rules::SPEC_ERROR, &r.module, &r.config]),
+                    rule: rules::SPEC_ERROR.into(),
+                    level: level.into(),
+                    title: format!("{} could not be checked with {}", r.module, r.config),
+                    message: r.result.errors.join("\n"),
+                    requirements: vec![],
+                    threats: vec![],
+                    spec: spec(r, None),
+                    trace: vec![],
+                    location: None,
+                    cwe: vec![],
+                });
+            }
+            _ => {}
+        }
+    }
+
+    // Traceability gaps.
+    let checked: BTreeSet<&str> = runs
+        .iter()
+        .filter(|r| r.expect == Expect::Pass)
+        .flat_map(|r| r.checks.iter().map(String::as_str))
+        .collect();
+    for t in &model.traceability {
+        if t.properties.is_empty() {
+            out.push(Finding {
+                id: fp(&[rules::UNTRACED, &t.requirement]),
+                rule: rules::UNTRACED.into(),
+                level: "note".into(),
+                title: format!("{} is not backed by a behavioural property", t.requirement),
+                message: format!(
+                    "Reason given: {}. The requirement needs evidence outside the model.",
+                    t.reason
+                ),
+                requirements: vec![t.requirement.clone()],
+                threats: vec![],
+                spec: None,
+                trace: vec![],
+                location: None,
+                cwe: vec![],
+            });
+        }
+        for p in &t.properties {
+            if !checked.contains(p.as_str()) {
+                out.push(Finding {
+                    id: fp(&[rules::UNCHECKED, &t.requirement, p]),
+                    rule: rules::UNCHECKED.into(),
+                    level: "warning".into(),
+                    title: format!("{p} (for {}) is not checked by any expect=pass model", t.requirement),
+                    message: "Add the property to an INVARIANT or PROPERTY line of a passing configuration; otherwise the requirement is untested.".into(),
+                    requirements: vec![t.requirement.clone()],
+                    threats: vec![],
+                    spec: None,
+                    trace: vec![],
+                    location: None,
+                    cwe: vec![],
+                });
+            }
+        }
+    }
+    for t in &model.threats {
+        if t.properties.is_empty() && matches!(t.severity.as_str(), "high" | "critical") {
+            out.push(Finding {
+                id: fp(&[rules::UNMITIGATED, &t.id]),
+                rule: rules::UNMITIGATED.into(),
+                level: "warning".into(),
+                title: format!("High-severity threat {} has no spec property", t.id),
+                message: format!("{}: {}", t.title, t.description),
+                requirements: t.requirements.clone(),
+                threats: vec![t.id.clone()],
+                spec: None,
+                trace: vec![],
+                location: None,
+                cwe: t.cwe.clone(),
+            });
+        }
+    }
+    out
+}
+
+fn steps_summary(trace: &[State]) -> String {
+    if trace.is_empty() {
+        return String::new();
+    }
+    let steps: Vec<String> = trace
+        .iter()
+        .map(|s| {
+            s.action
+                .split(" line ")
+                .next()
+                .unwrap_or(&s.action)
+                .to_string()
+        })
+        .collect();
+    format!(" Steps: {}.", steps.join(" → "))
+}
+
+/// property name -> requirements that rely on it.
+fn property_index(model: &ThreatModel) -> BTreeMap<&str, Vec<String>> {
+    let mut m: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for t in &model.traceability {
+        for p in &t.properties {
+            m.entry(p.as_str()).or_default().push(t.requirement.clone());
+        }
+    }
+    m
+}
+
+/// What the agent writes for a conformance review of one threat.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Review {
+    /// `conforms` | `deviates` | `unknown`
+    pub verdict: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub findings: Vec<ReviewFinding>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReviewFinding {
+    pub title: String,
+    pub message: String,
+    #[serde(default = "warning")]
+    pub level: String,
+    pub artifact: String,
+    #[serde(default)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    pub cwe: Vec<String>,
+}
+
+fn warning() -> String {
+    "warning".into()
+}
+
+pub fn from_review(model: &ThreatModel, threat_id: &str, review: &Review) -> Vec<Finding> {
+    let t = model.threats.iter().find(|t| t.id == threat_id);
+    review
+        .findings
+        .iter()
+        .map(|f| {
+            let level = if matches!(f.level.as_str(), "error" | "warning" | "note") {
+                f.level.clone()
+            } else {
+                "warning".into()
+            };
+            Finding {
+                id: fp(&[rules::CONFORMANCE, threat_id, &f.artifact, &f.title]),
+                rule: rules::CONFORMANCE.into(),
+                level,
+                title: f.title.clone(),
+                message: f.message.clone(),
+                requirements: t.map(|t| t.requirements.clone()).unwrap_or_default(),
+                threats: vec![threat_id.to_string()],
+                spec: None,
+                trace: vec![],
+                location: Some(Location {
+                    artifact: f.artifact.clone(),
+                    line: f.line,
+                }),
+                cwe: f.cwe.clone(),
+            }
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RequirementResult {
+    pub requirement: String,
+    pub text: String,
+    /// Gemara result vocabulary: `Passed` | `Failed` | `Needs Review` | `Not Run`
+    pub result: String,
+    pub reasons: Vec<String>,
+    pub findings: Vec<String>,
+}
+
+/// Evaluate each requirement: Failed if any error-level finding names it,
+/// Needs Review if evidence is missing or warnings remain, Passed otherwise.
+pub fn evaluate(
+    model: &ThreatModel,
+    runs: &[ModelRun],
+    findings: &[Finding],
+) -> Vec<RequirementResult> {
+    let tlc_ok = runs
+        .iter()
+        .all(|r| r.result.outcome != Outcome::Unavailable);
+    model
+        .requirements
+        .iter()
+        .map(|q| {
+            let mine: Vec<&Finding> = findings
+                .iter()
+                .filter(|f| f.requirements.contains(&q.id))
+                .collect();
+            let trace = model.traceability.iter().find(|t| t.requirement == q.id);
+            let mut reasons = Vec::new();
+            let result = if mine.iter().any(|f| f.level == "error") {
+                reasons.extend(
+                    mine.iter()
+                        .filter(|f| f.level == "error")
+                        .map(|f| f.title.clone()),
+                );
+                "Failed"
+            } else if !tlc_ok {
+                reasons.push("TLC was unavailable; properties were not model-checked".into());
+                "Not Run"
+            } else if trace.is_none_or(|t| t.properties.is_empty()) {
+                reasons.push(
+                    trace
+                        .map(|t| t.reason.clone())
+                        .unwrap_or_else(|| "no traceability".into()),
+                );
+                "Needs Review"
+            } else if mine.iter().any(|f| f.level == "warning") {
+                reasons.extend(
+                    mine.iter()
+                        .filter(|f| f.level == "warning")
+                        .map(|f| f.title.clone()),
+                );
+                "Needs Review"
+            } else {
+                reasons.push(format!(
+                    "{} hold in every reachable state",
+                    trace.unwrap().properties.join(", ")
+                ));
+                "Passed"
+            };
+            RequirementResult {
+                requirement: q.id.clone(),
+                text: q.text.clone(),
+                result: result.into(),
+                reasons,
+                findings: mine.iter().map(|f| f.id.clone()).collect(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::*;
+
+    fn model() -> ThreatModel {
+        ThreatModel {
+            system: "pipeline".into(),
+            requirements: vec![
+                Requirement {
+                    id: "R1".into(),
+                    text: "only reviewed changes deploy".into(),
+                    ..Default::default()
+                },
+                Requirement {
+                    id: "R2".into(),
+                    text: "encryption at rest".into(),
+                    ..Default::default()
+                },
+            ],
+            threats: vec![Threat {
+                id: "T1".into(),
+                title: "bypass".into(),
+                severity: "high".into(),
+                properties: vec!["NoBypass".into()],
+                requirements: vec!["R1".into()],
+                ..Default::default()
+            }],
+            traceability: vec![
+                Trace {
+                    requirement: "R1".into(),
+                    properties: vec!["NoBypass".into()],
+                    reason: String::new(),
+                },
+                Trace {
+                    requirement: "R2".into(),
+                    properties: vec![],
+                    reason: "static config".into(),
+                },
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn run(expect: Expect, outcome: Outcome, violated: Option<&str>) -> ModelRun {
+        ModelRun {
+            module: "spec/P.tla".into(),
+            config: "spec/P.cfg".into(),
+            expect,
+            property: Some("NoBypass".into()),
+            checks: vec!["NoBypass".into()],
+            temporal: vec![],
+            result: CheckResult {
+                outcome,
+                violated: violated.map(String::from),
+                violation_kind: Some("invariant".into()),
+                trace: vec![],
+                loops_to: None,
+                errors: vec![],
+                distinct_states: None,
+                seconds: 0.0,
+            },
+        }
+    }
+
+    #[test]
+    fn violation_fails_requirement() {
+        let m = model();
+        let runs = vec![run(Expect::Pass, Outcome::Violation, Some("NoBypass"))];
+        let f = from_checks(&m, &runs);
+        let v = f.iter().find(|f| f.rule == rules::VIOLATED).unwrap();
+        assert_eq!(v.requirements, vec!["R1"]);
+        assert_eq!(v.threats, vec!["T1"]);
+        let e = evaluate(&m, &runs, &f);
+        assert_eq!(e[0].result, "Failed");
+        assert_eq!(e[1].result, "Needs Review");
+    }
+
+    #[test]
+    fn passing_model_passes_and_vacuity_is_flagged() {
+        let m = model();
+        let runs = vec![
+            run(Expect::Pass, Outcome::Pass, None),
+            run(Expect::Violation, Outcome::Pass, None),
+        ];
+        let f = from_checks(&m, &runs);
+        assert!(f.iter().any(|f| f.rule == rules::VACUOUS));
+        assert_eq!(evaluate(&m, &runs, &f)[0].result, "Needs Review");
+        let runs = vec![
+            run(Expect::Pass, Outcome::Pass, None),
+            run(Expect::Violation, Outcome::Violation, Some("NoBypass")),
+        ];
+        let f = from_checks(&m, &runs);
+        assert_eq!(evaluate(&m, &runs, &f)[0].result, "Passed");
+    }
+
+    #[test]
+    fn unchecked_property_is_flagged() {
+        let m = model();
+        let mut r = run(Expect::Pass, Outcome::Pass, None);
+        r.checks = vec!["TypeOK".into()];
+        let f = from_checks(&m, &[r]);
+        assert!(
+            f.iter()
+                .any(|f| f.rule == rules::UNCHECKED && f.requirements == vec!["R1"])
+        );
+    }
+
+    #[test]
+    fn fingerprints_are_stable() {
+        let m = model();
+        let runs = vec![run(Expect::Pass, Outcome::Violation, Some("NoBypass"))];
+        assert_eq!(from_checks(&m, &runs)[0].id, from_checks(&m, &runs)[0].id);
+    }
+}
