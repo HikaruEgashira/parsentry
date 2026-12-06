@@ -103,8 +103,11 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
 }
 
 /// The detected harnesses run inside srt, which cannot nest a sandbox of their own
-/// (macOS refuses a second seatbelt profile): their built-in sandbox is off, srt is the boundary.
-pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode acceptEdits --settings '{"sandbox":{"enabled":false}}'"#;
+/// (macOS refuses a second seatbelt profile): their built-in sandbox is off and srt is the
+/// boundary. Claude may read and run shell commands without asking (inside srt; it reads
+/// the scan inputs outside its working directory and calls `parsentry broadcast`), and
+/// loads no MCP servers of the user's.
+pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'"#;
 pub const CODEX_COMMAND: &str = "codex exec --json --sandbox danger-full-access -";
 
 pub fn detected() -> Vec<Profile> {

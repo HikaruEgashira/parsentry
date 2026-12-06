@@ -301,6 +301,9 @@ impl Sandbox {
                         .map(PathBuf::from)
                         .unwrap_or_else(|| home.join(".claude")),
                 );
+                // Its version locks and its log cache.
+                allow_write.push(home.join(".local/state/claude"));
+                allow_write.push(home.join("Library/Caches/claude-cli-nodejs"));
                 deny_write.extend(CLAUDE_CONFIG.iter().map(|r| home.join(r)));
             }
             Agent::Codex => {

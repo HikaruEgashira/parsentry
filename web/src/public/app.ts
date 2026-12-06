@@ -2029,7 +2029,7 @@ async function harnessPage() {
       ),
       card(
         "harness.yaml",
-        h("div", { class: "card-b" }, h("pre", {}, `language: ja        # en | ja: agent-written text and reports\nprofiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --settings '{"sandbox":{"enabled":false}}'\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --sandbox danger-full-access -\n    priority: 1\n    max_concurrent: 2\negress:             # hosts agents may reach besides their model API\n  - status.example.com:443`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
+        h("div", { class: "card-b" }, h("pre", {}, `language: ja        # en | ja: agent-written text and reports\nprofiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --sandbox danger-full-access -\n    priority: 1\n    max_concurrent: 2\negress:             # hosts agents may reach besides their model API\n  - status.example.com:443`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
       ),
     ),
   );

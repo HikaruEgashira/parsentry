@@ -323,7 +323,7 @@ Failed evaluation for CI gates; `--no-agent` runs without any harness (see Conti
 language: ja          # en | ja — agent-written text and reports (a scan's --lang overrides it)
 profiles:
   - name: claude
-    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --settings '{"sandbox":{"enabled":false}}'
+    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'
     priority: 0
     max_concurrent: 4
   - name: codex
@@ -352,7 +352,10 @@ task's prompt and starts `srt --settings <file> -- <command>`.
 | Network | only through parsentry's proxy on loopback, started per run (srt's `httpProxyPort` / `socksProxyPort`). A destination is allowed when its `host:port` matches the allowlist: the agent's model API (Claude: `api.anthropic.com`, `console.anthropic.com`, `platform.claude.com`; Codex: `api.openai.com`, `chatgpt.com`, `auth.openai.com`), the host of each `url:` input, and `egress:` in harness.yaml. Entries use srt's grammar: `host`, `*.domain` (subdomains only), an IP literal, each with an optional `:port` (without one, any port). The decision is made on the CONNECT `host:port` without TLS interception; an allowed name that resolves to this host, link-local or a metadata address is refused unless the entry is that IP |
 
 The agent CLIs' own sandboxes are off in the detected profiles (macOS cannot nest one seatbelt
-profile in another); srt is the boundary. Keep it that way in a custom harness.yaml.
+profile in another); srt is the boundary. Inside it Claude Code may read and run shell commands without
+asking, since it reads the scan inputs outside its working directory and reports with `parsentry
+broadcast`, and it loads none of the user's MCP servers (`--strict-mcp-config`). Keep these flags in a
+custom harness.yaml.
 
 Every decision is a `guard` row on the scan, attributed to the task and run: `allow
 api.anthropic.com:443`, `deny example.com:443` (recorded at once), and `deny write /etc/x`. An allowed
