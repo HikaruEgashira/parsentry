@@ -13,6 +13,22 @@
 
 </div>
 
+## Get started
+
+Open your coding agent and paste:
+
+```text
+https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
+```
+
+Then ask for a scan in your own words:
+
+```text
+parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
+```
+
+[Setup](skills/setup-parsentry/SKILL.md) · [Guide](docs/guide.md) · [Scanning skill](SKILL.md) · [Releases](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
+
 ![Parsentry](docs/images/scan-overview.png)
 
 Security reviews ask one question in many forms: *does the system do what we promised?* The promise is
@@ -46,19 +62,3 @@ infrastructure and pipelines. Parsentry closes the distance between the two.
 | Discovery | Agent sessions |
 |---|---|
 | ![Discovery](docs/images/discovery.png) | ![Sessions](docs/images/scan-sessions.png) |
-
-## Get started
-
-Open your coding agent and paste:
-
-```text
-https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
-```
-
-Then ask for a scan in your own words:
-
-```text
-parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
-```
-
-[Setup](skills/setup-parsentry/SKILL.md) · [Guide](docs/guide.md) · [Scanning skill](SKILL.md) · [Releases](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
