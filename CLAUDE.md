@@ -84,5 +84,5 @@ e2e は Java と tla2tools.jar (`parsentry setup`) が要る。CI では欠け�
 
 ## Quality gate (Treewitness)
 
-検査は手元で行う。commit 後に `scripts/quality.sh` を実行し、更新された `.github/local-runs/quality` を
-commit する。GitHub API は最小に使う (polling しない、自動探索は `--max-api-calls` とキャッシュで抑える)。
+検査は手元で行う。PR ごとに、commit 後に `scripts/quality.sh` を実行し、更新された `.github/local-runs/quality` を
+同じ PR に commit する（記録の無い commit が main に入ると Treewitness が落ちる）。GitHub API は最小に使う (polling しない、自動探索は `--max-api-calls` とキャッシュで抑える)。
