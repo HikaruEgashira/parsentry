@@ -21,6 +21,13 @@ case "$PARSENTRY_TASK" in
     [ -n "$prefix" ] && sed -i.bak "s#\"privacy-service/#\"$prefix#g" "$dir/model/threat-model.json"
     rm -f "$dir/model/threat-model.json.bak" ;;
   fix) exit 0 ;;
+  translate) python3 - "$PARSENTRY_PROMPT_FILE" "$dir/translate.result.json" <<'PY'
+import json, sys
+text = open(sys.argv[1]).read()
+block = text.split("```json\n", 1)[1].split("\n```", 1)[0]
+json.dump({k: "訳: " + k for k in json.loads(block)}, open(sys.argv[2], "w"), ensure_ascii=False)
+PY
+  ;;
   T2) cat > "$dir/result.json" <<'JSON'
 {"verdict":"deviates","summary":"deploy runs with if: always()","findings":[{"title":"deploy job runs when checks are skipped","message":"jobs.deploy uses if: always() and checks is skipped on workflow_dispatch, so a manual run deploys without checks.","level":"error","artifact":"release-pipeline/ci/deploy.yml","line":18,"cwe":["CWE-693"]}]}
 JSON

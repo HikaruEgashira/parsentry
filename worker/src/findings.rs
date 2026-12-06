@@ -521,6 +521,11 @@ pub struct RequirementResult {
     pub result: String,
     pub reasons: Vec<String>,
     pub findings: Vec<String>,
+    /// Japanese requirement text and reasons (filled before the report).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_ja: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons_ja: Vec<String>,
 }
 
 /// Evaluate each requirement: Failed if any error-level finding names it,
@@ -580,6 +585,8 @@ pub fn evaluate(
                 result: result.into(),
                 reasons,
                 findings: mine.iter().map(|f| f.id.clone()).collect(),
+                text_ja: None,
+                reasons_ja: vec![],
             }
         })
         .collect()

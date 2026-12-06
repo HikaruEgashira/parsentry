@@ -14,6 +14,7 @@ mod report;
 mod scan;
 mod store;
 mod tlc;
+mod translate;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};

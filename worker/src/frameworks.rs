@@ -240,6 +240,8 @@ mod tests {
             result: "Failed".into(),
             reasons: vec![],
             findings: vec![],
+            text_ja: None,
+            reasons_ja: vec![],
         }];
         let e = evaluate(&fws, &model, &results);
         assert_eq!(

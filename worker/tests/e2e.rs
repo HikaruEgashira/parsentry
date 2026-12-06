@@ -142,6 +142,11 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     }
     let ja = std::fs::read_to_string(work.path().join("report.ja.md")).unwrap();
     assert!(ja.contains("## 要件"), "Japanese report");
+    assert!(
+        ja.contains("訳: "),
+        "untranslated text went through the translation task"
+    );
+    assert!(ja.contains("| 不適合 |"), "result labels in Japanese");
     let audit = std::fs::read_to_string(work.path().join("audit-report.ja.html")).unwrap();
     assert!(
         audit.contains("監査報告書") && audit.contains("SHA-256"),
@@ -184,7 +189,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
             q(&format!(
                 "SELECT count(*) FROM runs WHERE scan = '{id}' AND status = 'ok' AND model = 'fake-model' AND input_tokens = 100"
             )),
-            "3"
+            "4"
         );
         assert_eq!(
             q(&format!(

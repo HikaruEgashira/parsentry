@@ -131,6 +131,9 @@ pub struct Verdict {
     /// complies | violates | unknown
     pub verdict: String,
     pub evidence: String,
+    /// Japanese evidence (filled before the report).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_ja: Option<String>,
     #[serde(default)]
     pub artifact: Option<String>,
     #[serde(default)]
@@ -241,6 +244,7 @@ mod tests {
             requirement: "r".into(),
             verdict: x.into(),
             evidence: "".into(),
+            evidence_ja: None,
             artifact: None,
             line: None,
         };
