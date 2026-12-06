@@ -93,6 +93,10 @@ usual field and the same text in Japanese in a `ja` object beside it (`ja.summar
 writes `report.en.md`, `report.ja.md` and `audit-report.{en,ja}.html`; `report.md` is in the
 user's language.
 
+To read results later from the terminal: `parsentry scans` lists scans, and
+`parsentry results [<scan id>|<workdir>|latest] [--level error] [--rule <rule>] [--lang ja] [--json]`
+prints the evaluation per requirement and the findings (`--json` for tools).
+
 When the user asks for an audit report, or the report goes to an auditor, run
 `parsentry report <workdir> --pdf` and hand over `audit-report.en.pdf` and `audit-report.ja.pdf`.
 They have a cover, the scope with each input's SHA-256, the report, and an attestation listing

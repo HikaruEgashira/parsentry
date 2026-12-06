@@ -96,6 +96,29 @@ enum Cmd {
         #[arg(long)]
         pdf: bool,
     },
+    /// List recorded scans, newest first.
+    Scans {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Read a scan's results: the evaluation per requirement and the findings.
+    Results {
+        /// Scan id (or a unique prefix), its work directory, or `latest`.
+        #[arg(default_value = "latest")]
+        scan: String,
+        /// Only findings at this level or above: error | warning | note.
+        #[arg(long)]
+        level: Option<String>,
+        /// Only findings of this rule (e.g. impl/nonconformance, spec/property-violated).
+        #[arg(long)]
+        rule: Option<String>,
+        /// Text language: en | ja (default: harness.yaml language, else en).
+        #[arg(long, env = "PARSENTRY_LANG")]
+        lang: Option<String>,
+        /// Print the findings as JSON (one array), for tools.
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
     /// Find scan candidates (local repositories, your GitHub repositories) and record them as drafts.
@@ -136,6 +159,12 @@ enum Cmd {
 
 fn main() {
     if let Err(e) = real_main() {
+        // `parsentry results | head` closing the pipe is not a failure.
+        if e.downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe)
+        {
+            return;
+        }
         eprintln!("parsentry: {e:#}");
         std::process::exit(2);
     }
@@ -337,6 +366,46 @@ fn real_main() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Scans { json } => {
+            use std::io::Write;
+            let mut o = std::io::stdout().lock();
+            let rows = store::Store::open_default()?.scans()?;
+            if json {
+                let v: Vec<_> = rows
+                    .iter()
+                    .map(|r| serde_json::json!({"id": r.0, "workdir": r.1, "inputs": serde_json::from_str::<serde_json::Value>(&r.2).unwrap_or_default(), "status": r.3, "result": r.4, "findings": r.5, "errors": r.6, "updated": r.7}))
+                    .collect();
+                writeln!(o, "{}", serde_json::to_string(&v)?)?;
+            } else {
+                for r in rows {
+                    let inputs: Vec<String> = serde_json::from_str(&r.2).unwrap_or_default();
+                    writeln!(
+                        o,
+                        "{:<32} {:<9} {:<13} {:>4} findings ({} errors)  {}  {}",
+                        r.0,
+                        r.3,
+                        r.4.unwrap_or_else(|| "—".into()),
+                        r.5.unwrap_or(0),
+                        r.6.unwrap_or(0),
+                        r.7,
+                        inputs.join(", ")
+                    )?;
+                }
+            }
+            Ok(())
+        }
+        Cmd::Results {
+            scan,
+            level,
+            rule,
+            lang,
+            json,
+        } => {
+            let lang = lang
+                .or_else(harness::configured_language)
+                .unwrap_or_else(|| "en".into());
+            results(&scan, level.as_deref(), rule.as_deref(), &lang, json)
+        }
         Cmd::Report { workdir, lang, pdf } => {
             let langs: Vec<String> = match lang {
                 Some(l) if l == "en" || l == "ja" => vec![l],
@@ -362,6 +431,136 @@ fn real_main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// A scan's work directory from an id, a unique id prefix, `latest`, or a path.
+fn resolve_scan(scan: &str) -> Result<PathBuf> {
+    let p = PathBuf::from(scan);
+    if p.join("findings.json").is_file() || p.join("report.md").is_file() {
+        return Ok(p);
+    }
+    let rows = store::Store::open_default()?.scans()?;
+    let hit: Vec<_> = if scan == "latest" {
+        rows.iter().filter(|r| r.3 == "complete").take(1).collect()
+    } else if let Some(r) = rows.iter().find(|r| r.0 == scan) {
+        vec![r]
+    } else {
+        rows.iter().filter(|r| r.0.starts_with(scan)).collect()
+    };
+    match hit.as_slice() {
+        [r] => Ok(PathBuf::from(&r.1)),
+        [] => bail!("no scan {scan}: see `parsentry scans`"),
+        _ => bail!(
+            "{scan} matches {} scans: {}",
+            hit.len(),
+            hit.iter()
+                .map(|r| r.0.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+fn results(
+    scan: &str,
+    level: Option<&str>,
+    rule: Option<&str>,
+    lang: &str,
+    json: bool,
+) -> Result<()> {
+    use std::io::Write;
+    let mut o = std::io::stdout().lock();
+    let dir = resolve_scan(scan)?;
+    let read = |f: &str| -> serde_json::Value {
+        std::fs::read_to_string(dir.join(f))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    };
+    let rank = |l: &str| match l {
+        "error" => 0,
+        "warning" => 1,
+        _ => 2,
+    };
+    let max = match level {
+        None => 2,
+        Some(l @ ("error" | "warning" | "note")) => rank(l),
+        Some(l) => bail!("unknown level {l}: use error, warning or note"),
+    };
+    let ja = lang == "ja";
+    let text = |f: &serde_json::Value, k: &str| -> String {
+        let local = if ja { f["ja"][k].as_str() } else { None };
+        local.or(f[k].as_str()).unwrap_or("").to_string()
+    };
+    let findings: Vec<serde_json::Value> = read("findings.json")
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| rank(f["level"].as_str().unwrap_or("note")) <= max)
+        .filter(|f| rule.is_none_or(|r| f["rule"] == r))
+        .collect();
+    if json {
+        writeln!(o, "{}", serde_json::to_string(&findings)?)?;
+        return Ok(());
+    }
+    let eval = read("evaluation.json");
+    let reqs = eval.as_array().cloned().unwrap_or_default();
+    writeln!(
+        o,
+        "{}  {}",
+        if ja { "スキャン" } else { "scan" },
+        dir.display()
+    )?;
+    writeln!(o, "\n{}", if ja { "要件" } else { "Requirements" })?;
+    for r in &reqs {
+        writeln!(
+            o,
+            "  {:<13} {}  {}",
+            r["result"].as_str().unwrap_or(""),
+            r["requirement"].as_str().unwrap_or(""),
+            r["text"].as_str().unwrap_or("")
+        )?;
+    }
+    writeln!(
+        o,
+        "\n{} ({})",
+        if ja { "検出事項" } else { "Findings" },
+        findings.len()
+    )?;
+    for f in &findings {
+        let loc =
+            f["location"]["artifact"]
+                .as_str()
+                .map(|a| match f["location"]["line"].as_u64() {
+                    Some(l) => format!("{a}:{l}"),
+                    None => a.to_string(),
+                });
+        writeln!(
+            o,
+            "  [{}] {}  {}  {}",
+            f["level"].as_str().unwrap_or(""),
+            f["id"].as_str().unwrap_or(""),
+            f["rule"].as_str().unwrap_or(""),
+            text(f, "title")
+        )?;
+        if let Some(l) = loc {
+            writeln!(o, "      {l}")?;
+        }
+        let reqs: Vec<&str> = f["requirements"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+            .unwrap_or_default();
+        if !reqs.is_empty() {
+            writeln!(
+                o,
+                "      {}: {}",
+                if ja { "要件" } else { "requirements" },
+                reqs.join(", ")
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn rerun_command(inputs: &[String], workdir: &std::path::Path) -> String {

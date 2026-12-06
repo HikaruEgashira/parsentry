@@ -78,6 +78,9 @@ Parsentry runs on your machine and drives the agent harnesses you already use â€
 parsentry setup                       # download + verify the pinned tla2tools.jar (needs Java 11+)
 parsentry harness                     # profiles in use: claude / codex on PATH, or ~/â€¦/parsentry/harness.yaml
 parsentry scan --harness docs/controls.md ./infra owner/service
+parsentry scans                       # recorded scans, newest first
+parsentry results latest --level error  # evaluation and findings (--json, --rule, --lang ja)
+parsentry report <workdir> --pdf      # audit report in English and Japanese (HTML + PDF)
 ```
 
 Profiles are tried in priority order with a per-profile concurrency limit. A run that fails before its
