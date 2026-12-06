@@ -1,0 +1,45 @@
+# A hand-written Gemara ControlCatalog (v1.6.0). The threat model in model/ is written
+# against it by hand and given to parsentry with --model, so the controls are evaluated
+# exactly as written: nothing is reinterpreted by an agent.
+title: Example change control
+metadata:
+  id: example-change-control
+  type: ControlCatalog
+  gemara-version: "1.6.0"
+  version: "1.0.0"
+  description: Change management controls for an example service.
+  author:
+    id: example-security-team
+    name: Example security team
+    type: Human
+  applicability-groups:
+    - id: production
+      title: Production
+      description: Changes deployed to production.
+groups:
+  - id: change-management
+    title: Change management
+    description: How changes reach production.
+  - id: data-protection
+    title: Data protection
+    description: How production data is protected.
+controls:
+  - id: CC-01
+    title: Changes are approved and tested
+    objective: Only reviewed and tested changes reach production.
+    group: change-management
+    assessment-requirements:
+      - id: CC-01.01
+        text: A change MUST be approved by someone other than its author before it is deployed.
+        applicability: [production]
+      - id: CC-01.02
+        text: Every deployed change MUST have passed its tests.
+        applicability: [production]
+  - id: CC-02
+    title: Production data is encrypted
+    objective: Production data is unreadable without the service's key.
+    group: data-protection
+    assessment-requirements:
+      - id: CC-02.01
+        text: Production storage MUST be encrypted at rest.
+        applicability: [production]

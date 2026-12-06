@@ -267,7 +267,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     title: Some(format!("{} を裏付ける振る舞いの性質がない", t.requirement)),
                     message: Some(format!(
                         "理由: {}。この要件にはモデル外の証跡が必要です。",
-                        t.reason
+                        t.reason.trim_end_matches(['.', '。'])
                     )),
                     ..Default::default()
                 }),
@@ -277,7 +277,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                 title: format!("{} is not backed by a behavioural property", t.requirement),
                 message: format!(
                     "Reason given: {}. The requirement needs evidence outside the model.",
-                    t.reason
+                    t.reason.trim_end_matches(['.', '。'])
                 ),
                 requirements: vec![t.requirement.clone()],
                 threats: vec![],
@@ -573,9 +573,11 @@ pub fn evaluate(
                 );
                 "Needs Review"
             } else {
+                let props = &trace.unwrap().properties;
                 reasons.push(format!(
-                    "{} hold in every reachable state",
-                    trace.unwrap().properties.join(", ")
+                    "{} {} in every reachable state",
+                    props.join(", "),
+                    if props.len() == 1 { "holds" } else { "hold" }
                 ));
                 "Passed"
             };

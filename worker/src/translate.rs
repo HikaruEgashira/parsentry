@@ -47,7 +47,10 @@ pub fn needed(
         ja.and_then(|j| j.summary.as_ref()).is_some(),
     );
     for q in &model.requirements {
-        want(&q.text, false);
+        want(
+            &q.text,
+            q.ja.as_ref().and_then(|j| j.text.as_ref()).is_some(),
+        );
     }
     for t in &model.threats {
         let j = t.ja.as_ref();
@@ -113,9 +116,17 @@ pub fn apply_findings(findings: &mut [Finding], tr: &Tr) {
 }
 
 /// Fill the Japanese requirement text and reasons of each result.
-pub fn apply_results(results: &mut [RequirementResult], findings: &[Finding], tr: &Tr) {
+pub fn apply_results(
+    results: &mut [RequirementResult],
+    model: &ThreatModel,
+    findings: &[Finding],
+    tr: &Tr,
+) {
     for r in results {
-        r.text_ja = get(tr, &r.text);
+        r.text_ja = model
+            .requirement(&r.requirement)
+            .and_then(|q| q.ja.as_ref().and_then(|j| j.text.clone()))
+            .or_else(|| get(tr, &r.text));
         r.reasons_ja = r
             .reasons
             .iter()
@@ -142,7 +153,11 @@ pub fn japanese_model(m: &ThreatModel, tr: &Tr) -> ThreatModel {
         m.summary = s;
     }
     for q in &mut m.requirements {
-        if let Some(x) = get(tr, &q.text) {
+        if let Some(x) =
+            q.ja.as_ref()
+                .and_then(|j| j.text.clone())
+                .or_else(|| get(tr, &q.text))
+        {
             q.text = x;
         }
     }

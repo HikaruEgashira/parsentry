@@ -139,8 +139,13 @@ enum Cmd {
         /// Inputs: paths (files or directories), owner/repo, git URLs, and frameworks to
         /// evaluate against — `framework:SOC2` (built-ins: SOC2, ISO42001, FedRAMP, SLSA, SCS,
         /// NIST-800-207, METI-SMS, or `framework:all`) or a framework catalog YAML file. Mix freely.
-        #[arg(required = true)]
+        #[arg(required_unless_present = "model")]
         inputs: Vec<String>,
+        /// A hand-written threat model: a directory with `threat-model.json` and the TLA+
+        /// modules and configs it names. It is the fixed input — validated and model-checked,
+        /// never written or repaired by an agent (no inventory, model, fix or translate phase).
+        #[arg(long, value_name = "DIR")]
+        model: Option<PathBuf>,
         /// Work directory holding the scan state (default: user cache dir).
         #[arg(long, env = "PARSENTRY_WORKDIR")]
         workdir: Option<PathBuf>,
@@ -511,6 +516,7 @@ fn real_main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Scan {
             inputs,
+            model,
             workdir,
             harness,
             agent,
@@ -525,7 +531,19 @@ fn real_main() -> Result<()> {
             let lang = lang
                 .or_else(harness::configured_language)
                 .unwrap_or_else(|| "en".into());
-            let workdir = workdir.unwrap_or_else(|| scan::default_workdir(&inputs));
+            let model = model
+                .map(|m| {
+                    m.canonicalize()
+                        .map_err(|e| anyhow::anyhow!("--model {}: {e}", m.display()))
+                })
+                .transpose()?;
+            let workdir = workdir.unwrap_or_else(|| {
+                let mut key = inputs.clone();
+                if let Some(m) = &model {
+                    key.push(format!("model:{}", m.display()));
+                }
+                scan::default_workdir(&key)
+            });
             // Frameworks are inputs too: `framework:<id>` or a catalog file.
             let (fws, inputs_for_corpus) = frameworks::from_inputs(&inputs)?;
             std::fs::create_dir_all(&workdir)?;
@@ -538,9 +556,9 @@ fn real_main() -> Result<()> {
             let rerun = if drive {
                 String::new()
             } else if lang == "en" {
-                rerun_command(&inputs, &workdir)
+                rerun_command(&inputs, model.as_deref(), &workdir)
             } else {
-                rerun_command(&inputs, &workdir).replacen(
+                rerun_command(&inputs, model.as_deref(), &workdir).replacen(
                     "parsentry scan",
                     &format!("parsentry scan --lang {lang}"),
                     1,
@@ -559,6 +577,7 @@ fn real_main() -> Result<()> {
                 frameworks: fws,
                 fetch_tlc: fetch_tlc || drive,
                 tlc_timeout: Duration::from_secs(tlc_timeout),
+                fixed_model: model,
             };
             let pool = harness::Pool {
                 profiles,
@@ -1089,7 +1108,11 @@ fn results(
     Ok(())
 }
 
-fn rerun_command(inputs: &[String], workdir: &std::path::Path) -> String {
+fn rerun_command(
+    inputs: &[String],
+    model: Option<&std::path::Path>,
+    workdir: &std::path::Path,
+) -> String {
     let q = |s: &str| {
         if s.chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_./:@".contains(c))
@@ -1103,6 +1126,10 @@ fn rerun_command(inputs: &[String], workdir: &std::path::Path) -> String {
         "parsentry scan --workdir {}",
         q(&workdir.display().to_string())
     );
+    if let Some(m) = model {
+        c.push_str(" --model ");
+        c.push_str(&q(&m.display().to_string()));
+    }
     for i in inputs {
         c.push(' ');
         c.push_str(&q(i));

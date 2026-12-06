@@ -20,6 +20,8 @@ Parsentry v4 は仕様駆動の脅威モデリングスキャナ。任意の入�
 ingest      : 入力を分類し corpus.json。key = artifact の id と sha256
 model       : model.key ≠ corpus key、または threat-model.json が不正 → model プロンプト (検証エラーを添付)
               入力が変わったら旧 model と findings を previous/ に退避し、それを起点に更新させる
+              --model <dir> のときは手書きのモデルを固定の入力にする (key = dir 内の全ファイルのハッシュ)。
+              validate だけ行い、inventory / model / fix / translate を飛ばす
 check       : spec key (spec ファイルと specs 定義のハッシュ) が check.json と違えば TLC を全モデルで実行
 fix         : TLC が Error のモデルがあれば修正プロンプト。最大 3 回 (check.json の fix_attempts)
 conformance : locations を持つ脅威ごとに prompt.md / result.json。key = 脅威定義 + 対象 artifact の sha256

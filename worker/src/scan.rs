@@ -35,6 +35,9 @@ pub struct Scan {
     pub fetch_tlc: bool,
     pub tlc_timeout: Duration,
     pub events: Events,
+    /// A hand-written model (`--model <dir>`: `threat-model.json` and its specs). It is
+    /// the fixed input: validated and checked, never written or repaired by an agent.
+    pub fixed_model: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -94,133 +97,139 @@ impl Scan {
         let corpus = self.ingest()?;
         let corpus_key = key_of(corpus.iter().map(|a| format!("{} {}", a.id, a.sha256)));
 
-        // ---- inventory ---------------------------------------------------
-        // Enumerate assets (services, endpoints, tables, …) from code, IaC and
-        // interface definitions, with how each handles personal data.
-        let has_code = corpus.iter().any(|a| {
-            matches!(
-                a.kind,
-                Kind::Source | Kind::Infrastructure | Kind::Interface | Kind::Manifest
-            )
-        });
-        let inventory: Option<Inventory> = if has_code {
-            let path = self.p("inventory.json");
-            let loaded = path.is_file().then(|| {
-                std::fs::read_to_string(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|t| Ok(serde_json::from_str::<Inventory>(&t)?))
+        let (inventory, model) = if let Some(src) = &self.fixed_model {
+            (None, self.fixed(src)?)
+        } else {
+            // ---- inventory ---------------------------------------------------
+            // Enumerate assets (services, endpoints, tables, …) from code, IaC and
+            // interface definitions, with how each handles personal data.
+            let has_code = corpus.iter().any(|a| {
+                matches!(
+                    a.kind,
+                    Kind::Source | Kind::Infrastructure | Kind::Interface | Kind::Manifest
+                )
             });
+            let inventory: Option<Inventory> = if has_code {
+                let path = self.p("inventory.json");
+                let loaded = path.is_file().then(|| {
+                    std::fs::read_to_string(&path)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|t| Ok(serde_json::from_str::<Inventory>(&t)?))
+                });
+                let errors: Vec<String> = match &loaded {
+                    None => vec![],
+                    Some(Err(e)) => vec![format!("inventory.json does not parse: {e}")],
+                    Some(Ok(i)) => i.validate(),
+                };
+                let ok_key = |k: &str| read(&self.p(k)).as_deref() == Some(&corpus_key);
+                match loaded {
+                    Some(Ok(i))
+                        if errors.is_empty()
+                            && (ok_key("inventory.key") || ok_key("inventory.pending_key")) =>
+                    {
+                        std::fs::write(self.p("inventory.key"), &corpus_key)?;
+                        Some(i)
+                    }
+                    _ => {
+                        std::fs::write(self.p("inventory.pending_key"), &corpus_key)?;
+                        let text = prompt::inventory(
+                            &self.workdir,
+                            &prompt::corpus_table(&corpus, &self.p("text")),
+                            &path,
+                            &errors,
+                            &self.rerun,
+                        ) + &self.extra();
+                        self.events.emit(
+                            "phase",
+                            serde_json::json!({ "phase": "inventory", "errors": errors }),
+                        );
+                        return Ok(Step::Agent {
+                            phase: "inventory",
+                            prompts: vec![self.task("inventory", text, "inventory.prompt.md")?],
+                        });
+                    }
+                }
+            } else {
+                None
+            };
+            // The model depends on the inventory too.
+            let corpus_key = match &inventory {
+                Some(i) => key_of([corpus_key, serde_json::to_string(i)?].into_iter()),
+                None => corpus_key,
+            };
+
+            // ---- model -------------------------------------------------------
+            let model_path = self.model_dir().join("threat-model.json");
+            let accepted = read(&self.p("model.key"));
+            if accepted.is_some()
+                && accepted.as_deref() != Some(&corpus_key)
+                && read(&self.p("model.pending_key")).as_deref() != Some(&corpus_key)
+            {
+                // Inputs changed: keep the old model and findings as the baseline.
+                self.events
+                    .emit("phase", serde_json::json!({ "phase": "model-diff" }));
+                let prev = self.p("previous");
+                let _ = std::fs::remove_dir_all(&prev);
+                std::fs::create_dir_all(&prev)?;
+                copy_dir(&self.model_dir(), &prev.join("model"))?;
+                if self.p("findings.json").is_file() {
+                    std::fs::copy(self.p("findings.json"), prev.join("findings.json"))?;
+                }
+            }
+            let loaded = model_path.is_file().then(|| ThreatModel::load(&model_path));
             let errors: Vec<String> = match &loaded {
                 None => vec![],
-                Some(Err(e)) => vec![format!("inventory.json does not parse: {e}")],
-                Some(Ok(i)) => i.validate(),
+                Some(Err(e)) => vec![format!("threat-model.json does not parse: {e}")],
+                Some(Ok(m)) => {
+                    let code: Vec<String> = corpus
+                        .iter()
+                        .filter(|a| {
+                            matches!(a.kind, Kind::Source | Kind::Infrastructure | Kind::Pipeline)
+                        })
+                        .map(|a| a.id.clone())
+                        .collect();
+                    m.validate_with(&self.model_dir(), &code)
+                }
             };
-            let ok_key = |k: &str| read(&self.p(k)).as_deref() == Some(&corpus_key);
-            match loaded {
-                Some(Ok(i))
+            let model = match loaded {
+                Some(Ok(m))
                     if errors.is_empty()
-                        && (ok_key("inventory.key") || ok_key("inventory.pending_key")) =>
+                        && (accepted.as_deref() == Some(&corpus_key)
+                            || read(&self.p("model.pending_key")).as_deref()
+                                == Some(&corpus_key)) =>
                 {
-                    std::fs::write(self.p("inventory.key"), &corpus_key)?;
-                    Some(i)
+                    std::fs::write(self.p("model.key"), &corpus_key)?;
+                    m
                 }
                 _ => {
-                    std::fs::write(self.p("inventory.pending_key"), &corpus_key)?;
-                    let text = prompt::inventory(
-                        &self.workdir,
-                        &prompt::corpus_table(&corpus, &self.p("text")),
-                        &path,
-                        &errors,
-                        &self.rerun,
-                    ) + &self.extra();
+                    std::fs::write(self.p("model.pending_key"), &corpus_key)?;
+                    std::fs::create_dir_all(self.model_dir().join("spec"))?;
+                    let prev = self.p("previous/model/threat-model.json");
+                    let text = prompt::model(&prompt::ModelCtx {
+                        workdir: &self.workdir,
+                        model_dir: &self.model_dir(),
+                        corpus: &prompt::corpus_table(&corpus, &self.p("text")),
+                        errors: &errors,
+                        previous: prev.is_file().then_some(prev.as_path()),
+                        rerun: &self.rerun,
+                    }) + &prompt::inventory_note(
+                        inventory
+                            .as_ref()
+                            .map(|_| self.p("inventory.json"))
+                            .as_deref(),
+                    ) + &crate::frameworks::prompt_section(&self.frameworks)
+                        + &self.extra();
                     self.events.emit(
                         "phase",
-                        serde_json::json!({ "phase": "inventory", "errors": errors }),
+                        serde_json::json!({ "phase": "model", "errors": errors }),
                     );
                     return Ok(Step::Agent {
-                        phase: "inventory",
-                        prompts: vec![self.task("inventory", text, "inventory.prompt.md")?],
+                        phase: "model",
+                        prompts: vec![self.task("model", text, "model.prompt.md")?],
                     });
                 }
-            }
-        } else {
-            None
-        };
-        // The model depends on the inventory too.
-        let corpus_key = match &inventory {
-            Some(i) => key_of([corpus_key, serde_json::to_string(i)?].into_iter()),
-            None => corpus_key,
-        };
-
-        // ---- model -------------------------------------------------------
-        let model_path = self.model_dir().join("threat-model.json");
-        let accepted = read(&self.p("model.key"));
-        if accepted.is_some()
-            && accepted.as_deref() != Some(&corpus_key)
-            && read(&self.p("model.pending_key")).as_deref() != Some(&corpus_key)
-        {
-            // Inputs changed: keep the old model and findings as the baseline.
-            self.events
-                .emit("phase", serde_json::json!({ "phase": "model-diff" }));
-            let prev = self.p("previous");
-            let _ = std::fs::remove_dir_all(&prev);
-            std::fs::create_dir_all(&prev)?;
-            copy_dir(&self.model_dir(), &prev.join("model"))?;
-            if self.p("findings.json").is_file() {
-                std::fs::copy(self.p("findings.json"), prev.join("findings.json"))?;
-            }
-        }
-        let loaded = model_path.is_file().then(|| ThreatModel::load(&model_path));
-        let errors: Vec<String> = match &loaded {
-            None => vec![],
-            Some(Err(e)) => vec![format!("threat-model.json does not parse: {e}")],
-            Some(Ok(m)) => {
-                let code: Vec<String> = corpus
-                    .iter()
-                    .filter(|a| {
-                        matches!(a.kind, Kind::Source | Kind::Infrastructure | Kind::Pipeline)
-                    })
-                    .map(|a| a.id.clone())
-                    .collect();
-                m.validate_with(&self.model_dir(), &code)
-            }
-        };
-        let model = match loaded {
-            Some(Ok(m))
-                if errors.is_empty()
-                    && (accepted.as_deref() == Some(&corpus_key)
-                        || read(&self.p("model.pending_key")).as_deref() == Some(&corpus_key)) =>
-            {
-                std::fs::write(self.p("model.key"), &corpus_key)?;
-                m
-            }
-            _ => {
-                std::fs::write(self.p("model.pending_key"), &corpus_key)?;
-                std::fs::create_dir_all(self.model_dir().join("spec"))?;
-                let prev = self.p("previous/model/threat-model.json");
-                let text = prompt::model(&prompt::ModelCtx {
-                    workdir: &self.workdir,
-                    model_dir: &self.model_dir(),
-                    corpus: &prompt::corpus_table(&corpus, &self.p("text")),
-                    errors: &errors,
-                    previous: prev.is_file().then_some(prev.as_path()),
-                    rerun: &self.rerun,
-                }) + &prompt::inventory_note(
-                    inventory
-                        .as_ref()
-                        .map(|_| self.p("inventory.json"))
-                        .as_deref(),
-                ) + &crate::frameworks::prompt_section(&self.frameworks)
-                    + &self.extra();
-                self.events.emit(
-                    "phase",
-                    serde_json::json!({ "phase": "model", "errors": errors }),
-                );
-                return Ok(Step::Agent {
-                    phase: "model",
-                    prompts: vec![self.task("model", text, "model.prompt.md")?],
-                });
-            }
+            };
+            (inventory, model)
         };
 
         // ---- check -------------------------------------------------------
@@ -270,7 +279,9 @@ impl Scan {
                 )
             })
             .collect();
-        if !broken.is_empty() && check.fix_attempts < MAX_FIX_ATTEMPTS {
+        // A hand-written model is not repaired: its errors are findings.
+        if !broken.is_empty() && self.fixed_model.is_none() && check.fix_attempts < MAX_FIX_ATTEMPTS
+        {
             let attempt = check.fix_attempts + 1;
             let c = CheckFile {
                 fix_attempts: attempt,
@@ -441,7 +452,8 @@ impl Scan {
             .flat_map(|a| a.verdicts.iter().map(|v| v.evidence.as_str()))
             .collect();
         let need = crate::translate::needed(&model, &all, &results, &evidence, &tr);
-        if !need.is_empty() {
+        // A hand-written model is not reinterpreted: Japanese appears where it gives `ja`.
+        if !need.is_empty() && self.fixed_model.is_none() {
             let k = key_of(need.iter().cloned());
             let pf = self.p("translate.prompt.md");
             let attempted = read(&self.p("translate.key")).as_deref() == Some(&k)
@@ -474,7 +486,7 @@ impl Scan {
             }
         }
         crate::translate::apply_findings(&mut all, &tr);
-        crate::translate::apply_results(&mut results, &all, &tr);
+        crate::translate::apply_results(&mut results, &model, &all, &tr);
         if let Some(a) = &mut assets {
             for v in a.iter_mut().flat_map(|a| a.verdicts.iter_mut()) {
                 v.evidence_ja = crate::translate::get(&tr, &v.evidence);
@@ -543,6 +555,51 @@ impl Scan {
         self.events
             .emit("complete", serde_json::to_value(&summary)?);
         Ok(Step::Complete(summary))
+    }
+
+    /// Take the hand-written model in `src` as the model: copy it into the work directory,
+    /// validate it, and fail with every problem rather than asking an agent to fix it.
+    fn fixed(&self, src: &Path) -> Result<ThreatModel> {
+        let key = dir_key(src)?;
+        let accepted = read(&self.p("model.key"));
+        let dest = self.model_dir();
+        let same = src.canonicalize().ok() == dest.canonicalize().ok();
+        if accepted.is_some() && accepted.as_deref() != Some(&key) {
+            // The model changed: keep the old one and its findings as the baseline.
+            self.events
+                .emit("phase", serde_json::json!({ "phase": "model-diff" }));
+            let prev = self.p("previous");
+            let _ = std::fs::remove_dir_all(&prev);
+            std::fs::create_dir_all(&prev)?;
+            copy_dir(&dest, &prev.join("model"))?;
+            if self.p("findings.json").is_file() {
+                std::fs::copy(self.p("findings.json"), prev.join("findings.json"))?;
+            }
+        }
+        if !same {
+            let _ = std::fs::remove_dir_all(&dest);
+            copy_dir(src, &dest)?;
+        }
+        let path = dest.join("threat-model.json");
+        let m = ThreatModel::load(&path)
+            .with_context(|| format!("{}", src.join("threat-model.json").display()))?;
+        // The coverage rule for code inputs guides agent-written models; a hand-written
+        // model's scope is its author's.
+        let errors = m.validate_with(&dest, &[]);
+        if !errors.is_empty() {
+            anyhow::bail!(
+                "the model in {} is invalid:\n  - {}",
+                src.display(),
+                errors.join("\n  - ")
+            );
+        }
+        std::fs::write(self.p("model.key"), &key)?;
+        let _ = std::fs::remove_file(self.p("model.pending_key"));
+        self.events.emit(
+            "phase",
+            serde_json::json!({ "phase": "model", "fixed": src, "key": key }),
+        );
+        Ok(m)
     }
 
     fn task(&self, id: &str, prompt: String, file: &str) -> Result<Task> {
@@ -674,6 +731,29 @@ fn newer(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// A key over every file under `dir`: its relative path and sha256.
+pub fn dir_key(dir: &Path) -> Result<String> {
+    if !dir.join("threat-model.json").is_file() {
+        anyhow::bail!("{} has no threat-model.json", dir.display());
+    }
+    let mut parts = Vec::new();
+    for e in walkdir::WalkDir::new(dir) {
+        let e = e?;
+        if e.file_type().is_file() {
+            let rel = e
+                .path()
+                .strip_prefix(dir)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            parts.push(format!(
+                "{rel} {}",
+                input::sha256(&std::fs::read(e.path())?)
+            ));
+        }
+    }
+    Ok(key_of(parts.into_iter()))
+}
+
 pub fn key_of(parts: impl Iterator<Item = String>) -> String {
     let mut v: Vec<String> = parts.collect();
     v.sort();
@@ -781,6 +861,22 @@ mod tests {
         assert_eq!(sanitize("../T1"), "_T1");
         assert_eq!(sanitize("GHI-CM-01.01"), "GHI-CM-01.01");
         assert!(!sanitize("../../etc").contains('/'));
+    }
+
+    #[test]
+    fn dir_key_follows_every_file() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(
+            dir_key(d.path()).is_err(),
+            "a model directory needs threat-model.json"
+        );
+        std::fs::create_dir_all(d.path().join("spec")).unwrap();
+        std::fs::write(d.path().join("threat-model.json"), "{}").unwrap();
+        std::fs::write(d.path().join("spec/A.tla"), "a").unwrap();
+        let k = dir_key(d.path()).unwrap();
+        assert_eq!(k, dir_key(d.path()).unwrap());
+        std::fs::write(d.path().join("spec/A.tla"), "b").unwrap();
+        assert_ne!(k, dir_key(d.path()).unwrap());
     }
 
     #[test]

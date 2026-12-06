@@ -356,3 +356,125 @@ fn privacy_policy_is_evaluated_per_asset() {
             .any(|f| f["rule"] == "asset/violation" && f["assets"][0] == "access-logs")
     );
 }
+
+#[test]
+fn hand_written_model_is_checked_without_an_agent() {
+    if !tlc_available() {
+        if std::env::var("CI").is_ok() {
+            panic!("TLC must be available in CI");
+        }
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let ex = root().join("examples/change-control");
+    // No --agent and no harness: a phase that needed an agent would print its prompt.
+    let scan = |model: &std::path::Path| {
+        bin()
+            .args(["scan", "--workdir"])
+            .arg(work.path())
+            .arg("--model")
+            .arg(model)
+            .arg(ex.join("catalog.yaml"))
+            .output()
+            .unwrap()
+    };
+    let out = scan(&ex.join("model"));
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{s}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(s.contains("PARSENTRY_SCAN_COMPLETE"), "{s}");
+    for f in [
+        "inventory.prompt.md",
+        "model.prompt.md",
+        "translate.prompt.md",
+    ] {
+        assert!(!work.path().join(f).exists(), "{f}");
+    }
+    let read = |f: &str| std::fs::read_to_string(work.path().join(f)).unwrap();
+    let eval: Vec<serde_json::Value> = serde_json::from_str(&read("evaluation.json")).unwrap();
+    let res = |id: &str| {
+        eval.iter().find(|e| e["requirement"] == id).unwrap()["result"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(res("CC-01.01"), "Passed");
+    assert_eq!(res("CC-01.02"), "Failed");
+    assert_eq!(res("CC-02.01"), "Needs Review");
+    let findings: Vec<serde_json::Value> = serde_json::from_str(&read("findings.json")).unwrap();
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["rule"] == "spec/property-violated"
+                && f["spec"]["property"] == "DeployedChangesTested")
+    );
+    // The sanity models violate what they should: the guarded property is not vacuous.
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f["rule"] == "spec/vacuous-property")
+    );
+    // The model is used as written, and its Japanese goes into the Japanese report.
+    assert_eq!(
+        read("model/threat-model.json"),
+        std::fs::read_to_string(ex.join("model/threat-model.json")).unwrap()
+    );
+    assert!(read("report.ja.md").contains("作成者以外の者が承認"));
+
+    // A changed model is checked again, with the previous result as the baseline.
+    let edited = tempfile::tempdir().unwrap();
+    for e in walk(&ex.join("model")) {
+        let dest = edited
+            .path()
+            .join(e.strip_prefix(ex.join("model")).unwrap());
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(&e, &dest).unwrap();
+    }
+    let cfg = edited.path().join("spec/Emergency.cfg");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(
+        &cfg,
+        text.replace("AllowEmergency = TRUE", "AllowEmergency = FALSE"),
+    )
+    .unwrap();
+    let out = scan(edited.path());
+    assert!(out.status.success());
+    assert!(work.path().join("previous/findings.json").is_file());
+    let eval: Vec<serde_json::Value> = serde_json::from_str(&read("evaluation.json")).unwrap();
+    assert_eq!(
+        eval.iter()
+            .find(|e| e["requirement"] == "CC-01.02")
+            .unwrap()["result"],
+        "Passed"
+    );
+
+    // An invalid model is refused with every problem, not sent to an agent.
+    std::fs::write(
+        edited.path().join("threat-model.json"),
+        r#"{"system":"x","requirements":[],"threats":[],"specs":[],"traceability":[]}"#,
+    )
+    .unwrap();
+    let out = scan(edited.path());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("requirements is empty") && err.contains("specs is empty"),
+        "{err}"
+    );
+}
+
+fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
