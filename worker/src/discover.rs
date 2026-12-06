@@ -1608,9 +1608,45 @@ pub fn save(store: &Store, found: &[Candidate]) -> Result<(usize, usize)> {
     Ok((new, updated))
 }
 
+/// Inputs of the `github` drafts that a local clone found in `found` supersedes
+/// (a clone under `github.com/<owner>/<repo>` is that repository, already on disk).
+pub fn superseded_github_inputs(found: &[Candidate]) -> Vec<Vec<String>> {
+    found
+        .iter()
+        .filter(|c| c.source == "local")
+        .filter_map(|c| c.title.strip_prefix("github.com/"))
+        .filter(|full| input::is_owner_repo(full))
+        .map(|full| vec![full.to_string()])
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_clone_withdraws_its_github_draft() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::open(&d.path().join("p.db")).unwrap();
+        let cand = |title: &str, inputs: &str, source: &str| Candidate {
+            title: title.into(),
+            inputs: vec![inputs.into()],
+            source: source.into(),
+            score: 50,
+            signals: Default::default(),
+            reason: String::new(),
+            scope: None,
+            explicit: false,
+        };
+        let old = cand("acme/app", "acme/app", "github");
+        let other = cand("acme/other", "acme/other", "github");
+        save(&store, &[old, other]).unwrap();
+        let local = cand("github.com/acme/app", "/ghq/github.com/acme/app", "local");
+        let n = store
+            .withdraw_drafts(&superseded_github_inputs(std::slice::from_ref(&local)))
+            .unwrap();
+        assert_eq!(n, 1);
+    }
 
     fn v(p: &[&str]) -> Vec<String> {
         p.iter().map(|s| s.to_string()).collect()
