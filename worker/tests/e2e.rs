@@ -393,9 +393,16 @@ fn privacy_policy_is_evaluated_per_asset() {
     let findings: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(work.path().join("findings.json")).unwrap())
             .unwrap();
-    assert!(findings.iter().any(
-        |f| f["rule"] == "spec/property-violated" && f["spec"]["property"] == "OnlyOwnerReads"
-    ));
+    // On failure show what TLC reported, so a flaky run can be diagnosed from the CI log.
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["rule"] == "spec/property-violated"
+                && f["spec"]["property"] == "OnlyOwnerReads"),
+        "check.json: {}\nstderr: {}",
+        std::fs::read_to_string(work.path().join("check.json")).unwrap_or_default(),
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(
         findings
             .iter()
