@@ -62,7 +62,7 @@ type Activity = {
   summary: string;
 };
 type AssetResult = {
-  asset: { id: string; kind: string; name: string; service?: string | null; location?: { artifact: string; locator: string } | null; personal_data: { handles: boolean; categories: string[]; operations: string[] }; description?: string };
+  asset: { id: string; kind: string; name: string; service?: string | null; location?: { artifact: string; locator: string } | null; personal_data?: { handles?: boolean; categories?: string[]; operations?: string[] }; description?: string };
   result: string;
   verdicts: { asset: string; requirement: string; verdict: string; evidence: string; evidence_ja?: string; artifact?: string | null; line?: number | null }[];
   findings: string[];
@@ -1103,9 +1103,9 @@ function assetsView(d: Detail): Node {
   if (!all.length) return h("div", { class: "card empty" }, t("No asset inventory. It is built when the inputs contain code, IaC or interface definitions."));
   const wrap = h("div", { class: "grid" });
   const draw = () => {
-    const rows = all.filter((a) => !assetsPdOnly || a.asset.personal_data.handles);
+    const rows = all.filter((a) => !assetsPdOnly || a.asset.personal_data?.handles);
     const kinds = [...new Set(all.map((a) => a.asset.kind))];
-    const pd = all.filter((a) => a.asset.personal_data.handles);
+    const pd = all.filter((a) => a.asset.personal_data?.handles);
     const toggle = h("label", { style: "display:flex;gap:6px;align-items:center;margin:0;font-weight:400" }, h("input", { type: "checkbox", checked: assetsPdOnly, onchange: (e: Event) => ((assetsPdOnly = (e.target as HTMLInputElement).checked), draw()) }), t("Personal data only"));
     wrap.replaceChildren(
       h(
@@ -1133,7 +1133,7 @@ function assetsView(d: Detail): Node {
                 badge(a.result),
                 h("span", { class: "badge plain" }, t(a.asset.kind)),
                 h("b", { class: "mono" }, a.asset.name),
-                a.asset.personal_data.handles ? h("span", { class: "badge t-warn" }, `${t("Personal data")}: ${a.asset.personal_data.categories.join(", ")}`) : null,
+                a.asset.personal_data?.handles ? h("span", { class: "badge t-warn" }, `${t("Personal data")}: ${(a.asset.personal_data.categories ?? []).join(", ")}`) : null,
                 a.asset.service ? h("span", { class: "sub" }, a.asset.service) : null,
                 a.asset.location ? h("span", { class: "sub mono" }, `${a.asset.location.artifact} ${a.asset.location.locator}`) : null,
               ),
