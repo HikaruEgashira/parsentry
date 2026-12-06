@@ -439,6 +439,14 @@ export function createServer(cfg: Config) {
           })),
         ),
       ),
+      "/api/discover/last": guard(async () => {
+        // What the last discovery run saw, including what it passed over and why.
+        try {
+          return new Response(Bun.file(join(cfg.home, "discover-last.json")), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        } catch {
+          return json(null);
+        }
+      }),
       "/api/discover": {
         POST: guard(() => {
           const child = spawn(cfg.bin, ["discover"], { detached: true, stdio: "ignore", env: { ...process.env, PARSENTRY_HOME: cfg.home } });

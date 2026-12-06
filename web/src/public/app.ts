@@ -84,6 +84,20 @@ import logo from "./logo.svg" with { type: "text" };
 // ---- i18n: English source strings, Japanese table; default from the browser.
 const JA: Record<string, string> = {
   Skip: "閉じる",
+  "uploaded files": "アップロードしたファイル",
+  "below score": "スコア不足",
+  stale: "更新なし",
+  unreadable: "読めない",
+  "beyond limit": "上限超過",
+  "API budget": "API 予算待ち",
+  "Filter by name": "名前で絞り込み",
+  Repository: "リポジトリ",
+  examined: "件を調査",
+  candidates: "件の候補",
+  "Nothing passed over.": "見送ったものはありません。",
+  "Run `parsentry discover --explain <repo>` for a repository's full score breakdown.": "リポジトリごとの採点の内訳は `parsentry discover --explain <repo>` で確認できます。",
+  "Last run": "前回の探索",
+  "Passed over": "見送り",
   "Audit report (PDF)": "監査報告書 (PDF)",
   "Writing…": "作成中…",
   Back: "戻る",
@@ -350,7 +364,21 @@ const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
   return s < 60 ? `${Math.floor(s)}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : new Date(iso).toLocaleDateString();
 };
-const short = (inputs: string[]) => inputs.map((i) => i.split("/").filter(Boolean).slice(-2).join("/")).join(", ");
+/** The inputs in one short line: paths, uploads as a count, frameworks by id. */
+const inputsLine = (inputs: string[]) => {
+  const fw = inputs.filter((i) => i.startsWith("framework:")).map((i) => i.slice(10));
+  const up = inputs.filter((i) => /\/parsentry\/uploads\//.test(i)).length;
+  const rest = inputs.filter((i) => !i.startsWith("framework:") && !/\/parsentry\/uploads\//.test(i)).map((i) => i.replace(/^\/Users\/[^/]+/, "~"));
+  return [...rest, up ? `${t("uploaded files")} (${up})` : "", fw.length ? fw.join(" · ") : ""].filter(Boolean).join("  ·  ");
+};
+
+/** A scan's name from its inputs: what is scanned, not the frameworks or upload folders. */
+const short = (inputs: string[]) => {
+  const what = inputs.filter((i) => !i.startsWith("framework:"));
+  const named = what.filter((i) => !/\/parsentry\/uploads\//.test(i));
+  const list = (named.length ? named : what).map((i) => i.split("/").filter(Boolean).slice(-2).join("/"));
+  return [list[0] ?? inputs[0] ?? "", list.length > 1 ? `+${list.length - 1}` : ""].filter(Boolean).join(" ");
+};
 // Stable colour per agent/task identity (artex: worker chips).
 const PALETTE = ["#d97706", "#2563eb", "#059669", "#7c3aed", "#db2777", "#0891b2", "#65a30d", "#dc2626"];
 const chip = (name: string) => {
@@ -580,7 +608,7 @@ async function scanPage(id: string) {
       h(
         "div",
         { style: "display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap" },
-        h("div", {}, h("h1", {}, d.model?.system ?? short(s.inputs)), h("div", { class: "sub mono" }, s.inputs.join("  ·  "))),
+        h("div", {}, h("h1", {}, d.model?.system ?? short(s.inputs)), h("div", { class: "sub mono", title: s.inputs.join("\n") }, inputsLine(s.inputs))),
         s.status === "complete" &&
           h("button", { class: "btn sm", onclick: (e: Event) => auditReport(id, e.currentTarget as HTMLButtonElement) }, t("Audit report (PDF)")),
         live &&
@@ -1009,11 +1037,21 @@ async function discoveryPage() {
   crumbs.replaceChildren(h("b", {}, t("Discovery")));
   const drafts = await api<Draft[]>("/api/drafts").catch((x) => (fail(x), null));
   if (!drafts) return;
+  const last = await api<DiscoverReport | null>("/api/discover/last").catch(() => null);
   const run = h("button", { class: "btn sm", onclick: async () => {
     run.disabled = true;
     run.textContent = t("Discovering…");
     await api("/api/discover", { method: "POST" }).catch(() => {});
-    setTimeout(route, 8000);
+    // Re-render when the run has written its report.
+    const before = last?.at;
+    const timer = setInterval(async () => {
+      const r = await api<DiscoverReport | null>("/api/discover/last").catch(() => null);
+      if (r && r.at !== before) {
+        clearInterval(timer);
+        if (currentPath() === "/discovery") route();
+      }
+    }, 3000);
+    cleanup = () => clearInterval(timer);
   } }, t("Run discovery"));
   const act = (d: Draft) => {
     if (d.status === "started" && d.scan) return h("a", { href: `/scans/${encodeURIComponent(d.scan)}` }, badge("started"));
@@ -1051,6 +1089,63 @@ async function discoveryPage() {
             ]),
           )
         : h("div", { class: "empty" }, t("No candidates yet. Run discovery, or let the launchd job find them.")),
+    ),
+    last ? lastRun(last) : "",
+  );
+}
+
+type DiscoverReport = {
+  at: string;
+  min_score: number;
+  max_age_days: number;
+  examined: number;
+  candidates: { title: string }[];
+  skipped: { title: string; input: string; source: string; reason: string; detail: string; score: number; signals: Record<string, string[]> }[];
+};
+
+/** Feedback from the last discovery run: how much it looked at, and what it passed over and why. */
+function lastRun(r: DiscoverReport) {
+  const n = (k: string) => r.skipped.filter((s) => s.reason === k).length;
+  const REASON: Record<string, string> = { "below-score": t("below score"), stale: t("stale"), unreadable: t("unreadable"), truncated: t("beyond limit"), budget: t("API budget") };
+  const [q, setQ] = [h("input", { placeholder: t("Filter by name"), style: "max-width:260px" }), null];
+  void setQ;
+  const rows = h("div");
+  const draw = () => {
+    const f = (q as HTMLInputElement).value.toLowerCase();
+    const list = r.skipped.filter((s) => !f || s.title.toLowerCase().includes(f)).slice(0, f ? 200 : 40);
+    rows.replaceChildren(
+      list.length
+        ? table(
+            [[t("Score"), "num"], t("Repository"), t("Why"), t("Signals")],
+            list.map((s) => [
+              num(s.score || "—"),
+              h("div", {}, h("b", {}, s.title), " ", h("span", { class: "badge plain" }, s.source)),
+              h("div", {}, h("span", { class: "badge plain" }, REASON[s.reason] ?? s.reason), " ", h("span", { class: "sub" }, s.detail)),
+              h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, ...Object.entries(s.signals).map(([k, v]) => h("span", { class: "badge plain", title: v.join("\n") }, `${k} ${v.length}`))),
+            ]),
+          )
+        : h("div", { class: "empty" }, t("Nothing passed over.")),
+    );
+  };
+  q.addEventListener("input", draw);
+  draw();
+  return h(
+    "div",
+    { style: "margin-top:16px" },
+    card(
+      `${t("Last run")} · ${ago(r.at)}`,
+      h(
+        "div",
+        { class: "card-b" },
+        h(
+          "p",
+          { class: "sub", style: "margin:0 0 10px" },
+          `${r.examined} ${t("examined")} · ${r.candidates.length} ${t("candidates")} · ${n("below-score")} ${t("below score")} ${r.min_score} · ${n("stale")} ${t("stale")} (> ${r.max_age_days}d) · ${n("unreadable")} ${t("unreadable")} · ${n("truncated")} ${t("beyond limit")} · ${n("budget")} ${t("API budget")}`,
+        ),
+        h("div", { style: "display:flex;gap:8px;align-items:center;margin-bottom:8px" }, h("b", {}, t("Passed over")), q),
+        rows,
+        h("p", { class: "sub", style: "margin:10px 0 0" }, t("Run `parsentry discover --explain <repo>` for a repository's full score breakdown.")),
+      ),
     ),
   );
 }

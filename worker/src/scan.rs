@@ -673,8 +673,17 @@ pub fn scan_id(workdir: &Path) -> String {
 pub fn default_workdir(inputs: &[String]) -> PathBuf {
     let mut sorted = inputs.to_vec();
     sorted.sort();
-    let label = sorted
-        .first()
+    // Name the scan after what is scanned: not a framework, and an upload only
+    // when nothing else was given (uploads sort before most paths).
+    let uploads = crate::store::home().join("uploads");
+    let what: Vec<&String> = sorted
+        .iter()
+        .filter(|s| !s.starts_with("framework:"))
+        .collect();
+    let label = what
+        .iter()
+        .find(|s| !Path::new(s.as_str()).starts_with(&uploads))
+        .or(what.first())
         .map(|s| {
             s.trim_end_matches('/')
                 .rsplit('/')
