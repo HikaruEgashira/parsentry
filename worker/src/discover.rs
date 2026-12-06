@@ -1608,12 +1608,50 @@ pub fn save(store: &Store, found: &[Candidate]) -> Result<(usize, usize)> {
     Ok((new, updated))
 }
 
+/// Inputs of the GitHub drafts a local checkout supersedes: a local candidate
+/// titled `github.com/owner/repo` replaces the `owner/repo` github draft.
+pub fn superseded_github_inputs(found: &[Candidate]) -> Vec<Vec<String>> {
+    found
+        .iter()
+        .filter(|c| c.source == "local")
+        .filter_map(|c| c.title.strip_prefix("github.com/"))
+        .filter(|full| full.split('/').count() == 2)
+        .map(|full| vec![full.to_string()])
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn v(p: &[&str]) -> Vec<String> {
         p.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_local_checkout_withdraws_the_old_github_draft() {
+        let cand = |title: &str, input: &str, source: &str| Candidate {
+            title: title.into(),
+            inputs: vec![input.into()],
+            source: source.into(),
+            score: 50,
+            signals: BTreeMap::new(),
+            reason: String::new(),
+            scope: None,
+            explicit: false,
+        };
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::open(&d.path().join("p.db")).unwrap();
+        let old = cand("acme/pay", "acme/pay", "github");
+        let other = cand("acme/other", "acme/other", "github");
+        save(&store, &[old, other]).unwrap();
+        let local = cand("github.com/acme/pay", "/src/github.com/acme/pay", "local");
+        let dupes = superseded_github_inputs(std::slice::from_ref(&local));
+        assert_eq!(dupes, vec![v(&["acme/pay"])]);
+        assert_eq!(store.withdraw_drafts(&dupes).unwrap(), 1);
+        // Already withdrawn: a second run changes nothing.
+        assert_eq!(store.withdraw_drafts(&dupes).unwrap(), 0);
+        assert!(superseded_github_inputs(&[cand("upload", "/tmp/upload", "local")]).is_empty());
     }
 
     #[test]
