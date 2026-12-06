@@ -1,47 +1,48 @@
 <div align="center">
 
-  <img width="250" src="./logo.svg" alt="Parsentry Logo">
+<img width="200" src="./logo.svg" alt="Parsentry">
 
-**仕様駆動の脅威モデリングスキャナ**
+# Parsentry
+
+**Self-improving Security Scanner at Scale**
+
+[English](README.md) · [サイト](https://hikaruegashira.github.io/parsentry/)
 
 </div>
 
-[English](README.md)
+![Parsentry](docs/images/scan-overview.png)
 
-統制、仕様書、設計書、IaC、CI、API 定義、ソースコードなど、システムを記述するものを何でも渡すと、AI エージェントが脅威モデルを **TLA+ の仕様** として書き、TLC が **すべての要件を全状態でモデル検査** する。設計が満たせない要件は **反例** 付きの finding になる。
+セキュリティの評価が問うのは、形を変えた同じ問いです。システムは約束どおりに動いているか。約束は統制、プライバシーポリシー、設計書に書かれ、システムはコード、インフラ、パイプラインに書かれています。Parsentry はこの二つの距離を埋めます。
 
-## 目的
+## 考え方
 
-コードスキャナは作られたものの欠陥を、統制文書は成り立つべき条件を扱う。その間にある設計に、最も高くつくリスクがある。検査を飛ばす hotfix の経路、証跡を残さずドリフトを上書きする是正、守りが 1 つ欠けると資格情報が漏れる信頼ポリシー。Parsentry は設計を実行可能にし、これらをレビューの指摘ではなく再現できる反例として示す。
+- **約束を性質にする。** SOC 2 の基準、プライバシーポリシーの一文、設計上の不変条件。どの要件も、システムの形式モデル上の性質になります。モデル検査器は、到達しうるすべての状態でそれが成り立つことを示すか、破れる手順をそのまま返します。リスクは意見ではなく、再現できる手順になります。
+- **コードも仕様にする。** 文書が述べる動作ではなく、コードが実際に行う動作をモデル化します。両者の食い違いがそのまま指摘になります。
+- **資産ごとに答えを出す。** サービス、エンドポイント、データベースのテーブルを列挙し、個人情報を扱うものは、適用される規則ごとに、根拠の行とともに適合・不適合を判定します。
+- **どんな入力も、どんな基準も。** リポジトリ、Office 文書、PDF、IaC、API 定義、カタログを一緒に渡せます。評価の基準も入力です。SOC 2、ISO/IEC 42001、FedRAMP、SLSA、NIST SP 800-207 などに加え、独自の基準も使えます。
+- **自ら改善する。** 人が指摘を確認または却下すると、その判断が以後のスキャンに反映されます。前回のモデルが次のモデルの起点になり、性質が空虚に成り立っていないことも自ら確かめます。
+- **規模を、手元で。** 自動探索が手元のリポジトリと所属する組織からスキャン候補を下書きします。スキャンは普段使っているエージェントのハーネスで並列に動き、ツール呼び出し、トークン、費用まで記録されます。ハーネスが送る以上のものは端末の外に出ません。
 
-```
-入力 ──▶ ingest ──▶ model ─────────▶ check ──────────▶ conformance ────▶ report
-(任意)   分類       要件・脅威・      TLC が全状態を     実装が仕様の前提   SARIF · Gemara
-                    TLA+・対応付け    探索し違反を       とする守りを       EvaluationLog ·
-                    をエージェント    設計リスクとする   備えるか確認       Markdown
-                    が記述
-```
+| プライバシーポリシーに照らした資産 | 破れた要件と反例 |
+|---|---|
+| ![資産](docs/images/scan-assets.png) | ![反例](docs/images/scan-findings.png) |
 
-## 流れ
+| 自動探索 | エージェントのセッション |
+|---|---|
+| ![自動探索](docs/images/discovery.png) | ![セッション](docs/images/scan-sessions.png) |
 
-1. **ingest**: 入力を分類し、内容ハッシュ付きの corpus にする。docx / pptx / xlsx は本文を抽出し、PDF は `pdftotext` があれば抽出する。
-2. **model**: エージェントが要件、資産、主体、信頼境界、脅威 (STRIDE)、TLA+ モジュール、TLC 設定、要件から性質への対応付けを書く。構造の誤りはエラー一覧を添えて差し戻す。
-3. **check**: 合格を期待するモデル (実装の値) と、違反を期待する健全性モデル (守りを外したもの、到達可能性) を TLC で検査する。構文などの誤りはエージェントに最大 3 回修正させる。
-4. **conformance**: 実装の場所が分かる脅威ごとに、仕様が前提とする守りを実装が備えるかをエージェントが並列に確認する。
-5. **report**: 要件ごとに Passed / Failed / Needs Review / Not Run を判定し、SARIF、Gemara 形式の EvaluationLog、Markdown を出力する。入力が変わると前回の finding と比べて新規・解消を示す。
+## はじめる
 
-## 使い方
+コーディングエージェントを開き、次の一行を貼り付けます。
 
-```bash
-parsentry setup    # 固定版の tla2tools.jar を取得し SHA-256 を検証する (Java 11 以降)
-parsentry scan --harness plan/controls.md ./landing-zone
+```text
+https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
 ```
 
-手元で動き、手元のハーネス (Claude Code / Codex CLI) を使う。API キーは持たない。
+あとは言葉でスキャンを頼みます。
 
-- `--harness` を付けると、ハーネスの profile (PATH 上の claude / codex、または `$PARSENTRY_HOME/harness.yaml`) を優先度順に使い、最後まで進める。最初のツール呼び出しより前に失敗した実行だけを次の profile に回し、認証や上限の失敗はその profile を 1 分 → 5 分 → 30 分止める。実行ごとにモデル、トークン、費用、所要時間、transcript を記録する。
-- 付けないと、次のフェーズのプロンプトを出力して終了する。エージェントが [SKILL.md](SKILL.md) の手順で操作し、`PARSENTRY_SCAN_COMPLETE` まで `parsentry scan` を再実行する。
+```text
+parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
+```
 
-状態は `$PARSENTRY_HOME` の SQLite 1 つ (scans / tasks / runs / activity / profile health) と、スキャンごとの作業ディレクトリに置く。
-
-Web UI (`web/`, Bun) はこの状態を表示する手元の画面で、loopback だけで開く。ダッシュボード、スキャン (要件・finding・反例・エージェントのセッション・脅威モデル・仕様)、実行記録、ハーネスの健全性と使用量を見られる。
+[導入手順](skills/setup-parsentry/SKILL.md) · [ガイド](docs/guide.md) · [スキャンの手順](SKILL.md) · [リリース](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0

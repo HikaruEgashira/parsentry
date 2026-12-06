@@ -1,153 +1,61 @@
 <div align="center">
 
-  <img width="250" src="./logo.svg" alt="Parsentry Logo">
+<img width="200" src="./logo.svg" alt="Parsentry">
 
-**Spec-driven threat modeling scanner.**
+# Parsentry
 
-Give Parsentry anything that describes a system — governance controls, specifications, design docs,
-IaC, CI pipelines, API definitions, source code. An AI agent writes the threat model as a **TLA+
-specification**, TLC **model-checks every requirement**, and each requirement the design cannot uphold
-comes back as a finding with a **counterexample trace**.
+**Self-improving Security Scanner at Scale**
+
+[日本語](README.ja.md) · [Site](https://hikaruegashira.github.io/parsentry/)
 
 </div>
 
-[日本語](README.ja.md)
+![Parsentry](docs/images/scan-overview.png)
 
-## Why
+Security reviews ask one question in many forms: *does the system do what we promised?* The promise is
+written in controls, privacy policies and design documents. The system is written in code,
+infrastructure and pipelines. Parsentry closes the distance between the two.
 
-Code scanners find bugs in what was built. Governance documents state what must hold. Between them is
-the design, where the most expensive risks live: a hotfix path that skips the checks, a drift
-remediation that silently overwrites evidence, a trust policy that one missing guard turns into a
-credential leak. Parsentry makes the design executable, so those risks become reproducible traces
-instead of review comments.
+## Intent
 
-```
-inputs ──▶ ingest ──▶ model ──────────▶ check ──────────▶ conformance ──────▶ report
-(any)     classify   agent writes      TLC explores       agent checks the    SARIF · Gemara
-                     requirements,     every state;       implementation      EvaluationLog ·
-                     threats, TLA+,    violations =       provides the        Markdown
-                     traceability      design risks       spec's guards
-```
+- **Promises become properties.** Every requirement — a SOC 2 criterion, a line of a privacy policy,
+  a design invariant — becomes a property of a formal model of the system. A model checker either
+  proves it over every reachable state or returns the exact sequence of steps that breaks it. A risk
+  is a trace you can replay, not an opinion.
+- **The code is specified too.** Parsentry models what the code actually does, not what the documents
+  say it does. Where the two disagree, that disagreement is the finding.
+- **Every asset answers for itself.** Services, endpoints and database tables are enumerated, and each
+  one that handles personal data is judged against each rule that applies to it, with the line that
+  proves it.
+- **Any input, any framework.** Repositories, Office documents, PDFs, IaC, API definitions and
+  catalogs go in together. Frameworks are inputs as well — SOC 2, ISO/IEC 42001, FedRAMP, SLSA, NIST
+  SP 800-207 and more, or your own.
+- **It improves itself.** People confirm or dismiss findings; those verdicts shape every later scan.
+  Previous models seed the next one, and the scanner proves its own properties are not vacuous.
+- **At scale, on your machine.** Discovery drafts scan candidates across your repositories and
+  organisations. Scans run with the agent harness you already use, in parallel, recorded down to
+  every tool call, token and dollar. Nothing leaves your machine that your harness does not send.
 
-## Inputs
-
-Mix any of these in one scan; each file is classified by name and content.
-
-| Kind | Examples |
+| Assets against a privacy policy | A broken requirement, as a counterexample |
 |---|---|
-| controls | Gemara / OSCAL catalogs, CUE, control descriptions (統制記述書) |
-| specification | Markdown, RST, AsciiDoc, **docx / pptx / xlsx**, PDF (via `pdftotext`) |
-| formal-spec | TLA+ modules and configs, Alloy, Quint, P |
-| infrastructure | Terraform, CloudFormation, Kubernetes, Dockerfile, Nix |
-| pipeline | GitHub Actions, GitLab CI, Buildkite |
-| interface | OpenAPI, AsyncAPI, GraphQL, protobuf |
-| source / manifest | 20+ languages, package manifests and lockfiles |
+| ![Assets](docs/images/scan-assets.png) | ![Trace](docs/images/scan-findings.png) |
 
-Inputs can be local paths, `owner/repo`, or https git URLs.
-
-## Findings
-
-| Rule | Meaning |
+| Discovery | Agent sessions |
 |---|---|
-| `spec/property-violated` | The design admits a behaviour that breaks a property a requirement relies on. Carries the TLC counterexample. |
-| `spec/vacuous-property` | A sanity model (`expect: violation`) found no violation — the guarded property may hold vacuously. |
-| `spec/model-error` | The specification could not be checked (after up to 3 agent repair rounds). |
-| `trace/property-not-checked` | A traced property is not in any passing model's INVARIANT / PROPERTY. |
-| `trace/requirement-without-property` | A requirement has no behavioural property (reason recorded; needs other evidence). |
-| `model/threat-without-property` | A high/critical threat has no property in the specification. |
-| `impl/nonconformance` | The implementation does not provide a guard the specification assumes. |
+| ![Discovery](docs/images/discovery.png) | ![Sessions](docs/images/scan-sessions.png) |
 
-Each requirement is evaluated as **Passed**, **Failed**, **Needs Review** or **Not Run** and written to a
-Gemara-shaped `evaluation-log.yaml`.
+## Get started
 
-## Usage
+Open your coding agent and paste:
 
-### As an agent skill (Claude Code, Codex, …)
-
-```bash
-npx skills add HikaruEgashira/parsentry
+```text
+https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
 ```
 
-Ask the agent to "scan these controls and this repo with parsentry". [SKILL.md](SKILL.md) tells it how to
-operate: run `parsentry scan <inputs…>`, follow each printed prompt (conformance reviews as parallel
-subagents), and re-run until `PARSENTRY_SCAN_COMPLETE`.
+Then ask for a scan in your own words:
 
-### With your local harness
-
-Parsentry runs on your machine and drives the agent harnesses you already use — no API keys of its own.
-
-```bash
-parsentry setup                       # download + verify the pinned tla2tools.jar (needs Java 11+)
-parsentry harness                     # profiles in use: claude / codex on PATH, or ~/…/parsentry/harness.yaml
-parsentry scan --harness docs/controls.md ./infra owner/service
+```text
+parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
 ```
 
-Profiles are tried in priority order with a per-profile concurrency limit. A run that fails before its
-first tool call fails over to the next profile; auth and quota failures trip the profile for 1m → 5m →
-30m. Every run is recorded with model, tokens, cost and latency, and its transcript (text, thinking,
-tool calls and results) is kept. `--agent CMD` runs an ad-hoc harness; `--fail-on-error` exits 1 on a
-Failed evaluation for CI gates.
-
-```yaml
-# $PARSENTRY_HOME/harness.yaml
-profiles:
-  - name: claude
-    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits
-    priority: 0
-    max_concurrent: 4
-  - name: codex
-    command: codex exec --json --full-auto -
-    priority: 1
-    max_concurrent: 2
-```
-
-State lives in `$PARSENTRY_HOME` (macOS `~/Library/Application Support/parsentry`, Linux
-`~/.local/share/parsentry`): one SQLite database (scans, tasks, runs, activity, profile health) and a
-work directory per scan with `report.md`, `findings.sarif.json`, `evaluation-log.yaml`,
-`model/threat-model.json` and `model/spec/*.tla`. Re-running with unchanged inputs costs nothing;
-changed inputs rebuild the model from the previous one and the report lists new / resolved findings.
-
-### Web UI
-
-The local screen for the same state, loopback only.
-
-```bash
-cd web && PARSENTRY_BIN=$(which parsentry) bun src/server.ts     # http://127.0.0.1:8766
-```
-
-Keep it running on macOS (launchd, restarted on exit and at login):
-
-```bash
-scripts/install-launchd.sh             # builds the worker, loads dev.parsentry.web
-scripts/install-launchd.sh uninstall
-```
-
-- **Dashboard** — scans, evaluations, tokens and cost; start a scan from paths, repositories, or uploaded files and folders.
-- **Scan** — requirements, findings with counterexample traces (one column per state, changed values
-  highlighted), live agent sessions (tool calls paired with results, thinking, per-run usage), threat
-  model, TLA+ spec and TLC runs, outputs.
-- **Records** — every harness run. **Harness** — profiles, health, usage by profile and model.
-
-## Example
-
-[`examples/release-pipeline`](examples/release-pipeline) has four controls, a design doc and a deploy
-workflow. The design's hotfix path lets a maintainer deploy without checks, and the workflow's
-`if: always()` deploys even when checks fail. A real run with Claude Code reported:
-
-```
-[error] DeployRequiresPassingChecks does not hold in the design (spec/Pipeline.cfg)
-  TLC found a 6-step behaviour of spec/Pipeline.tla that violates DeployRequiresPassingChecks.
-  The design therefore cannot satisfy: RP-01.02 …
-  Steps: Initial predicate → PRChecks → PRChecks → Merge → AssumeRole → Hotfix.
-[error] Deploy runs even when checks fail (if: always())   ci/deploy.yml:18
-```
-
-## Install
-
-```bash
-cargo install parsentry        # or: mise use -g github:HikaruEgashira/parsentry
-```
-
-## License
-
-AGPL-3.0
+[Setup](skills/setup-parsentry/SKILL.md) · [Guide](docs/guide.md) · [Scanning skill](SKILL.md) · [Releases](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
