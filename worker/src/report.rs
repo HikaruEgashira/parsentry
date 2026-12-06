@@ -195,6 +195,14 @@ pub fn markdown(
     assets: Option<&[crate::inventory::AssetResult]>,
     lang: &str,
 ) -> String {
+    let (jm, jf);
+    let (model, findings) = if lang == "ja" {
+        jm = japanese_model(model);
+        jf = findings.iter().map(japanese_finding).collect::<Vec<_>>();
+        (&jm, jf.as_slice())
+    } else {
+        (model, findings)
+    };
     let mut s = markdown_en(model, results, findings, previous);
     if let Some(assets) = assets {
         s += "\n## Assets\n\n| Asset | Kind | Personal data | Result | Violations |\n|---|---|---|---|---|\n";
@@ -247,8 +255,40 @@ pub fn markdown(
     if lang == "ja" { localize_ja(&s) } else { s }
 }
 
-/// Report headings and fixed phrases in Japanese; agent-written text is already
-/// in the requested language.
+/// The model with its Japanese text in the main fields (English where none was written).
+fn japanese_model(m: &ThreatModel) -> ThreatModel {
+    let mut m = m.clone();
+    if let Some(s) = m.ja.as_ref().and_then(|j| j.summary.clone()) {
+        m.summary = s;
+    }
+    for t in &mut m.threats {
+        if let Some(j) = &t.ja {
+            if let Some(x) = &j.title {
+                t.title = x.clone();
+            }
+            if let Some(x) = &j.description {
+                t.description = x.clone();
+            }
+        }
+    }
+    m
+}
+
+fn japanese_finding(f: &Finding) -> Finding {
+    let mut f = f.clone();
+    if let Some(j) = &f.ja {
+        if let Some(x) = &j.title {
+            f.title = x.clone();
+        }
+        if let Some(x) = &j.message {
+            f.message = x.clone();
+        }
+    }
+    f
+}
+
+/// Report headings and fixed phrases in Japanese; agent-written text comes from
+/// the artifacts' `ja` fields.
 fn localize_ja(s: &str) -> String {
     const T: &[(&str, &str)] = &[
         ("# Parsentry report: ", "# Parsentry レポート: "),
@@ -427,6 +467,7 @@ mod tests {
             }),
             cwe: vec!["CWE-284".into()],
             assets: vec![],
+            ja: None,
         };
         let v = sarif(&[f], "4.0.0");
         let r = &v["runs"][0]["results"][0];

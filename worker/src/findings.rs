@@ -30,6 +30,9 @@ pub struct Finding {
     /// Inventory assets the finding is about.
     #[serde(default)]
     pub assets: Vec<String>,
+    /// Japanese rendering of the title and message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ja: Option<crate::model::Ja>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -131,6 +134,20 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     })
                     .collect();
                 out.push(Finding {
+                    ja: Some(crate::model::Ja {
+                        title: Some(if r.level == "implementation" {
+                            format!("{name} がコードで成り立たない ({})", r.config)
+                        } else {
+                            format!("{name} が設計で成り立たない ({})", r.config)
+                        }),
+                        message: Some(format!(
+                            "TLC は {} の {} ステップの振る舞いで {name} が破れることを見つけました。{}",
+                            r.module,
+                            r.result.trace.len(),
+                            if req_text.is_empty() { String::new() } else { format!("そのため次を満たせません: {}。", req_text.join("; ")) }
+                        )),
+                        ..Default::default()
+                    }),
                     id: fp(&[rules::VIOLATED, &r.module, &r.config, &name]),
                     rule: rules::VIOLATED.into(),
                     level: "error".into(),
@@ -162,6 +179,11 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
             (Expect::Violation, Outcome::Pass) => {
                 let p = r.property.clone().unwrap_or_default();
                 out.push(Finding {
+                    ja: Some(crate::model::Ja {
+                        title: Some(format!("健全性モデル {} で {p} の違反が見つからない", r.config)),
+                        message: Some(format!("{} は {p} を破るはずのモデルですが、TLC は全状態を探索しても違反を見つけませんでした。ガードありで証明した性質が空虚に成り立っている可能性があります。", r.config)),
+                        ..Default::default()
+                    }),
                     id: fp(&[rules::VACUOUS, &r.module, &r.config, &p]),
                     rule: rules::VACUOUS.into(),
                     level: "warning".into(),
@@ -184,6 +206,11 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
             {
                 let got = r.result.violated.clone().unwrap_or_default();
                 out.push(Finding {
+                    ja: Some(crate::model::Ja {
+                        title: Some(format!("健全性モデル {} が {} ではなく {got} を破った", r.config, r.property.clone().unwrap_or_default())),
+                        message: Some("TLC は最初の違反で止まるため、期待した性質が破れうることは示されていません。".into()),
+                        ..Default::default()
+                    }),
                     id: fp(&[rules::UNEXPECTED_VIOLATION, &r.module, &r.config, &got]),
                     rule: rules::UNEXPECTED_VIOLATION.into(),
                     level: "warning".into(),
@@ -205,6 +232,10 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     "note"
                 };
                 out.push(Finding {
+                    ja: Some(crate::model::Ja {
+                        title: Some(format!("{} を {} で検査できない", r.module, r.config)),
+                        ..Default::default()
+                    }),
                     id: fp(&[rules::SPEC_ERROR, &r.module, &r.config]),
                     rule: rules::SPEC_ERROR.into(),
                     level: level.into(),
@@ -232,6 +263,14 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
     for t in &model.traceability {
         if t.properties.is_empty() {
             out.push(Finding {
+                ja: Some(crate::model::Ja {
+                    title: Some(format!("{} を裏付ける振る舞いの性質がない", t.requirement)),
+                    message: Some(format!(
+                        "理由: {}。この要件にはモデル外の証跡が必要です。",
+                        t.reason
+                    )),
+                    ..Default::default()
+                }),
                 id: fp(&[rules::UNTRACED, &t.requirement]),
                 rule: rules::UNTRACED.into(),
                 level: "note".into(),
@@ -252,6 +291,11 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
         for p in &t.properties {
             if !checked.contains(p.as_str()) {
                 out.push(Finding {
+                    ja: Some(crate::model::Ja {
+                        title: Some(format!("{p} ({} 用) を検査する expect=pass のモデルがない", t.requirement)),
+                        message: Some("合格すべき設定の INVARIANT か PROPERTY に性質を加えてください。加えないと要件は未検査のままです。".into()),
+                        ..Default::default()
+                    }),
                     id: fp(&[rules::UNCHECKED, &t.requirement, p]),
                     rule: rules::UNCHECKED.into(),
                     level: "warning".into(),
@@ -271,6 +315,19 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
     for t in &model.threats {
         if t.properties.is_empty() && matches!(t.severity.as_str(), "high" | "critical") {
             out.push(Finding {
+                ja: Some(crate::model::Ja {
+                    title: Some(format!("重大度の高い脅威 {} に仕様上の性質がない", t.id)),
+                    message: t.ja.as_ref().map(|j| {
+                        format!(
+                            "{}: {}",
+                            j.title.clone().unwrap_or_else(|| t.title.clone()),
+                            j.description
+                                .clone()
+                                .unwrap_or_else(|| t.description.clone())
+                        )
+                    }),
+                    ..Default::default()
+                }),
                 id: fp(&[rules::UNMITIGATED, &t.id]),
                 rule: rules::UNMITIGATED.into(),
                 level: "warning".into(),
@@ -344,6 +401,7 @@ pub fn assets(
             .map(|r| r.text.trim_end_matches(['.', '。']).to_string())
             .unwrap_or_default();
         all.push(Finding {
+            ja: None,
             id: fp(&[rule, &v.asset, &v.requirement]),
             rule: rule.into(),
             level: level.into(),
@@ -414,6 +472,8 @@ pub struct ReviewFinding {
     pub line: Option<u32>,
     #[serde(default)]
     pub cwe: Vec<String>,
+    #[serde(default)]
+    pub ja: Option<crate::model::Ja>,
 }
 
 fn warning() -> String {
@@ -447,6 +507,7 @@ pub fn from_review(model: &ThreatModel, threat_id: &str, review: &Review) -> Vec
                 }),
                 cwe: f.cwe.clone(),
                 assets: vec![],
+                ja: f.ja.clone(),
             }
         })
         .collect()

@@ -293,9 +293,8 @@ pub fn context(lang: &str, lessons: &[(String, String, String, String)]) -> Stri
             );
         }
     }
-    if lang == "ja" {
-        s.push_str("\n## Language\n\nWrite every human-readable text you produce (requirement text you paraphrase, threat titles and descriptions, summaries, finding titles and messages) in Japanese. Keep ids, property names, file paths and code in English.\n");
-    }
+    let _ = lang; // artifacts are bilingual whatever the reader's language
+    s.push_str("\n## Language\n\nEvery artifact is bilingual. Write human-readable text (summaries, threat titles and descriptions, finding titles and messages) in English in its usual field, and the same text in Japanese in a `ja` object beside it: `\"ja\": {\"summary\": \"…\"}` on the model, `\"ja\": {\"title\": \"…\", \"description\": \"…\"}` on each threat, `\"ja\": {\"title\": \"…\", \"message\": \"…\"}` on each finding. Keep ids, property names, file paths and code untranslated.\n");
     s
 }
 

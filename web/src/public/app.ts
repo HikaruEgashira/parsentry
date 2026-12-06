@@ -84,6 +84,8 @@ import logo from "./logo.svg" with { type: "text" };
 // ---- i18n: English source strings, Japanese table; default from the browser.
 const JA: Record<string, string> = {
   Skip: "閉じる",
+  "Audit report (PDF)": "監査報告書 (PDF)",
+  "Writing…": "作成中…",
   Back: "戻る",
   Next: "次へ",
   Done: "完了",
@@ -283,6 +285,39 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? res.statusText);
   return body as T;
+}
+
+/** Write the audit report and hand it to the reader: the PDF, or the printable HTML. */
+async function auditReport(id: string, btn: HTMLButtonElement) {
+  const files = `/api/scans/${encodeURIComponent(id)}/files/`;
+  if (STATIC) {
+    window.open(dataUrl(`${files}audit-report.${lang}.pdf`), "_blank", "noopener");
+    return;
+  }
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = t("Writing…");
+  try {
+    const r = await api<{ pdf?: string; html?: string }>(`/api/scans/${encodeURIComponent(id)}/audit?lang=${lang}`);
+    const name = r.pdf ?? r.html!;
+    const res = await fetch(files + name, { headers: { "x-parsentry": "1" } });
+    const blob = new Blob([await res.arrayBuffer()], { type: r.pdf ? "application/pdf" : "text/html" });
+    const url = URL.createObjectURL(blob);
+    if (r.pdf) {
+      const a = h("a", { href: url, download: `${id}-${name}` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+    } else {
+      window.open(url, "_blank"); // no PDF printer here: print the HTML from the browser
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (x) {
+    alert(String((x as Error).message ?? x));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
 }
 
 type Child = Node | string | number | null | undefined | false;
@@ -546,6 +581,8 @@ async function scanPage(id: string) {
         "div",
         { style: "display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap" },
         h("div", {}, h("h1", {}, d.model?.system ?? short(s.inputs)), h("div", { class: "sub mono" }, s.inputs.join("  ·  "))),
+        s.status === "complete" &&
+          h("button", { class: "btn sm", onclick: (e: Event) => auditReport(id, e.currentTarget as HTMLButtonElement) }, t("Audit report (PDF)")),
         live &&
           h("button", { class: "btn outline sm", onclick: async () => {
             await api(`/api/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
@@ -869,7 +906,7 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
         h(
           "div",
           { class: "finding" },
-          h("h4", {}, badge(f.level), f.title),
+          h("h4", {}, badge(f.level), (lang === "ja" && f.ja?.title) || f.title),
           h(
             "div",
             { class: "meta" },
@@ -880,7 +917,7 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
             f.location ? h("span", {}, " · ", h("code", {}, `${f.location.artifact}${f.location.line ? `:${f.location.line}` : ""}`)) : "",
             f.cwe.length ? ` · ${f.cwe.join(", ")}` : "",
           ),
-          h("p", { class: "msg" }, f.message),
+          h("p", { class: "msg" }, (lang === "ja" && f.ja?.message) || f.message),
           f.trace.length ? traceView(f.trace) : null,
           STATIC ? null : triage(f),
         ),
@@ -916,8 +953,8 @@ function threatsView(d: Detail): Node {
   return h(
     "div",
     { class: "grid" },
-    m.summary ? h("p", { style: "margin:0" }, m.summary) : null,
-    card(t("Threats"), table([t("Threat"), t("Severity"), "STRIDE", t("Requirements"), t("Properties")], (m.threats ?? []).map((t: any) => [h("div", {}, h("b", { class: "mono" }, t.id), " ", t.title, h("div", { class: "sub" }, t.description)), badge(t.severity), (t.stride ?? []).join(", "), h("span", { class: "mono" }, (t.requirements ?? []).join(", ")), h("code", {}, (t.properties ?? []).join(", "))]))),
+    m.summary ? h("p", { style: "margin:0" }, (lang === "ja" && m.ja?.summary) || m.summary) : null,
+    card(t("Threats"), table([t("Threat"), t("Severity"), "STRIDE", t("Requirements"), t("Properties")], (m.threats ?? []).map((t: any) => [h("div", {}, h("b", { class: "mono" }, t.id), " ", (lang === "ja" && t.ja?.title) || t.title, h("div", { class: "sub" }, (lang === "ja" && t.ja?.description) || t.description)), badge(t.severity), (t.stride ?? []).join(", "), h("span", { class: "mono" }, (t.requirements ?? []).join(", ")), h("code", {}, (t.properties ?? []).join(", "))]))),
     h(
       "div",
       { class: "grid cols-2" },
@@ -953,7 +990,7 @@ function tlcBadge(expect: string, outcome: string): string {
 }
 
 function outputsView(id: string): Node {
-  const files = ["report.md", "findings.sarif.json", "evaluation-log.yaml", "findings.json", "evaluation.json", "corpus.json"];
+  const files = ["report.md", "report.en.md", "report.ja.md", "findings.sarif.json", "evaluation-log.yaml", "findings.json", "evaluation.json", "corpus.json"];
   const pre = h("pre", {}, t("Select an output."));
   return card(
     t("Outputs"),
