@@ -374,15 +374,17 @@ fn run_discovery(
     for t in targets.iter().filter(|t| t.id.is_some()) {
         store.scope_discovered(&scope::Scope::new(&t.kind, &t.value))?;
     }
-    let dupes: Vec<Vec<String>> = report
-        .skipped
-        .iter()
-        .filter(|s| s.reason == "duplicate")
-        .map(|s| vec![s.input.clone()])
-        .collect();
+    let mut dupes = discover::superseded_github_inputs(found);
+    dupes.extend(
+        report
+            .skipped
+            .iter()
+            .filter(|s| s.reason == "duplicate")
+            .map(|s| vec![s.input.clone()]),
+    );
     let withdrawn = store.withdraw_drafts(&dupes)?;
     if withdrawn > 0 {
-        eprintln!("drafts: withdrew {withdrawn} duplicate checkouts");
+        eprintln!("drafts: withdrew {withdrawn} duplicate or superseded drafts");
     }
     if json {
         println!(
