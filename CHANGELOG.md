@@ -1,5 +1,28 @@
 # Changelog
 
+## [4.3.0] - 2026-12-07
+
+Continuous evaluation of hand-written controls: a Gemara catalog and TLA+ model you wrote, evaluated
+deterministically in CI.
+
+### 💥 Breaking Changes
+- `parsentry results --json` prints one object (`scan`, `result`, `requirements`, `failing`, `baseline`,
+  `changes`, `findings`) instead of the findings array. The findings are under `findings`.
+- `evaluation-log.yaml` follows the Gemara v1.6.0 schema: `frameworks` moved out (see `frameworks.json`),
+  `target` and `metadata.mapping-references` added, `steps` record what ran.
+
+### 🎉 New Features
+- `scan --model <dir>`: a hand-written threat model is the fixed input — validated and model-checked,
+  never written or repaired by an agent (#546). Requirements take `ja.text`.
+- Deterministic checks on a requirement's traceability — `script`, `tftest` (with `--check-results`),
+  `run` (a workflow run within `max_age`), `external` — in a new `verify` phase; a failed check is an
+  `impl/check-failed` error (#547). Hand-written models only.
+- `scan --no-agent`: headless runs that decide every requirement from TLC and the deterministic checks;
+  `results --json --baseline` reports what changed (#548).
+- Input ControlCatalogs and the EvaluationLog are validated with the bundled Gemara v1.6.0 CUE
+  (`cue vet`); requirements keep their catalog's `reference-id`, control and applicability (#549).
+- `examples/change-control`: a hand-written catalog and model.
+
 ## [4.0.0] - 2026-12-06
 
 ### 💥 Breaking Changes
