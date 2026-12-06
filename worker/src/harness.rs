@@ -385,8 +385,9 @@ impl Pool<'_> {
             .env("PARSENTRY_PROMPT_FILE", &t.file)
             .env("PARSENTRY_WORKDIR", &self.workdir)
             .env("PARSENTRY_SCAN", &self.events.scan)
-            .env("TMPDIR", &tmp)
-            // srt's own name for the temp directory it hands the command (Claude Code reads it too).
+            // srt's own name for the temp directory it hands the command (Claude Code reads it
+            // too). Not TMPDIR: srt puts its Linux bridge sockets there, and a socket path may
+            // not exceed 108 bytes.
             .env("CLAUDE_CODE_TMPDIR", &tmp)
             // Telemetry and update checks are not the agent's work; inside the sandbox
             // they would only be denials.
