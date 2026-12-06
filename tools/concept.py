@@ -1,77 +1,85 @@
 #!/usr/bin/env python3
-"""Concept diagram for the README (docs/images/concept{,-dark}.svg)."""
+"""Concept diagram for the README (docs/images/concept{,-dark}.svg), on the screen's design tokens."""
 import sys
 
 dark = "--dark" in sys.argv
-# The screen's design tokens (shadcn neutral, oklch → sRGB): foreground, muted-foreground,
-# card, border, and colour only for status (success / destructive).
+# shadcn neutral tokens (oklch → sRGB); colour only for status.
 INK = "#fafafa" if dark else "#0a0a0a"
 MUTED = "#a1a1a1" if dark else "#737373"
 FILL = "#171717" if dark else "#ffffff"
 BORDER = "#2e2e2e" if dark else "#e5e5e5"
 ARROW = "#737373" if dark else "#a1a1a1"
-ACC = "#ff6467" if dark else "#e7000b"
+BAD = "#ff6467" if dark else "#e7000b"
 OK = "#00bc7d" if dark else "#009966"
-W, H = 1200, 600
+
+# Lucide-style 24×24 stroke icons.
+ICONS = {
+    "search": '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    "files": '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+    "shield": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
+    "layers": '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+    "code": '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+    "database": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    "sigma": '<path d="M18 4H6l6 8-6 8h12"/>',
+    "cpu": '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9z"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>',
+    "gauge": '<path d="M12 14 16 9"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+    "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    "x": '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+    "loop": '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
+}
+
+W, H = 1100, 520
 out = []
 a = out.append
 a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="Geist, Inter, Helvetica Neue, Arial, sans-serif">')
 a(f'<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="{ARROW}"/></marker></defs>')
 
 
-def box(x, y, w, h, title, sub="", stroke=INK, bold=True):
-    edge = BORDER if stroke == INK else stroke
-    a(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="{FILL}" stroke="{edge}" stroke-width="1.5"/>')
-    ty = y + h / 2 + (0 if not sub else -8) + 6
-    a(f'<text x="{x + w / 2}" y="{ty}" text-anchor="middle" font-size="16" font-weight="{600 if bold else 500}" fill="{stroke if stroke != INK else INK}">{title}</text>')
-    if sub:
-        a(f'<text x="{x + w / 2}" y="{ty + 21}" text-anchor="middle" font-size="13" fill="{MUTED}">{sub}</text>')
+def box(x, y, w, h, title, icon, tone=None):
+    color = tone or INK
+    a(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="{FILL}" stroke="{tone or BORDER}" stroke-width="1.5"/>')
+    # icon + title, centred as a group
+    tw = len(title) * 8.6
+    gx = x + (w - (22 + 10 + tw)) / 2
+    cy = y + h / 2
+    a(f'<g transform="translate({gx:.1f} {cy - 11:.1f}) scale(0.9167)" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{ICONS[icon]}</g>')
+    a(f'<text x="{gx + 32:.1f}" y="{cy + 5.5:.1f}" font-size="16" font-weight="600" fill="{color}">{title}</text>')
 
 
-def arrow(x1, y1, x2, y2, label="", dash=False, curve=None):
+def arrow(x1, y1, x2, y2, text="", dash=False, curve=None, tone=None):
     d = f"M {x1} {y1} " + (f"Q {curve[0]} {curve[1]} {x2} {y2}" if curve else f"L {x2} {y2}")
-    a(f'<path d="{d}" fill="none" stroke="{ARROW}" stroke-width="1.5" {"stroke-dasharray=\"6 6\"" if dash else ""} marker-end="url(#ar)"/>')
-    if label:
-        lx, ly = ((x1 + x2) / 2, (y1 + y2) / 2 - 10) if not curve else (curve[0], curve[1] + (18 if curve[1] > y1 else -6))
-        a(f'<text x="{lx}" y="{ly}" text-anchor="middle" font-size="14" fill="{MUTED}">{label}</text>')
+    dash_attr = ' stroke-dasharray="6 6"' if dash else ""
+    a(f'<path d="{d}" fill="none" stroke="{ARROW}" stroke-width="1.5"{dash_attr} marker-end="url(#ar)"/>')
+    if text:
+        lx, ly = (curve[0], curve[1] - 4) if curve else ((x1 + x2) / 2, (y1 + y2) / 2 - 10)
+        a(f'<text x="{lx}" y="{ly}" text-anchor="middle" font-size="13" fill="{tone or MUTED}">{text}</text>')
 
 
-def label(x, y, t, size=12, color=MUTED, anchor="start", weight=500):
-    a(f'<text x="{x}" y="{y}" font-size="{size}" fill="{color}" text-anchor="{anchor}" font-weight="{weight}" letter-spacing="1">{t}</text>')
+box(30, 24, 250, 56, "Discovery", "search")
+arrow(280, 52, 380, 52, "drafts")
+box(380, 24, 250, 56, "Inputs", "files")
+arrow(505, 80, 505, 140)
 
+box(30, 140, 250, 56, "Controls · Policies", "shield")
+box(30, 214, 250, 56, "Designs · Frameworks", "layers")
+box(30, 320, 250, 56, "Code · IaC", "code")
+box(30, 394, 250, 56, "Endpoints · Tables", "database")
 
-# Discovery (scale)
-box(40, 30, 300, 64, "Discovery", "your repositories and organisations")
-arrow(340, 62, 430, 62, "drafts")
-box(430, 30, 300, 64, "Scan inputs", "any files · framework:SOC2 …")
-arrow(580, 94, 580, 150)
+box(380, 140, 250, 130, "Properties", "sigma")
+box(380, 320, 250, 130, "Code spec", "cpu")
+for y1, y2 in ((168, 190), (242, 220), (348, 370), (422, 400)):
+    arrow(280, y1, 380, y2)
 
-# Promises and system
-label(40, 140, "WHAT WAS PROMISED")
-box(40, 150, 260, 56, "Controls · Privacy policy", bold=False)
-box(40, 220, 260, 56, "Design · Frameworks", bold=False)
-label(40, 330, "WHAT WAS BUILT")
-box(40, 340, 260, 56, "Code · IaC · Pipelines", bold=False)
-box(40, 410, 260, 56, "Endpoints · Tables (PII)", bold=False)
+box(710, 255, 170, 80, "Model checker", "gauge")
+arrow(630, 205, 710, 280)
+arrow(630, 385, 710, 310)
+box(950, 150, 130, 56, "Proof", "check", OK)
+box(925, 384, 170, 56, "Counterexample", "x", BAD)
+arrow(880, 280, 950, 180, "passed", tone=OK)
+arrow(880, 310, 940, 384, "failed", tone=BAD)
 
-box(440, 150, 280, 130, "Properties", "requirements as TLA+")
-box(440, 340, 280, 126, "Implementation spec", "what the code actually does")
-arrow(300, 178, 440, 200)
-arrow(300, 248, 440, 230)
-arrow(300, 368, 440, 390)
-arrow(300, 438, 440, 420)
-
-box(800, 240, 160, 110, "Model checker", "every reachable state")
-arrow(720, 215, 800, 270)
-arrow(720, 403, 800, 320)
-box(1020, 170, 150, 70, "Proof", "Passed", stroke=OK)
-box(1005, 350, 180, 70, "Counterexample", "Failed, step by step", stroke=ACC)
-arrow(960, 270, 1020, 205)
-arrow(960, 320, 1005, 385)
-
-# Recursive self-improvement
-box(800, 480, 370, 64, "Triage → lessons", "confirmed / false positive, every later scan")
-arrow(1095, 420, 1095, 480)
-arrow(800, 512, 580, 466, "recursively self-improving", dash=True, curve=(660, 560))
+box(800, 460, 180, 50, "Triage", "loop")
+arrow(1010, 440, 980, 470)
+arrow(800, 485, 505, 450, "lessons", dash=True, curve=(640, 500))
 a("</svg>")
 print("\n".join(out))
