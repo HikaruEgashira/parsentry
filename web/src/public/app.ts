@@ -236,6 +236,8 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"map": "マップ",
+"All": "すべて",
 "agents": "エージェントの判断",
 "task": "タスク",
 "goal": "目標",
@@ -622,6 +624,7 @@ async function scanPage(id: string) {
   // Deep links: /scans/<id>?tab=assets
   let tab = currentQuery().get("tab") ?? "overview";
   let session: string | null = null;
+  let assetMode: "table" | "map" = "table";
   let d: Detail;
   const activity: Activity[] = [];
   const seen = new Set<number>();
@@ -673,7 +676,7 @@ async function scanPage(id: string) {
       threats: d.model?.threats?.length,
       assets: d.assets?.length,
     };
-    const tabs = ["overview", "path", "broadcast", "assets", "frameworks", "findings", "sessions", "threats", "spec", "outputs"];
+    const tabs = ["overview", "assets", "frameworks", "findings", "sessions", "threats", "spec", "outputs"];
     body.replaceChildren(
       h(
         "div",
@@ -695,18 +698,22 @@ async function scanPage(id: string) {
       case "frameworks":
         return frameworksView(d);
       case "assets":
-        return assetsView(d);
+      case "path": {
+        // Assets as a table, or as the map the scan explored (the exploration path).
+        if (tab === "path") (tab = "assets"), (assetMode = "map");
+        const seg = h("div", { class: "seg", style: "margin-bottom:12px" }, ...(["table", "map"] as const).map((m) => h("button", { class: m === assetMode ? "on" : "", onclick: () => ((assetMode = m), render()) }, t(m))));
+        return h("div", {}, seg, assetMode === "map" ? pathView() : assetsView(d));
+      }
       case "sessions":
         return sessionsView();
       case "threats":
         return threatsView(d);
       case "spec":
         return specView(d, id);
-      case "path":
-        return pathView();
       case "activity":
       case "broadcast":
-        return broadcastView();
+        tab = "sessions";
+        return sessionsView();
       case "outputs":
         return outputsView(id);
     }
@@ -876,80 +883,22 @@ async function scanPage(id: string) {
     return card(t("Exploration path"), h("div", { class: "card-b path" }, ...stages.map((st, i) => h("div", { class: "path-step" }, i ? h("span", { class: "path-arrow", "aria-hidden": "true" }, "→") : "", node(st, i)))));
   };
 
-  /** Broadcast: scan-level events as one stream, newest first; findings folded per burst. */
-  let bFilter = "";
-  const broadcastView = (): Node => {
-    type Row = { ts: string; seq: number; kind: string; text: Child; bad?: boolean; task?: string; sub?: string; agent?: boolean; link?: boolean };
-    const rows: Row[] = [];
-    let burst: Activity[] = [];
-    const flush = () => {
-      if (!burst.length) return;
-      const lv = (l: string) => burst.filter((a) => a.summary.startsWith(`[${l}]`)).length;
-      rows.push({
-        ts: burst[0].ts,
-        seq: burst[0].seq,
-        kind: "finding",
-        bad: lv("error") > 0,
-        text: h("details", {}, h("summary", {}, `${burst.length} ${t("findings")} · error ${lv("error")} · warning ${lv("warning")} · note ${lv("note")}`), h("div", { class: "log" }, ...burst.map((a) => h("div", { class: "one" }, a.summary)))),
-      });
-      burst = [];
-    };
-    for (const a of activity.filter((a) => !a.task || a.kind === "broadcast" || a.kind === "path").sort((x, y) => x.seq - y.seq)) {
-      if (a.kind === "broadcast" || a.kind === "path") {
-        flush();
-        rows.push({ ts: a.ts, seq: a.seq, kind: a.kind, sub: a.tool ?? undefined, task: a.task ?? undefined, agent: true, text: md(a.summary, "md tight") });
-        continue;
-      }
-      if (a.kind === "finding") {
-        burst.push(a);
-        continue;
-      }
-      flush();
-      rows.push({ ts: a.ts, seq: a.seq, kind: a.kind, text: a.summary, bad: a.is_error > 0 || /violation|fail/i.test(a.summary) });
-    }
-    flush();
-    for (const r of d.runs) {
-      const st = runState(r);
-      rows.push({ ts: r.started, seq: 0, kind: "run", task: r.task, link: true, bad: st !== "ok" && st !== "running", text: `${r.task} · ${r.profile}${r.model ? ` (${r.model})` : ""} · ${t(st)}${r.latency_ms ? ` · ${ms(r.latency_ms)}` : ""}${r.cost_usd ? ` · ${usd(r.cost_usd)}` : ""}` });
-    }
-    rows.sort((a, b) => b.ts.localeCompare(a.ts) || b.seq - a.seq);
-    // Agents' own judgements are what people follow; open on them when there are any.
-    const hasAgent = rows.some((r) => r.agent);
-    const f = bFilter || (hasAgent ? "agents" : "all");
-    const kinds = [...(hasAgent ? ["agents"] : []), "all", ...new Set(rows.map((r) => r.kind))];
-    const shown = rows.filter((r) => f === "all" || (f === "agents" ? r.agent : r.kind === f));
-    let day = "";
-    const list: Node[] = [];
-    for (const r of shown) {
-      const dd = r.ts.slice(0, 10);
-      if (dd !== day) list.push(h("div", { class: "bc-day" }, (day = dd)));
-      list.push(
-        h(
-          "div",
-          { class: `bc-row k-${r.kind}${r.sub ? ` s-${r.sub}` : ""}${r.agent ? " agent" : ""}${r.bad ? " bad" : ""}` },
-          h("span", { class: "mono sub" }, r.ts.slice(11, 19)),
-          h("span", { class: "bc-kind" }, r.sub ? h("span", { class: `bc-chip s-${r.sub}` }, t(r.sub)) : t(r.kind)),
-          r.link && r.task
-            ? h("span", {}, h("a", { href: "#", onclick: (e: Event) => (e.preventDefault(), openSession(r.task!)) }, r.text))
-            : h("span", { class: "bc-text" }, r.agent && r.task ? h("button", { class: "task-chip", onclick: () => openSession(r.task!) }, r.task) : "", r.text),
-        ),
-      );
-    }
-    return card(
-      t("Broadcast"),
-      h("div", { class: "card-b" }, ...(list.length ? list : [h("div", { class: "empty" }, "—")])),
-      h("div", { class: "seg" }, ...kinds.map((k) => h("button", { class: k === f ? "on" : "", onclick: () => ((bFilter = k), render()) }, t(k)))),
-    );
-  };
-
   /** Transcript per task, grouped like artex: tool_use paired with its tool_result. */
   const sessionsView = (): Node => {
     const tasks = d.tasks.length ? d.tasks : [...new Set(activity.filter((a) => a.task).map((a) => a.task!))].map((t) => ({ id: t, phase: "", state: "", profile: null, attempts: 0 }));
     if (!tasks.length) return h("div", { class: "card empty" }, t("No agent sessions yet. In skill mode the calling agent's own transcript is not recorded here."));
-    session ??= tasks[0].id;
+    // "All" gathers what agents reported with `parsentry broadcast`, across every task.
+    const reports = activity.filter((a) => a.kind === "broadcast").sort((x, y) => x.seq - y.seq);
+    session ??= "*";
     const list = h(
       "div",
       { class: "session-list" },
+      h(
+        "button",
+        { class: session === "*" ? "on" : "", onclick: () => ((session = "*"), render()) },
+        h("span", {}, h("b", {}, t("All"))),
+        reports.length ? h("span", { class: "sub" }, `${reports.length}`) : null,
+      ),
       ...tasks.map((t) => {
         const runs = d.runs.filter((r) => r.task === t.id);
         return h(
@@ -960,7 +909,26 @@ async function scanPage(id: string) {
         );
       }),
     );
-    const steps = activity.filter((a) => a.task === session);
+    if (session === "*") {
+      const tr = h(
+        "div",
+        { class: "transcript" },
+        ...(reports.length
+          ? reports.map((a) =>
+              h(
+                "div",
+                { class: "step" },
+                h("span", { class: "ts" }, a.ts.slice(11, 19)),
+                h("div", { class: "report" }, a.task ? h("button", { class: "task-chip", onclick: () => ((session = a.task!), render()) }, a.task) : "", a.tool ? h("span", { class: `bc-chip s-${a.tool}` }, t(a.tool)) : "", md(a.summary, "md tight")),
+              ),
+            )
+          : [h("div", { class: "empty" }, "—")]),
+        d.scan.status === "running" ? h("div", { class: "live" }, h("i"), h("i"), h("i"), " streaming") : null,
+      );
+      requestAnimationFrame(() => (tr.scrollTop = tr.scrollHeight));
+      return h("div", { class: "card sessions" }, list, tr);
+    }
+    const steps = activity.filter((a) => a.task === session && a.kind !== "path");
     const results = new Map(steps.filter((a) => a.kind === "tool_result" && a.tool_use_id).map((a) => [a.tool_use_id!, a]));
     const runs = d.runs.filter((r) => r.task === session);
     const tr = h(
@@ -1027,6 +995,8 @@ function block(a: Activity, result?: Activity): Node {
       }, { once: false });
       return det;
     }
+    case "broadcast":
+      return h("div", { class: "report" }, a.tool ? h("span", { class: `bc-chip s-${a.tool}` }, t(a.tool)) : "", md(a.summary, "md tight"));
     case "thinking":
       return lazyText(a, "thinking");
     case "text":
