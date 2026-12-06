@@ -22,6 +22,7 @@ walkdir = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 dirs = "5"
 rusqlite = { version = "0.32", features = ["bundled"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,5 +1,6 @@
 //! parsentry v4 — spec-driven threat modeling scanner.
 
+mod audit;
 mod discover;
 mod events;
 mod findings;
@@ -84,6 +85,17 @@ enum Cmd {
     Ingest { inputs: Vec<String> },
     /// Download and verify the pinned tla2tools.jar.
     Setup,
+    /// Write the audit report of a finished scan (HTML, and PDF with --pdf) in English and Japanese.
+    Report {
+        /// The scan's work directory.
+        workdir: PathBuf,
+        /// Only this language (en | ja); both by default.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Also print each report to PDF (needs Chrome, Chromium, Edge or $PARSENTRY_CHROME).
+        #[arg(long)]
+        pdf: bool,
+    },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
     /// Find scan candidates (local repositories, your GitHub repositories) and record them as drafts.
@@ -322,6 +334,26 @@ fn real_main() -> Result<()> {
                     },
                     p.command
                 );
+            }
+            Ok(())
+        }
+        Cmd::Report { workdir, lang, pdf } => {
+            let langs: Vec<String> = match lang {
+                Some(l) if l == "en" || l == "ja" => vec![l],
+                Some(l) => bail!("unknown language {l}: use en or ja"),
+                None => vec!["en".into(), "ja".into()],
+            };
+            let generated = scan::now_rfc3339();
+            for l in langs {
+                let html = audit::html(&workdir, &l, env!("CARGO_PKG_VERSION"), &generated)?;
+                let hp = workdir.join(format!("audit-report.{l}.html"));
+                std::fs::write(&hp, html)?;
+                println!("{}", hp.display());
+                if pdf {
+                    let pp = workdir.join(format!("audit-report.{l}.pdf"));
+                    audit::pdf(&hp, &pp)?;
+                    println!("{}", pp.display());
+                }
             }
             Ok(())
         }

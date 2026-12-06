@@ -132,10 +132,21 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
         "findings.sarif.json",
         "evaluation-log.yaml",
         "report.md",
+        "report.en.md",
+        "report.ja.md",
+        "audit-report.en.html",
+        "audit-report.ja.html",
         "frameworks.json",
     ] {
         assert!(work.path().join(f).is_file(), "{f}");
     }
+    let ja = std::fs::read_to_string(work.path().join("report.ja.md")).unwrap();
+    assert!(ja.contains("## 要件"), "Japanese report");
+    let audit = std::fs::read_to_string(work.path().join("audit-report.ja.html")).unwrap();
+    assert!(
+        audit.contains("監査報告書") && audit.contains("SHA-256"),
+        "audit report"
+    );
 
     // The local store recorded the scan, the harness runs with usage, and the transcript.
     let db = std::env::temp_dir()

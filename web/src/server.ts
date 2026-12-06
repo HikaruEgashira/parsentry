@@ -37,7 +37,7 @@ export function configFromEnv(env = process.env): Config {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Files under a scan's work directory the API may serve. */
 const SERVABLE =
-  /^(report\.md|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
+  /^(report(\.(en|ja))?\.md|audit-report\.(en|ja)\.(html|pdf)|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -224,7 +224,9 @@ export function createServer(cfg: Config) {
     } catch {
       return json({ error: "not found" }, 404);
     }
-    const type = rel.endsWith(".json") ? "application/json" : "text/plain; charset=utf-8";
+    // HTML is served as text so a scan's content can never script this origin;
+    // the screen renders it in a sandboxed frame or downloads it.
+    const type = rel.endsWith(".json") ? "application/json" : rel.endsWith(".pdf") ? "application/pdf" : "text/plain; charset=utf-8";
     return new Response(Bun.file(p), { headers: { "content-type": type, "x-content-type-options": "nosniff" } });
   }
 
@@ -379,6 +381,26 @@ export function createServer(cfg: Config) {
         json(all(`SELECT ${ACTIVITY_COLS} FROM activity WHERE scan = $id ORDER BY seq LIMIT 5000`, { id: req.params.id })),
       ),
       "/api/scans/:id/stream": guard((req) => stream(req, req.params.id)),
+      "/api/scans/:id/audit": guard(async (req) => {
+        // Write the audit report (HTML, and PDF when a Chromium-family browser exists).
+        const row = one<ScanRow>("SELECT workdir FROM scans WHERE id = $id", { id: req.params.id });
+        if (!row) return json({ error: "not found" }, 404);
+        const lang = new URL(req.url).searchParams.get("lang") === "ja" ? "ja" : "en";
+        const run = async (pdf: boolean) => {
+          const p = Bun.spawn([cfg.bin, "report", "--lang", lang, ...(pdf ? ["--pdf"] : []), row.workdir], {
+            env: { ...process.env, PARSENTRY_HOME: cfg.home },
+            stdout: "pipe",
+            stderr: "pipe",
+          });
+          const code = await p.exited;
+          return { ok: code === 0, err: (await new Response(p.stderr).text()).trim() };
+        };
+        const pdf = await run(true);
+        if (pdf.ok) return json({ pdf: `audit-report.${lang}.pdf`, html: `audit-report.${lang}.html` });
+        const html = await run(false);
+        if (html.ok) return json({ html: `audit-report.${lang}.html`, note: pdf.err });
+        return json({ error: html.err || pdf.err }, 409);
+      }),
       "/api/scans/:id/files/*": guard((req) => {
         const rel = decodeURIComponent(new URL(req.url).pathname.split("/files/")[1] ?? "");
         return serveFile(req.params.id, rel);

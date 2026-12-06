@@ -87,6 +87,18 @@ tell the user:
 Point to `findings.sarif.json` and `evaluation-log.yaml` for tooling, and to the web screen for
 the counterexample tables.
 
+Every artifact is bilingual. When you write the model or a review, put the English text in its
+usual field and the same text in Japanese in a `ja` object beside it (`ja.summary` on the model,
+`ja.title` / `ja.description` on each threat, `ja.title` / `ja.message` on each finding). The scan
+writes `report.en.md`, `report.ja.md` and `audit-report.{en,ja}.html`; `report.md` is in the
+user's language.
+
+When the user asks for an audit report, or the report goes to an auditor, run
+`parsentry report <workdir> --pdf` and hand over `audit-report.en.pdf` and `audit-report.ja.pdf`.
+They have a cover, the scope with each input's SHA-256, the report, and an attestation listing
+the digests of the machine-readable record. Without Chrome, Chromium or Edge (or
+`$PARSENTRY_CHROME`), give the HTML files; they print to PDF from any browser.
+
 ## Unattended runs
 
 `parsentry scan --harness <inputs…>` drives the local harness pool (claude / codex on PATH, or

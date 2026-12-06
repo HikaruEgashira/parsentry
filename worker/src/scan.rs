@@ -456,16 +456,26 @@ impl Scan {
                 &model, &results, &fw, version, &now,
             ))?,
         )?;
-        let md = report::markdown(
-            &model,
-            &results,
-            &all,
-            previous.as_deref(),
-            &fw,
-            assets.as_deref(),
-            &self.lang,
-        );
-        std::fs::write(self.p("report.md"), &md)?;
+        // Every report is written in both languages; report.md is the reader's.
+        for lang in ["en", "ja"] {
+            let md = report::markdown(
+                &model,
+                &results,
+                &all,
+                previous.as_deref(),
+                &fw,
+                assets.as_deref(),
+                lang,
+            );
+            std::fs::write(self.p(&format!("report.{lang}.md")), &md)?;
+            if lang == self.lang {
+                std::fs::write(self.p("report.md"), &md)?;
+            }
+        }
+        for lang in ["en", "ja"] {
+            let h = crate::audit::html(&self.workdir, lang, version, &now)?;
+            std::fs::write(self.p(&format!("audit-report.{lang}.html")), h)?;
+        }
         for f in &all {
             self.events.emit("finding", serde_json::to_value(f)?);
         }

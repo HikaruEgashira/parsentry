@@ -15,11 +15,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// Japanese text next to the English original. Every artifact is bilingual: the
+/// main fields are English, and `ja` carries the same text in Japanese.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Ja {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ThreatModel {
     pub system: String,
     #[serde(default)]
     pub summary: String,
+    /// Japanese rendering of the human-readable text (summary).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ja: Option<Ja>,
     #[serde(default)]
     pub assets: Vec<Named>,
     #[serde(default)]
@@ -76,6 +93,9 @@ pub struct Threat {
     pub id: String,
     pub title: String,
     pub description: String,
+    /// Japanese rendering of the title and description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ja: Option<Ja>,
     /// STRIDE categories.
     #[serde(default)]
     pub stride: Vec<String>,
