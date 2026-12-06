@@ -144,6 +144,9 @@ enum Cmd {
         max_api_calls: usize,
         #[arg(long)]
         json: bool,
+        /// Explain how one repository scores, and why it is or is not a candidate.
+        #[arg(long, value_name = "REPO")]
+        explain: Option<PathBuf>,
     },
     /// List the built-in frameworks (use them as scan inputs: `framework:<id>`).
     Frameworks {
@@ -285,6 +288,7 @@ fn real_main() -> Result<()> {
             limit,
             max_api_calls,
             json,
+            explain,
         } => {
             let roots = if roots.is_empty() {
                 discover::ghq_root().into_iter().collect()
@@ -300,25 +304,55 @@ fn real_main() -> Result<()> {
                 min_score,
                 limit,
             };
+            if let Some(repo) = explain {
+                print!("{}", discover::explain(&repo, &opts));
+                return Ok(());
+            }
             let store = store::Store::open_default()?;
-            let found = discover::discover(&opts, &mut |l| eprintln!("{l}"));
-            let (new, updated) = discover::save(&store, &found)?;
+            let report = discover::discover(&opts, &mut |l| eprintln!("{l}"));
+            let found = &report.candidates;
+            let (new, updated) = discover::save(&store, found)?;
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({ "new": new, "updated": updated, "candidates": found })
+                    serde_json::json!({ "new": new, "updated": updated, "candidates": found, "examined": report.examined, "skipped": report.skipped })
                 );
             } else {
-                for c in &found {
+                for c in found {
                     println!(
                         "{:>4}  {:<7} {}  — {}",
                         c.score, c.source, c.title, c.reason
                     );
                 }
                 println!(
-                    "{} candidates ({new} new drafts, {updated} refreshed)",
-                    found.len()
+                    "\n{} examined: {} candidates ({new} new drafts, {updated} refreshed); passed over: {} below score {}, {} stale (> {} days), {} unreadable, {} beyond the limit, {} waiting for API budget",
+                    report.examined,
+                    found.len(),
+                    report.count("below-score"),
+                    report.min_score,
+                    report.count("stale"),
+                    report.max_age_days,
+                    report.count("unreadable"),
+                    report.count("truncated"),
+                    report.count("budget"),
                 );
+                let near: Vec<_> = report
+                    .skipped
+                    .iter()
+                    .filter(|s| s.reason == "below-score" && s.score > 0)
+                    .take(10)
+                    .collect();
+                if !near.is_empty() {
+                    println!(
+                        "\nNear misses (parsentry discover --explain <repo> for the breakdown):"
+                    );
+                    for s in near {
+                        println!(
+                            "{:>4}  {:<7} {}  — {}",
+                            s.score, s.source, s.title, s.detail
+                        );
+                    }
+                }
             }
             Ok(())
         }

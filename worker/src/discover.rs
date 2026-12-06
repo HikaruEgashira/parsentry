@@ -28,6 +28,36 @@ pub struct Candidate {
     pub reason: String,
 }
 
+/// A repository discovery looked at but did not draft, and why.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Skip {
+    pub title: String,
+    pub input: String,
+    pub source: String,
+    /// `below-score` | `stale` | `unreadable` | `budget` | `truncated`
+    pub reason: String,
+    pub detail: String,
+    pub score: u32,
+    pub signals: BTreeMap<String, Vec<String>>,
+}
+
+/// What a discovery run saw: the drafts, and everything it passed over.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Report {
+    pub at: String,
+    pub min_score: u32,
+    pub max_age_days: u64,
+    pub examined: usize,
+    pub candidates: Vec<Candidate>,
+    pub skipped: Vec<Skip>,
+}
+
+impl Report {
+    pub fn count(&self, reason: &str) -> usize {
+        self.skipped.iter().filter(|s| s.reason == reason).count()
+    }
+}
+
 /// Signal name, weight, and a predicate over a lowercase repository path.
 type Rule = (&'static str, u32, fn(&str) -> bool);
 
@@ -100,6 +130,34 @@ const RULES: &[Rule] = &[
             .iter()
             .any(|e| n.ends_with(e))
     }),
+    // Policy as code and agent / sandbox / runtime configuration: what the system
+    // enforces, as opposed to what documents promise.
+    ("policy-config", 15, |p| {
+        let n = name(p);
+        n.ends_with(".rego")
+            || n.ends_with(".cedar")
+            || n.ends_with(".sentinel")
+            || ((n.ends_with(".json")
+                || n.ends_with(".toml")
+                || n.ends_with(".yaml")
+                || n.ends_with(".yml")
+                || n.ends_with(".hcl"))
+                && [
+                    "policy",
+                    "policies",
+                    "managed-settings",
+                    "managed_config",
+                    "requirements.",
+                    "sandbox",
+                    "seccomp",
+                    "apparmor",
+                    "permissions",
+                    "allowlist",
+                    "denylist",
+                ]
+                .iter()
+                .any(|w| n.contains(w)))
+    }),
     ("security-policy", 5, |p| {
         p == "security.md" || p == ".github/security.md"
     }),
@@ -135,6 +193,7 @@ pub fn score(paths: &[String]) -> (u32, BTreeMap<String, Vec<String>>) {
         || signals.contains_key("specification")
         || signals.contains_key("formal-spec");
     let code = signals.contains_key("infrastructure")
+        || signals.contains_key("policy-config")
         || signals.contains_key("pipeline")
         || signals.contains_key("sensitive-code");
     if docs && code {
@@ -247,8 +306,25 @@ pub struct Options {
     pub max_api_calls: usize,
 }
 
-pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
+pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Report {
     let mut found: Vec<Candidate> = Vec::new();
+    let mut skipped: Vec<Skip> = Vec::new();
+    let mut examined = 0usize;
+    let skip = |title: &str,
+                input: &str,
+                source: &str,
+                reason: &str,
+                detail: String,
+                score: u32,
+                signals: BTreeMap<String, Vec<String>>| Skip {
+        title: title.into(),
+        input: input.into(),
+        source: source.into(),
+        reason: reason.into(),
+        detail,
+        score,
+        signals,
+    };
     let mut seen_remote = std::collections::BTreeSet::new();
 
     for root in &opts.roots {
@@ -259,7 +335,22 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
             root.display()
         ));
         for repo in repos {
-            if last_commit_days(&repo).is_some_and(|d| d > opts.max_age_days) {
+            examined += 1;
+            let title = repo
+                .strip_prefix(root)
+                .unwrap_or(&repo)
+                .display()
+                .to_string();
+            if let Some(d) = last_commit_days(&repo).filter(|d| *d > opts.max_age_days) {
+                skipped.push(skip(
+                    &title,
+                    &repo.display().to_string(),
+                    "local",
+                    "stale",
+                    format!("last commit {d} days ago (> {})", opts.max_age_days),
+                    0,
+                    BTreeMap::new(),
+                ));
                 continue;
             }
             // Remember owner/repo so GitHub discovery does not duplicate a local clone.
@@ -276,8 +367,31 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
                     ));
                 }
             }
-            let (score, signals) = score(&git_files(&repo));
-            if score >= opts.min_score {
+            let files = git_files(&repo);
+            if files.is_empty() {
+                skipped.push(skip(
+                    &title,
+                    &repo.display().to_string(),
+                    "local",
+                    "unreadable",
+                    "git ls-files listed nothing".into(),
+                    0,
+                    BTreeMap::new(),
+                ));
+                continue;
+            }
+            let (score, signals) = score(&files);
+            if score < opts.min_score {
+                skipped.push(skip(
+                    &title,
+                    &repo.display().to_string(),
+                    "local",
+                    "below-score",
+                    format!("score {score} < {}{}", opts.min_score, missing(&signals)),
+                    score,
+                    signals,
+                ));
+            } else {
                 found.push(Candidate {
                     title: repo
                         .strip_prefix(root)
@@ -341,11 +455,21 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
                 if seen_remote.contains(&full.to_lowercase()) || !input::is_owner_repo(full) {
                     continue;
                 }
-                if r["pushedAt"]
+                examined += 1;
+                if let Some(d) = r["pushedAt"]
                     .as_str()
                     .and_then(days_since)
-                    .is_some_and(|d| d > opts.max_age_days)
+                    .filter(|d| *d > opts.max_age_days)
                 {
+                    skipped.push(skip(
+                        full,
+                        full,
+                        "github",
+                        "stale",
+                        format!("last push {d} days ago (> {})", opts.max_age_days),
+                        0,
+                        BTreeMap::new(),
+                    ));
                     continue;
                 }
                 // The REST quota is shared with every tool on this account: reuse the
@@ -359,12 +483,30 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
                             log(&format!(
                                 "github: API budget reached; {full} and later repositories wait for the next run"
                             ));
+                            skipped.push(skip(
+                                full,
+                                full,
+                                "github",
+                                "budget",
+                                "API budget reached; scored on a later run".into(),
+                                0,
+                                BTreeMap::new(),
+                            ));
                             break;
                         }
                         fetched += 1;
                         let Some(tree) =
                             gh_json(&["api", &format!("repos/{full}/git/trees/HEAD?recursive=1")])
                         else {
+                            skipped.push(skip(
+                                full,
+                                full,
+                                "github",
+                                "unreadable",
+                                "file tree not readable (empty repository or no access)".into(),
+                                0,
+                                BTreeMap::new(),
+                            ));
                             continue;
                         };
                         let paths: Vec<String> = tree["tree"]
@@ -386,7 +528,17 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
                         sc
                     }
                 };
-                if score >= opts.min_score {
+                if score < opts.min_score {
+                    skipped.push(skip(
+                        full,
+                        full,
+                        "github",
+                        "below-score",
+                        format!("score {score} < {}{}", opts.min_score, missing(&signals)),
+                        score,
+                        signals.clone(),
+                    ));
+                } else {
                     found.push(Candidate {
                         title: full.to_string(),
                         inputs: vec![full.to_string()],
@@ -403,8 +555,94 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Vec<Candidate> {
         }
     }
     found.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.cmp(&b.title)));
-    found.truncate(opts.limit);
-    found
+    for c in found
+        .drain(opts.limit.min(found.len())..)
+        .collect::<Vec<_>>()
+    {
+        skipped.push(skip(
+            &c.title,
+            &c.inputs[0],
+            &c.source,
+            "truncated",
+            format!("score {} beyond the top {}", c.score, opts.limit),
+            c.score,
+            c.signals,
+        ));
+    }
+    skipped.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.cmp(&b.title)));
+    let report = Report {
+        at: crate::scan::now_rfc3339(),
+        min_score: opts.min_score,
+        max_age_days: opts.max_age_days,
+        examined,
+        candidates: found,
+        skipped,
+    };
+    if let Ok(j) = serde_json::to_string(&report) {
+        let _ = std::fs::write(crate::store::home().join("discover-last.json"), j);
+    }
+    report
+}
+
+/// What a repository lacks to become a candidate, as a hint.
+fn missing(signals: &BTreeMap<String, Vec<String>>) -> String {
+    let docs = ["controls", "specification", "formal-spec"]
+        .iter()
+        .any(|k| signals.contains_key(*k));
+    let code = [
+        "infrastructure",
+        "policy-config",
+        "pipeline",
+        "sensitive-code",
+    ]
+    .iter()
+    .any(|k| signals.contains_key(*k));
+    match (docs, code) {
+        (false, false) => {
+            " — no controls/specs and no IaC, policy, CI or sensitive code found".into()
+        }
+        (true, false) => {
+            " — has documents but no IaC, policy config, CI or sensitive code to check them against"
+                .into()
+        }
+        (false, true) => {
+            " — has code/config but no controls or specifications to check it against".into()
+        }
+        _ => String::new(),
+    }
+}
+
+/// Score one repository and explain it (for `parsentry discover --explain`).
+pub fn explain(repo: &Path, opts: &Options) -> String {
+    let files = git_files(repo);
+    let (score, signals) = score(&files);
+    let mut s = format!("{}\n  files: {}\n", repo.display(), files.len());
+    if let Some(d) = last_commit_days(repo) {
+        s += &format!(
+            "  last commit: {d} days ago{}\n",
+            if d > opts.max_age_days {
+                format!(" — stale (> {})", opts.max_age_days)
+            } else {
+                String::new()
+            }
+        );
+    }
+    for (sig, w, _) in RULES {
+        match signals.get(*sig) {
+            Some(v) => s += &format!("  + {sig:<16} weight {w:<3} {}\n", v.join(", ")),
+            None => s += &format!("  · {sig:<16} weight {w:<3} —\n"),
+        }
+    }
+    s += &format!(
+        "  score {score} (min {}){}\n",
+        opts.min_score,
+        if score >= opts.min_score {
+            " → candidate".to_string()
+        } else {
+            missing(&signals)
+        }
+    );
+    s
 }
 
 /// Days since an RFC 3339 UTC timestamp (YYYY-MM-DDTHH:MM:SSZ).
@@ -468,6 +706,23 @@ mod tests {
             s.contains_key("controls")
                 && s.contains_key("formal-spec")
                 && s.contains_key("sensitive-code")
+        );
+    }
+
+    #[test]
+    fn policy_config_with_a_threat_model_is_a_candidate() {
+        // e.g. an agent sandbox policy repository: settings files plus a threat model
+        let (sc, s) = score(&v(&[
+            "threat-model.md",
+            "claude/managed-settings.attacker.json",
+            "codex/requirements.attacker.toml",
+            "requirements.txt",
+        ]));
+        assert!(sc >= 40, "{sc}");
+        assert_eq!(
+            s["policy-config"].len(),
+            2,
+            "requirements.txt is not policy"
         );
     }
 
