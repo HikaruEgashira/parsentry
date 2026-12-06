@@ -236,6 +236,15 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"No grouping": "グループなし",
+"requirement": "要件",
+"threat": "脅威",
+"asset": "資産",
+"rule": "ルール",
+"file": "ファイル",
+"level": "重大度",
+"groups": "グループ",
+"Not linked": "紐づけなし",
 "Edit": "編集",
 "map": "マップ",
 "All": "すべて",
@@ -1175,6 +1184,8 @@ function frameworksView(d: Detail): Node {
   );
 }
 
+let findingsGroup: "none" | "requirement" | "threat" | "asset" | "rule" | "file" | "level" = "requirement";
+
 function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node {
   const verdict = new Map((d.feedback ?? []).map((f) => [f.finding, f]));
   // Triage teaches later scans: confirmed and false-positive verdicts become lessons in their prompts.
@@ -1203,33 +1214,96 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
   if (!d.findings) return h("div", { class: "card empty" }, t("Findings appear when the scan completes."));
   const order: Record<string, number> = { error: 0, warning: 1, note: 2 };
   const fs = [...d.findings].sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3));
-  return card(
-    `${fs.length} findings`,
+  const item = (f: Finding) =>
     h(
       "div",
-      {},
-      ...fs.map((f) =>
-        h(
-          "div",
-          { class: "finding" },
-          h("h4", {}, badge(f.level), (lang === "ja" && f.ja?.title) || f.title),
-          h(
-            "div",
-            { class: "meta" },
-            h("code", {}, f.rule),
-            f.requirements.length ? ` · ${f.requirements.join(", ")}` : "",
-            f.threats.length ? ` · ${f.threats.join(", ")}` : "",
-            f.spec ? ` · ${f.spec.config}` : "",
-            f.location ? h("span", {}, " · ", h("code", {}, `${f.location.artifact}${f.location.line ? `:${f.location.line}` : ""}`)) : "",
-            f.cwe.length ? ` · ${f.cwe.join(", ")}` : "",
-          ),
-          h("div", { class: "msg" }, md((lang === "ja" && f.ja?.message) || f.message, "md tight")),
-          f.trace.length ? traceView(f.trace) : null,
-          STATIC ? null : triage(f),
-        ),
+      { class: "finding" },
+      h("h4", {}, badge(f.level), (lang === "ja" && f.ja?.title) || f.title),
+      h(
+        "div",
+        { class: "meta" },
+        h("code", {}, f.rule),
+        f.requirements.length ? ` · ${f.requirements.join(", ")}` : "",
+        f.threats.length ? ` · ${f.threats.join(", ")}` : "",
+        f.spec ? ` · ${f.spec.config}` : "",
+        f.location ? h("span", {}, " · ", h("code", {}, `${f.location.artifact}${f.location.line ? `:${f.location.line}` : ""}`)) : "",
+        f.cwe.length ? ` · ${f.cwe.join(", ")}` : "",
       ),
+      h("div", { class: "msg" }, md((lang === "ja" && f.ja?.message) || f.message, "md tight")),
+      f.trace.length ? traceView(f.trace) : null,
+      STATIC ? null : triage(f),
+    );
+
+  // Grouping: a finding can belong to several requirements, threats or assets, so it appears in
+  // each of its groups; the header says how many findings the group holds, by level.
+  const threatTitle = new Map<string, string>((d.model?.threats ?? []).map((x: any) => [x.id, (lang === "ja" && x.ja?.title) || x.title]));
+  const reqText = new Map<string, string>((d.evaluation ?? []).map((r) => [r.requirement, (lang === "ja" && r.text_ja) || r.text]));
+  const reqResult = new Map<string, string>((d.evaluation ?? []).map((r) => [r.requirement, r.result]));
+  const assetsOf = new Map<string, string[]>();
+  for (const a of d.assets ?? []) for (const fid of a.findings ?? []) assetsOf.set(fid, [...(assetsOf.get(fid) ?? []), a.asset.name]);
+  const keys = (f: Finding): string[] => {
+    switch (findingsGroup) {
+      case "requirement":
+        return f.requirements;
+      case "threat":
+        return f.threats;
+      case "asset":
+        return assetsOf.get(f.id) ?? [];
+      case "rule":
+        return [f.rule];
+      case "file":
+        return f.location ? [f.location.artifact] : [];
+      case "level":
+        return [f.level];
+    }
+    return [];
+  };
+  const label = (k: string): Child => {
+    if (findingsGroup === "requirement") return h("span", {}, h("b", { class: "mono" }, k), " ", reqText.get(k) ?? "", " ", reqResult.has(k) ? badge(reqResult.get(k)) : "");
+    if (findingsGroup === "threat") return h("span", {}, h("b", { class: "mono" }, k), " ", threatTitle.get(k) ?? "");
+    if (findingsGroup === "rule" || findingsGroup === "file") return h("code", {}, k);
+    if (findingsGroup === "level") return badge(k);
+    return h("b", {}, k);
+  };
+  const levels = (xs: Finding[]) => {
+    const n = (l: string) => xs.filter((f) => f.level === l).length;
+    return h("span", { class: "glevels" }, ...(["error", "warning", "note"] as const).filter((l) => n(l)).map((l) => h("span", { class: `badge ${TONE[l] ?? "t-muted"}` }, `${t(l)} ${n(l)}`)));
+  };
+  const seg = h(
+    "div",
+    { class: "seg" },
+    ...(["none", "requirement", "threat", "asset", "rule", "file", "level"] as const).map((g) =>
+      h("button", { class: g === findingsGroup ? "on" : "", onclick: () => ((findingsGroup = g), rerender()) }, t(g === "none" ? "No grouping" : g)),
     ),
   );
+  const body = h("div", { class: "card-b" });
+  const rerender = () => {
+    seg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", ["none", "requirement", "threat", "asset", "rule", "file", "level"][i] === findingsGroup));
+    if (findingsGroup === "none") return body.replaceChildren(...fs.map(item));
+    const groups = new Map<string, Finding[]>();
+    const none: Finding[] = [];
+    for (const f of fs) {
+      const ks = keys(f);
+      if (!ks.length) none.push(f);
+      for (const k of ks) groups.set(k, [...(groups.get(k) ?? []), f]);
+    }
+    const sev = (xs: Finding[]) => xs.filter((f) => f.level === "error").length * 1e6 + xs.filter((f) => f.level === "warning").length * 1e3 + xs.length;
+    const sorted = [...groups.entries()].sort((a, b) => (findingsGroup === "level" ? (order[a[0]] ?? 3) - (order[b[0]] ?? 3) : sev(b[1]) - sev(a[1]) || a[0].localeCompare(b[0])));
+    if (none.length) sorted.push([t("Not linked"), none]);
+    body.replaceChildren(
+      h("div", { class: "sub", style: "padding-bottom:8px" }, `${sorted.length} ${t("groups")}`),
+      ...sorted.map(([k, xs]) => {
+        const det = h("details", { class: "fgroup" }, h("summary", {}, h("span", { class: "gl" }, label(k)), h("span", { class: "gc" }, levels(xs), h("b", {}, xs.length))));
+        // Render a group's findings only when it is opened: large scans have hundreds.
+        det.addEventListener("toggle", () => {
+          if (det.open && det.childElementCount === 1) det.append(...xs.map(item));
+        });
+        return det;
+      }),
+    );
+  };
+  rerender();
+  return card(`${fs.length} ${t("findings")}`, body, seg);
 }
 
 /** Counterexample: one column per state, changed values highlighted. */
