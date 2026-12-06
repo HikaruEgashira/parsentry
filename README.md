@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img width="250" src="./logo.png" alt="Parsentry Logo">
+  <img width="250" src="./logo.svg" alt="Parsentry Logo">
 
 **Spec-driven threat modeling scanner.**
 

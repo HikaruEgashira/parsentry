@@ -33,6 +33,8 @@ const SCHEMA: &str = r#"{
   }],
   "specs": [{
     "module": "spec/Pipeline.tla",          // relative to the model directory
+    "level": "design",                      // design (from documents) | implementation (from source code)
+    "sources": [],                          // implementation: artifact ids of the code this module models
     "models": [
       { "config": "spec/Pipeline.cfg",  "expect": "pass", "description": "the design as implemented" },
       { "config": "spec/Unguarded.cfg", "expect": "violation", "property": "NoWriteCredentialOnPullRequest",
@@ -125,7 +127,16 @@ Enumerate threats per boundary (STRIDE) and connect each to the requirements tha
 3. **Specification.** Write TLA+ modules under {model}/spec/ that model the *design* the inputs describe: \
 the actors' actions, the guards (checks, approvals, credentials, signatures), and out-of-band events \
 (drift, compromise, failure). Model the guards as CONSTANTS where the implementation chooses them, so a \
-configuration can turn a guard off.\n\
+configuration can turn a guard off. Mark these modules with level `design`.\n\
+   **Source code is specified too.** When the corpus has source, infrastructure or pipeline artifacts, also \
+write level `implementation` modules derived from the code itself, not from what the documents claim: \
+enumerate the attack surfaces (entry points, request handlers, CLI commands, jobs, webhooks, IaC resources \
+and CI triggers), make each one an action, and encode the checks the code *actually* performs \
+(authentication, authorisation, input validation, signature and state checks, the order of side effects) \
+as action preconditions — omit a check the code does not perform. Model untrusted input as a nondeterministic \
+choice over a small set that includes malicious values. List the artifacts each module models in `sources`. \
+Check the same traced properties against these modules: a violation in an implementation module is a risk \
+in the code, with the counterexample as the attack path.\n\
 4. **Properties.** For each requirement with behaviour, define an invariant (safety) or temporal property \
 (liveness, e.g. `drift ~> tracked`) whose name you list in `traceability`. Static configuration values \
 (an encryption flag, a retention period) get `properties: []` and a `reason`.\n\

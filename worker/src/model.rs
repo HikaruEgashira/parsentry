@@ -95,7 +95,17 @@ pub struct Threat {
 pub struct Spec {
     /// Path under the model directory, e.g. `spec/Pipeline.tla`.
     pub module: String,
+    /// `design` (modelled on documents) or `implementation` (modelled on source code).
+    #[serde(default = "design")]
+    pub level: String,
+    /// For implementation modules: the artifact ids of the code they model.
+    #[serde(default)]
+    pub sources: Vec<String>,
     pub models: Vec<ModelCheck>,
+}
+
+fn design() -> String {
+    "design".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -139,7 +149,39 @@ impl ThreatModel {
     /// Structural validation. Returns every problem, not just the first, so the
     /// agent can fix the model in one pass.
     pub fn validate(&self, model_dir: &Path) -> Vec<String> {
+        self.validate_with(model_dir, &[])
+    }
+
+    /// `code`: artifact ids of source / infrastructure / pipeline inputs. When any
+    /// exist, the code itself must be specified by an implementation module.
+    pub fn validate_with(&self, model_dir: &Path, code: &[String]) -> Vec<String> {
         let mut e = Vec::new();
+        if !code.is_empty() && !self.specs.iter().any(|s| s.level == "implementation") {
+            e.push(format!(
+                "the inputs contain code ({} artifacts, e.g. {}) but no spec has level \"implementation\": specify the code's attack surfaces and checks as a TLA+ module",
+                code.len(),
+                code.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        for s in &self.specs {
+            if !matches!(s.level.as_str(), "design" | "implementation") {
+                e.push(format!(
+                    "spec {}: level must be design or implementation",
+                    s.module
+                ));
+            }
+            if s.level == "implementation" && s.sources.is_empty() {
+                e.push(format!("spec {}: an implementation module must list the artifacts it models in sources", s.module));
+            }
+            for src in &s.sources {
+                if !code.is_empty() && !code.contains(src) {
+                    e.push(format!(
+                        "spec {}: source {src} is not a code artifact in the corpus",
+                        s.module
+                    ));
+                }
+            }
+        }
         if self.requirements.is_empty() {
             e.push(
                 "requirements is empty: extract at least one requirement from the inputs".into(),
@@ -247,6 +289,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn code_inputs_require_an_implementation_spec() {
+        let d = tempfile::tempdir().unwrap();
+        let m = ThreatModel {
+            specs: vec![Spec {
+                module: "spec/A.tla".into(),
+                level: "design".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let e = m
+            .validate_with(d.path(), &["repo/src/main.rs".into()])
+            .join("\n");
+        assert!(e.contains("no spec has level \"implementation\""), "{e}");
+        let m = ThreatModel {
+            specs: vec![Spec {
+                module: "spec/A.tla".into(),
+                level: "implementation".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(
+            m.validate_with(d.path(), &["repo/src/main.rs".into()])
+                .join("\n")
+                .contains("must list the artifacts")
+        );
+    }
+
+    #[test]
     fn rejects_escaping_paths() {
         assert!(safe_rel("spec/A.tla"));
         assert!(!safe_rel("../A.tla"));
@@ -279,6 +351,8 @@ mod tests {
             }],
             specs: vec![Spec {
                 module: "spec/A.tla".into(),
+                level: "design".into(),
+                sources: vec![],
                 models: vec![ModelCheck {
                     config: "spec/A.cfg".into(),
                     expect: Expect::Violation,

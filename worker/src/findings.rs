@@ -47,6 +47,9 @@ pub struct Location {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelRun {
     pub module: String,
+    /// `design` | `implementation` (see model::Spec::level).
+    #[serde(default)]
+    pub level: String,
     pub config: String,
     pub expect: Expect,
     pub property: Option<String>,
@@ -126,7 +129,11 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     id: fp(&[rules::VIOLATED, &r.module, &r.config, &name]),
                     rule: rules::VIOLATED.into(),
                     level: "error".into(),
-                    title: format!("{name} does not hold in the design ({})", r.config),
+                    title: if r.level == "implementation" {
+                        format!("{name} does not hold in the code ({})", r.config)
+                    } else {
+                        format!("{name} does not hold in the design ({})", r.config)
+                    },
                     message: format!(
                         "TLC found a {}-step behaviour of {} that violates {name}.{}{}",
                         r.result.trace.len(),
@@ -479,6 +486,7 @@ mod tests {
     fn run(expect: Expect, outcome: Outcome, violated: Option<&str>) -> ModelRun {
         ModelRun {
             module: "spec/P.tla".into(),
+            level: "design".into(),
             config: "spec/P.cfg".into(),
             expect,
             property: Some("NoBypass".into()),

@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img width="250" src="./logo.png" alt="Parsentry Logo">
+  <img width="250" src="./logo.svg" alt="Parsentry Logo">
 
 **仕様駆動の脅威モデリングスキャナ**
 

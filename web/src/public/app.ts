@@ -70,7 +70,11 @@ type Detail = {
   runs: Run[];
 };
 
+import logo from "./logo.svg" with { type: "text" };
+
 const app = document.getElementById("app")!;
+// Inline so the mark follows the theme through currentColor.
+document.getElementById("logo")!.innerHTML = logo;
 const crumbs = document.getElementById("crumbs")!;
 let cleanup: (() => void) | null = null;
 

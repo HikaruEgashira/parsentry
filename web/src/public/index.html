@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Parsentry</title>
     <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
     <script>
       try { const t = localStorage.getItem("parsentry-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
     </script>
@@ -12,7 +13,7 @@
   <body>
     <div class="shell">
       <aside class="sidebar">
-        <div class="brand"><span class="brand-mark">P</span>parsentry</div>
+        <div class="brand"><span class="brand-mark" id="logo"></span>parsentry</div>
         <div class="nav-label">Workspace</div>
         <nav class="nav" id="nav"></nav>
         <div class="sidebar-foot"><span>local · loopback</span><button class="btn outline sm" id="theme">◐</button></div>

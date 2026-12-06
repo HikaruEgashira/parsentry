@@ -101,7 +101,16 @@ impl Scan {
         let errors: Vec<String> = match &loaded {
             None => vec![],
             Some(Err(e)) => vec![format!("threat-model.json does not parse: {e}")],
-            Some(Ok(m)) => m.validate(&self.model_dir()),
+            Some(Ok(m)) => {
+                let code: Vec<String> = corpus
+                    .iter()
+                    .filter(|a| {
+                        matches!(a.kind, Kind::Source | Kind::Infrastructure | Kind::Pipeline)
+                    })
+                    .map(|a| a.id.clone())
+                    .collect();
+                m.validate_with(&self.model_dir(), &code)
+            }
         };
         let model = match loaded {
             Some(Ok(m))
@@ -401,6 +410,7 @@ impl Scan {
                 );
                 runs.push(ModelRun {
                     module: s.module.clone(),
+                    level: s.level.clone(),
                     config: mc.config.clone(),
                     expect: mc.expect.clone(),
                     property: mc.property.clone(),

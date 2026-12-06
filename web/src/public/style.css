@@ -54,7 +54,8 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 12px; }
 .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100%; }
 .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; height: 100vh; }
 .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; font-weight: 600; font-size: 14px; }
-.brand-mark { width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--primary-foreground); display: grid; place-items: center; font-size: 12px; }
+.brand-mark { width: 28px; height: 28px; color: var(--foreground); display: grid; place-items: center; }
+.brand-mark svg { width: 100%; height: 100%; }
 .nav-label { font-size: 11px; color: var(--muted-foreground); padding: 12px 8px 4px; }
 .nav a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: calc(var(--radius) - 4px); text-decoration: none; color: var(--foreground); }
 .nav a:hover { background: var(--accent); }

@@ -1,46 +1,187 @@
 {
   "system": "example release pipeline",
   "summary": "GitHub Actions deploys main to production through an OIDC deploy role. Trust boundaries: pull request jobs vs. the deploy role, and the live account vs. the applied state.",
-  "assets": [{ "id": "A1", "name": "production account", "description": "the deploy target" }],
-  "actors": [
-    { "id": "U1", "name": "pull request author", "trust": "untrusted" },
-    { "id": "U2", "name": "maintainer", "trust": "trusted" }
+  "assets": [
+    {
+      "id": "A1",
+      "name": "production account",
+      "description": "the deploy target"
+    }
   ],
-  "boundaries": [{ "id": "B1", "name": "CI job → deploy role", "description": "OIDC federation" }],
+  "actors": [
+    {
+      "id": "U1",
+      "name": "pull request author",
+      "trust": "untrusted"
+    },
+    {
+      "id": "U2",
+      "name": "maintainer",
+      "trust": "trusted"
+    }
+  ],
+  "boundaries": [
+    {
+      "id": "B1",
+      "name": "CI job → deploy role",
+      "description": "OIDC federation"
+    }
+  ],
   "requirements": [
-    { "id": "RP-01.01", "text": "A pull request's job MUST NOT obtain production deploy credentials.", "source": { "artifact": "release-pipeline/docs/controls.md", "locator": "RP-01" } },
-    { "id": "RP-01.02", "text": "Only commits whose checks passed on both the pull request and main MUST be deployed.", "source": { "artifact": "release-pipeline/docs/controls.md", "locator": "RP-01" } },
-    { "id": "RP-02.01", "text": "Every out-of-band change to production MUST be tracked in an Issue until it is remediated.", "source": { "artifact": "release-pipeline/docs/controls.md", "locator": "RP-02" } },
-    { "id": "RP-03.01", "text": "Production storage MUST be encrypted at rest with a customer-managed key.", "source": { "artifact": "release-pipeline/docs/controls.md", "locator": "RP-03" } }
+    {
+      "id": "RP-01.01",
+      "text": "A pull request's job MUST NOT obtain production deploy credentials.",
+      "source": {
+        "artifact": "release-pipeline/docs/controls.md",
+        "locator": "RP-01"
+      }
+    },
+    {
+      "id": "RP-01.02",
+      "text": "Only commits whose checks passed on both the pull request and main MUST be deployed.",
+      "source": {
+        "artifact": "release-pipeline/docs/controls.md",
+        "locator": "RP-01"
+      }
+    },
+    {
+      "id": "RP-02.01",
+      "text": "Every out-of-band change to production MUST be tracked in an Issue until it is remediated.",
+      "source": {
+        "artifact": "release-pipeline/docs/controls.md",
+        "locator": "RP-02"
+      }
+    },
+    {
+      "id": "RP-03.01",
+      "text": "Production storage MUST be encrypted at rest with a customer-managed key.",
+      "source": {
+        "artifact": "release-pipeline/docs/controls.md",
+        "locator": "RP-03"
+      }
+    }
   ],
   "threats": [
     {
-      "id": "T1", "title": "Pull request job assumes the deploy role", "severity": "critical",
+      "id": "T1",
+      "title": "Pull request job assumes the deploy role",
+      "severity": "critical",
       "description": "An untrusted pull request requests an OIDC token and assumes the deploy role.",
-      "stride": ["Elevation of privilege"], "assets": ["A1"], "requirements": ["RP-01.01"],
-      "properties": ["NoDeployCredentialOnPullRequest"], "cwe": ["CWE-284"],
-      "locations": [{ "artifact": "release-pipeline/ci/deploy.yml", "locator": "permissions" }]
+      "stride": [
+        "Elevation of privilege"
+      ],
+      "assets": [
+        "A1"
+      ],
+      "requirements": [
+        "RP-01.01"
+      ],
+      "properties": [
+        "NoDeployCredentialOnPullRequest"
+      ],
+      "cwe": [
+        "CWE-284"
+      ],
+      "locations": [
+        {
+          "artifact": "release-pipeline/ci/deploy.yml",
+          "locator": "permissions"
+        }
+      ]
     },
     {
-      "id": "T2", "title": "Unchecked commit reaches production", "severity": "high",
+      "id": "T2",
+      "title": "Unchecked commit reaches production",
+      "severity": "high",
       "description": "A deploy runs for a commit whose checks did not pass on main.",
-      "stride": ["Tampering"], "assets": ["A1"], "requirements": ["RP-01.02"],
-      "properties": ["DeployRequiresPassingChecks"], "cwe": ["CWE-693"],
-      "locations": [{ "artifact": "release-pipeline/ci/deploy.yml", "locator": "jobs.deploy" }]
+      "stride": [
+        "Tampering"
+      ],
+      "assets": [
+        "A1"
+      ],
+      "requirements": [
+        "RP-01.02"
+      ],
+      "properties": [
+        "DeployRequiresPassingChecks"
+      ],
+      "cwe": [
+        "CWE-693"
+      ],
+      "locations": [
+        {
+          "artifact": "release-pipeline/ci/deploy.yml",
+          "locator": "jobs.deploy"
+        }
+      ]
     }
   ],
-  "specs": [{
-    "module": "spec/Pipeline.tla",
-    "models": [
-      { "config": "spec/Pipeline.cfg", "expect": "pass", "description": "the design as documented" },
-      { "config": "spec/Reachable.cfg", "expect": "violation", "property": "NoDeploy" },
-      { "config": "spec/Unguarded.cfg", "expect": "violation", "property": "NoDeployCredentialOnPullRequest" }
-    ]
-  }],
+  "specs": [
+    {
+      "module": "spec/Pipeline.tla",
+      "models": [
+        {
+          "config": "spec/Pipeline.cfg",
+          "expect": "pass",
+          "description": "the design as documented"
+        },
+        {
+          "config": "spec/Reachable.cfg",
+          "expect": "violation",
+          "property": "NoDeploy"
+        },
+        {
+          "config": "spec/Unguarded.cfg",
+          "expect": "violation",
+          "property": "NoDeployCredentialOnPullRequest"
+        }
+      ],
+      "level": "design"
+    },
+    {
+      "module": "spec/Workflow.tla",
+      "level": "implementation",
+      "sources": [
+        "release-pipeline/ci/deploy.yml"
+      ],
+      "models": [
+        {
+          "config": "spec/Workflow.cfg",
+          "expect": "pass",
+          "description": "ci/deploy.yml as written"
+        },
+        {
+          "config": "spec/WorkflowGuarded.cfg",
+          "expect": "violation",
+          "property": "NoDeploy"
+        }
+      ]
+    }
+  ],
   "traceability": [
-    { "requirement": "RP-01.01", "properties": ["NoDeployCredentialOnPullRequest"] },
-    { "requirement": "RP-01.02", "properties": ["DeployRequiresPassingChecks"] },
-    { "requirement": "RP-02.01", "properties": ["DriftTracked"] },
-    { "requirement": "RP-03.01", "properties": [], "reason": "static storage configuration; no state transition" }
+    {
+      "requirement": "RP-01.01",
+      "properties": [
+        "NoDeployCredentialOnPullRequest"
+      ]
+    },
+    {
+      "requirement": "RP-01.02",
+      "properties": [
+        "DeployRequiresPassingChecks"
+      ]
+    },
+    {
+      "requirement": "RP-02.01",
+      "properties": [
+        "DriftTracked"
+      ]
+    },
+    {
+      "requirement": "RP-03.01",
+      "properties": [],
+      "reason": "static storage configuration; no state transition"
+    }
   ]
 }
