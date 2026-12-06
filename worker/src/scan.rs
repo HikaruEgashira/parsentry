@@ -43,6 +43,9 @@ pub struct Scan {
     pub check_results: Vec<PathBuf>,
     /// Checks run once per process: later steps of the same run reuse `verify.json`.
     pub verified: std::sync::atomic::AtomicBool,
+    /// `--no-agent`: never stop for an agent. Phases that need one are skipped; the verdict
+    /// comes from TLC and the deterministic checks alone (headless CI).
+    pub no_agent: bool,
 }
 
 #[derive(Debug)]
@@ -120,7 +123,8 @@ impl Scan {
                     Kind::Source | Kind::Infrastructure | Kind::Interface | Kind::Manifest
                 )
             });
-            let inventory: Option<Inventory> = if has_code {
+            // Without an agent there is no inventory: it only feeds the model and asset reviews.
+            let inventory: Option<Inventory> = if has_code && !self.no_agent {
                 let path = self.p("inventory.json");
                 let loaded = path.is_file().then(|| {
                     std::fs::read_to_string(&path)
@@ -220,6 +224,19 @@ impl Scan {
                     std::fs::write(self.p("model.key"), &corpus_key)?;
                     m
                 }
+                _ if self.no_agent => {
+                    anyhow::bail!(
+                        "no threat model for these inputs, and --no-agent cannot have one written{}; give a hand-written model with --model <dir>",
+                        if errors.is_empty() {
+                            String::new()
+                        } else {
+                            format!(
+                                " (the one in the work directory is invalid: {})",
+                                errors.join("; ")
+                            )
+                        }
+                    );
+                }
                 _ => {
                     std::fs::write(self.p("model.pending_key"), &corpus_key)?;
                     std::fs::create_dir_all(self.model_dir().join("spec"))?;
@@ -303,7 +320,10 @@ impl Scan {
             })
             .collect();
         // A hand-written model is not repaired: its errors are findings.
-        if !broken.is_empty() && self.fixed_model.is_none() && check.fix_attempts < MAX_FIX_ATTEMPTS
+        if !broken.is_empty()
+            && self.fixed_model.is_none()
+            && !self.no_agent
+            && check.fix_attempts < MAX_FIX_ATTEMPTS
         {
             let attempt = check.fix_attempts + 1;
             let c = CheckFile {
@@ -326,6 +346,9 @@ impl Scan {
         // ---- conformance -------------------------------------------------
         let mut pending = Vec::new();
         let mut reviews: Vec<(String, Review)> = Vec::new();
+        // Threats whose review was skipped (--no-agent): neither run nor read from an earlier
+        // run, so no LLM judgement enters the verdict.
+        let mut unreviewed: Vec<&crate::model::Threat> = Vec::new();
         for t in &model.threats {
             let paths: Vec<(String, String)> = t
                 .locations
@@ -335,6 +358,10 @@ impl Scan {
                 .map(|a| (a.id.clone(), a.path.display().to_string()))
                 .collect();
             if paths.is_empty() {
+                continue;
+            }
+            if self.no_agent {
+                unreviewed.push(t);
                 continue;
             }
             let dir = self.p(&format!("conformance/{}", sanitize(&t.id)));
@@ -477,7 +504,7 @@ impl Scan {
             .collect();
         let need = crate::translate::needed(&model, &all, &results, &evidence, &tr);
         // A hand-written model is not reinterpreted: Japanese appears where it gives `ja`.
-        if !need.is_empty() && self.fixed_model.is_none() {
+        if !need.is_empty() && self.fixed_model.is_none() && !self.no_agent {
             let k = key_of(need.iter().cloned());
             let pf = self.p("translate.prompt.md");
             let attempted = read(&self.p("translate.key")).as_deref() == Some(&k)
@@ -511,6 +538,21 @@ impl Scan {
         }
         crate::translate::apply_findings(&mut all, &tr);
         crate::translate::apply_results(&mut results, &model, &all, &tr);
+        for r in &mut results {
+            let skipped: Vec<&str> = unreviewed
+                .iter()
+                .filter(|t| t.requirements.contains(&r.requirement))
+                .map(|t| t.id.as_str())
+                .collect();
+            if !skipped.is_empty() {
+                let ids = skipped.join(", ");
+                r.reasons
+                    .push(format!("conformance review not run (--no-agent): {ids}"));
+                r.reasons_ja.push(format!(
+                    "適合性レビューは実行していない (--no-agent): {ids}"
+                ));
+            }
+        }
         if let Some(a) = &mut assets {
             for v in a.iter_mut().flat_map(|a| a.verdicts.iter_mut()) {
                 v.evidence_ja = crate::translate::get(&tr, &v.evidence);
@@ -527,10 +569,14 @@ impl Scan {
         let previous: Option<Vec<Finding>> =
             read(&self.p("previous/findings.json")).and_then(|s| serde_json::from_str(&s).ok());
         std::fs::write(self.p("findings.json"), serde_json::to_string_pretty(&all)?)?;
-        std::fs::write(
-            self.p("evaluation.json"),
-            serde_json::to_string_pretty(&results)?,
-        )?;
+        // Keep the last different evaluation, so `results --json` can tell what changed.
+        let evaluation = serde_json::to_string_pretty(&results)?;
+        if let Some(old) = read(&self.p("evaluation.json"))
+            && old != evaluation
+        {
+            std::fs::write(self.p("evaluation.previous.json"), old)?;
+        }
+        std::fs::write(self.p("evaluation.json"), evaluation)?;
         std::fs::write(
             self.p("findings.sarif.json"),
             serde_json::to_string_pretty(&report::sarif(&all, version))?,

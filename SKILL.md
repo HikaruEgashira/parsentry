@@ -120,7 +120,9 @@ user's language.
 
 To read results later from the terminal: `parsentry scans` lists scans, and
 `parsentry results [<scan id>|<workdir>|latest] [--level error] [--rule <rule>] [--lang ja] [--json]`
-prints the evaluation per requirement and the findings (`--json` for tools).
+prints the evaluation per requirement and the findings (`--json` for tools: one object with the
+requirements, the ones not passing, the changes against `--baseline <file>` or the previous run, and the
+findings).
 
 When the user asks for an audit report, or the report goes to an auditor, run
 `parsentry report <workdir> --pdf` and hand over `audit-report.en.pdf` and `audit-report.ja.pdf`.

@@ -27,6 +27,8 @@ verify      : traceability の checks (script / tftest / run / external) を LLM
 check       : spec key (spec ファイルと specs 定義のハッシュ) が check.json と違えば TLC を全モデルで実行
 fix         : TLC が Error のモデルがあれば修正プロンプト。最大 3 回 (check.json の fix_attempts)
 conformance : locations を持つ脅威ごとに prompt.md / result.json。key = 脅威定義 + 対象 artifact の sha256
+--no-agent  : エージェントのフェーズ (inventory / model / fix / conformance / translate) を飛ばし、TLC と
+              決定的な検査だけで判定する (CI)。モデルが無ければ exit 2。LLM の結果はキャッシュも使わない
 report      : findings.json / findings.sarif.json / evaluation.json / evaluation-log.yaml / report.md
 ```
 
