@@ -38,6 +38,11 @@ SSE は activity を seq で tail し、`id:` と Last-Event-ID で再開する�
   exec --json) を text / thinking / tool_use / tool_result / result の activity に、生の stream を
   `<workdir>/runs/*.jsonl` に残す
 
+自動探索 (`worker/src/discover.rs`, `scope.rs`, `net.rs`): スコープは `$PARSENTRY_HOME/scopes.yaml` が正本
+(web は表示のみ)。探索は passive (手元の fs、gh 経由のメタデータ、URL ごとに条件付き GET 1 回) で候補を drafts に、
+スキャンは人が候補から開始する (active)。scope の id は定義のハッシュなので、変更は「未探索」になり `discover --due`
+が拾う。候補ごとの指紋 (HEAD+index / pushed_at・ETag / ETag・Last-Modified) を discover-cache.json に持ち、変化分だけ再採点する。
+
 finding の規則と要件評価は `worker/src/findings.rs`。期待 pass のモデルの違反 = 設計リスク、
 期待 violation の健全性モデルが合格 = 性質が空虚、対応付けの欠落 = 証拠不足。
 
@@ -48,6 +53,7 @@ finding の規則と要件評価は `worker/src/findings.rs`。期待 pass の�
 - Web: loopback 以外での listen を拒否、Host を loopback に限定 (DNS rebinding)、状態を変える要求は
   `x-parsentry: 1` ヘッダ必須 (CSRF)、`-` で始まる入力を拒否、ハーネスのコマンドは要求から受け取らない、
   配信するファイルは許可リスト
+- `url:` 入力と url/host スコープは指定 URL への GET 1 回だけ (`net::fetch`、http(s) のみ、リダイレクト 3 回・5MB・20s)
 - SARIF の CWE は常に配列 (エージェントではなくワーカーが SARIF を組み立てる)
 
 ## After Code Changes

@@ -11,7 +11,9 @@ credential leak. Parsentry makes the design executable, so those risks become re
 instead of review comments.
 
 ```
-discover ─▶ drafts ─▶ (a person starts the scan)
+scopes ─▶ discover (passive) ─▶ candidates ─▶ (a person picks and starts the scan: active)
+  ▲  scopes.yaml: path · owner/repo · org · URL · host · keyword
+  └─ new or changed scopes at once, every scope after `interval`; only what changed is re-scored
 
 inputs ─▶ ingest ─▶ inventory ─▶ model ─────────▶ check ────────▶ conformance ─────▶ report
 (any +    classify  services,    requirements,    TLC explores    implementation     SARIF · Gemara
@@ -41,7 +43,78 @@ Mix any of these in one scan; each file is classified by name and content.
 | interface | OpenAPI, AsyncAPI, GraphQL, protobuf |
 | source / manifest | 20+ languages, package manifests and lockfiles |
 
-Inputs can be local paths, `owner/repo`, or https git URLs.
+Inputs can be local paths, `owner/repo`, https git URLs, or `url:<http(s) URL>`. A `url:` input is read
+with one GET of exactly that URL (redirects followed, at most 3; 5 MB; 20 s) and kept as the input's only
+artifact — an OpenAPI document as `openapi.json|yaml`, anything else as `page.html` / `response.json`.
+Nothing else is requested: no crawling, no probing, no payloads. To give an API's definition, give the URL
+of its OpenAPI document.
+
+## Discovery scopes
+
+A new scan starts as a **scope**: territory for discovery to look at. Scopes live in
+`$PARSENTRY_HOME/scopes.yaml`, like `harness.yaml`; the file is the source of truth and the web screen only
+shows it. Discovery is passive: it reads what this machine can already see and turns up **candidates**.
+A person picks the candidates worth scanning, edits their inputs, and starts them — the scan is the
+active part.
+
+```yaml
+# $PARSENTRY_HOME/scopes.yaml   (parsentry scope init writes a commented one)
+interval: 6h                     # every scope is discovered again after this (minimum 10m)
+scopes:
+  - path: ~/ghq                  # local clones
+  - org: "@me"                   # you and your organisations, through gh
+  - repo: acme/billing
+  - url: https://api.acme.dev/openapi.json
+  - host: status.acme.dev
+  - keyword: payment webhook
+  - kind: org                    # the long form works too
+    value: acme
+```
+
+| Kind | Discovery (passive) |
+|---|---|
+| `path` | git repositories under it (up to 4 levels), or the path itself when it holds none |
+| `repo` | its metadata and one file-tree listing through `gh` (a local clone under `ghq root` is used instead) |
+| `org` | `gh repo list <owner>`, then each repository as above; `@me` is you and your organisations |
+| `url` | one GET of the URL; an OpenAPI document adds the `interface` signal |
+| `host` | one GET of `https://<host>/` |
+| `keyword` | OSINT-style: local clones whose path holds every word, `gh search repos` and `gh search code`; each hit is scored like a repository and carries a `keyword` signal |
+
+Without a scopes.yaml the defaults are in force: `ghq root` and `@me`.
+
+Candidates are scored from the same signals as before (controls, specifications, formal specs, IaC,
+pipelines, interfaces, policy config, sensitive code; documents and code together score higher). Broad
+scopes (a directory of repositories, an organisation, a keyword) keep candidates at or above `--min-score`;
+a single repository, URL or host you named is always a candidate.
+
+**When.** A scope's id is a hash of its definition, so a new or changed scope has never been discovered.
+The launchd job (`dev.parsentry.discover`) runs `parsentry discover --due` when scopes.yaml is saved
+(`WatchPaths`) and every 10 minutes; `--due` picks the scopes that are new, changed, or not discovered
+within `interval`, so a run with nothing due only reads the file. Keyword and GitHub searches therefore run
+only when scopes.yaml changes or the interval elapses. A scope removed from the file takes the open
+candidates only it found with it.
+
+**Incremental.** Every candidate keeps the fingerprint its score was computed from
+(`$PARSENTRY_HOME/discover-cache.json`), and a run re-scores only what changed:
+
+| Candidate | Fingerprint | Unchanged costs |
+|---|---|---|
+| local checkout | HEAD commit + the index's mtime and size | one `git rev-parse` |
+| GitHub repository | `pushed_at` from the listing, or the ETag of `repos/{owner}/{repo}` | nothing, or a conditional request answered 304 (not counted against the quota) |
+| URL / host | ETag / Last-Modified | a conditional GET answered 304, no body |
+
+The CLI reports `N changed / M unchanged since the last run`. GitHub calls that do cost quota stay within
+`--max-api-calls` per run.
+
+```bash
+parsentry scope init                     # write a commented scopes.yaml with the defaults
+parsentry scope check                    # validate it
+parsentry scope ls                       # the scopes in force and when each was discovered
+parsentry discover                       # every scope now
+parsentry discover --due                 # what the launchd job runs
+parsentry discover --scope keyword:pci   # one scope
+parsentry discover --keyword "pci" --dry-run --json   # search only: nothing is recorded
+```
 
 ## Findings
 
@@ -126,7 +199,12 @@ scripts/install-launchd.sh             # builds the worker, loads dev.parsentry.
 scripts/install-launchd.sh uninstall
 ```
 
-- **Dashboard** — scans, evaluations, tokens and cost; start a scan from paths, repositories, or uploaded files and folders.
+- **Dashboard** — scans, evaluations, tokens and cost, and the scopes in force.
+- **Discovery** — the candidates, and the scopes from scopes.yaml (read-only, with the file). The search
+  box beside the heading filters the candidates as you type; **Enter** also searches local clones and
+  GitHub for the words and lists what it finds without saving anything. Edit a candidate's (or a search
+  hit's) inputs and start the scan; the inputs field is a Monaco editor that completes local clones,
+  GitHub repositories discovery has seen, `framework:<id>` and `url:`.
 - **Scan** — requirements, findings with counterexample traces (one column per state, changed values
   highlighted), live agent sessions (tool calls paired with results, thinking, per-run usage), threat
   model, TLA+ spec and TLC runs, outputs.

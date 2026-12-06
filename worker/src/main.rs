@@ -9,9 +9,11 @@ mod harness;
 mod input;
 mod inventory;
 mod model;
+mod net;
 mod prompt;
 mod report;
 mod scan;
+mod scope;
 mod store;
 mod tlc;
 mod translate;
@@ -114,6 +116,19 @@ fn record(
         },
     )?;
     Ok(())
+}
+
+#[derive(Subcommand)]
+enum ScopeOp {
+    /// List the scopes in force (scopes.yaml, or the defaults) and when each was discovered.
+    Ls {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate a scopes file (default: $PARSENTRY_HOME/scopes.yaml).
+    Check { file: Option<PathBuf> },
+    /// Write a commented scopes.yaml with the defaults, to edit. Never overwrites.
+    Init,
 }
 
 #[derive(Subcommand)]
@@ -227,15 +242,30 @@ enum Cmd {
     },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
-    /// Find scan candidates (local repositories, your GitHub repositories) and record them as drafts.
+    /// Discover scan candidates in the discovery scopes (passive) and record them as drafts.
+    /// Without arguments: every scope in scopes.yaml (without the file: `ghq root` and your
+    /// GitHub user and organisations). A person starts the scans.
     Discover {
-        /// Directories to search for git repositories (default: `ghq root`).
+        /// Only these scopes of scopes.yaml (id, or as written: `keyword:pci`, `acme/pay`).
+        #[arg(long = "scope")]
+        scopes: Vec<String>,
+        /// Only the scopes that are due: new or changed, or not discovered within `interval`
+        /// (what the launchd job runs, on a timer and when scopes.yaml changes).
+        #[arg(long)]
+        due: bool,
+        /// Search only: print what discovery finds, record nothing (no drafts, no state).
+        #[arg(long)]
+        dry_run: bool,
+        /// Ad hoc, not stored: a keyword to dig for (local clones, GitHub repository and code search).
+        #[arg(long)]
+        keyword: Option<String>,
+        /// Ad hoc, not stored: directories to search for git repositories.
         #[arg(long = "root")]
         roots: Vec<PathBuf>,
-        /// GitHub owners to list (default: you and your organisations, via gh).
+        /// Ad hoc, not stored: GitHub owners whose repositories to list.
         #[arg(long = "owner")]
         owners: Vec<String>,
-        /// Only local repositories.
+        /// Only local and network targets.
         #[arg(long)]
         no_github: bool,
         /// Skip repositories without commits in this many days.
@@ -254,6 +284,12 @@ enum Cmd {
         #[arg(long, value_name = "REPO")]
         explain: Option<PathBuf>,
     },
+    /// Discovery scopes, defined in $PARSENTRY_HOME/scopes.yaml (paths, repositories,
+    /// organisations, URLs, hosts, keywords). Edit the file; discovery follows it.
+    Scope {
+        #[command(subcommand)]
+        op: ScopeOp,
+    },
     /// List the built-in frameworks (use them as scan inputs: `framework:<id>`).
     Frameworks {
         #[arg(long)]
@@ -264,6 +300,198 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+}
+
+fn discovery_report_line(report: &discover::Report, new: usize, updated: usize) -> String {
+    format!(
+        "{} examined ({} changed / {} unchanged since the last run): {} candidates ({new} new drafts, {updated} refreshed); passed over: {} below score {}, {} stale (> {} days), {} unreadable, {} unreachable, {} beyond the limit, {} waiting for API budget, {} duplicate checkouts",
+        report.examined,
+        report.changed,
+        report.unchanged,
+        report.candidates.len(),
+        report.count("below-score"),
+        report.min_score,
+        report.count("stale"),
+        report.max_age_days,
+        report.count("unreadable"),
+        report.count("unreachable"),
+        report.count("truncated"),
+        report.count("budget"),
+        report.count("duplicate"),
+    )
+}
+
+/// Discover over `targets`, record drafts, mark the stored scopes discovered, and print.
+fn run_discovery(
+    store: &store::Store,
+    targets: &[discover::Target],
+    opts: &discover::Options,
+    json: bool,
+) -> Result<()> {
+    let report = discover::discover(targets, opts, &mut |l| eprintln!("{l}"));
+    let found = &report.candidates;
+    if !opts.record {
+        // A search: what it found, nothing kept.
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "candidates": found, "examined": report.examined, "skipped": report.skipped, "scopes": report.scopes })
+            );
+        } else {
+            for c in found {
+                println!(
+                    "{:>4}  {:<7} {}  — {}",
+                    c.score, c.source, c.title, c.reason
+                );
+            }
+        }
+        return Ok(());
+    }
+    let (new, updated) = discover::save(store, found)?;
+    for t in targets.iter().filter(|t| t.id.is_some()) {
+        store.scope_discovered(&scope::Scope::new(&t.kind, &t.value))?;
+    }
+    let dupes: Vec<Vec<String>> = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason == "duplicate")
+        .map(|s| vec![s.input.clone()])
+        .collect();
+    let withdrawn = store.withdraw_drafts(&dupes)?;
+    if withdrawn > 0 {
+        eprintln!("drafts: withdrew {withdrawn} duplicate checkouts");
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({ "new": new, "updated": updated, "candidates": found, "examined": report.examined, "skipped": report.skipped, "scopes": report.scopes })
+        );
+        return Ok(());
+    }
+    for c in found {
+        println!(
+            "{:>4}  {:<7} {}  — {}",
+            c.score, c.source, c.title, c.reason
+        );
+    }
+    println!("\n{}", discovery_report_line(&report, new, updated));
+    let near: Vec<_> = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason == "below-score" && s.score > 0)
+        .take(10)
+        .collect();
+    if !near.is_empty() {
+        println!("\nNear misses (parsentry discover --explain <repo> for the breakdown):");
+        for s in near {
+            println!(
+                "{:>4}  {:<7} {}  — {}",
+                s.score, s.source, s.title, s.detail
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A scope of scopes.yaml by id, value, or as written (`keyword:threat model`, `./examples`).
+fn find_scope<'a>(cfg: &'a scope::Config, key: &str) -> Option<&'a scope::Scope> {
+    let parsed = scope::parse(key).ok().map(|(k, v)| scope::id(&k, &v));
+    cfg.scopes
+        .iter()
+        .find(|s| s.id == key || s.value == key || parsed.as_deref() == Some(s.id.as_str()))
+}
+
+/// Seconds from one RFC 3339 UTC timestamp (as `scan::now_rfc3339` writes) to another.
+fn seconds_between(a: &str, b: &str) -> Option<u64> {
+    let secs = |ts: &str| -> Option<i64> {
+        let n = |r: std::ops::Range<usize>| ts.get(r)?.parse::<i64>().ok();
+        let (y, m, d) = (n(0..4)?, n(5..7)?, n(8..10)?);
+        let (hh, mm, ss) = (n(11..13)?, n(14..16)?, n(17..19)?);
+        let y2 = if m <= 2 { y - 1 } else { y };
+        let era = y2.div_euclid(400);
+        let yoe = y2 - era * 400;
+        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+        let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+        Some(days * 86400 + hh * 3600 + mm * 60 + ss)
+    };
+    Some((secs(b)? - secs(a)?).max(0) as u64)
+}
+
+fn scope_cmd(op: ScopeOp) -> Result<()> {
+    match op {
+        ScopeOp::Ls { json } => {
+            let cfg = scope::load()?;
+            let store = store::Store::open_default()?;
+            store.scope_sync(&cfg.scopes)?;
+            let at = store.scope_discovered_at()?;
+            if json {
+                let scopes: Vec<_> = cfg
+                    .scopes
+                    .iter()
+                    .map(|s| serde_json::json!({ "id": s.id, "kind": s.kind, "value": s.value, "last_discovered": at.get(&s.id) }))
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::json!({ "config": cfg.path, "configured": cfg.configured, "interval": cfg.interval, "text": cfg.text, "scopes": scopes })
+                );
+                return Ok(());
+            }
+            println!(
+                "{}{} · every {}s",
+                cfg.path.display(),
+                if cfg.configured {
+                    ""
+                } else {
+                    " (not written: defaults)"
+                },
+                cfg.interval
+            );
+            for s in &cfg.scopes {
+                println!(
+                    "{}  {:<8} {}  {}",
+                    s.id,
+                    s.kind,
+                    s.value,
+                    at.get(&s.id)
+                        .map(|t| format!("discovered {t}"))
+                        .unwrap_or_else(|| "not discovered yet".into())
+                );
+            }
+            Ok(())
+        }
+        ScopeOp::Check { file } => {
+            let path = file.unwrap_or_else(scope::config_path);
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+            let (interval, scopes) = scope::parse_file(&text)
+                .map_err(|e| anyhow::anyhow!("{}: {e:#}", path.display()))?;
+            println!(
+                "{}: ok · {} scopes · every {interval}s",
+                path.display(),
+                scopes.len()
+            );
+            Ok(())
+        }
+        ScopeOp::Init => {
+            let path = scope::config_path();
+            if path.exists() {
+                bail!("{} exists; edit it", path.display());
+            }
+            if let Some(d) = path.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            let text = match discover::ghq_root() {
+                Some(r) => scope::TEMPLATE.replace("~/ghq", &r.display().to_string()),
+                None => scope::TEMPLATE.replace(
+                    "  - path: ~/ghq            # local clones (default: ghq root)\n",
+                    "",
+                ),
+            };
+            std::fs::write(&path, text)?;
+            println!("wrote {}", path.display());
+            Ok(())
+        }
+    }
 }
 
 fn main() {
@@ -386,6 +614,10 @@ fn real_main() -> Result<()> {
             Ok(())
         }
         Cmd::Discover {
+            scopes,
+            due,
+            dry_run,
+            keyword,
             roots,
             owners,
             no_github,
@@ -396,88 +628,85 @@ fn real_main() -> Result<()> {
             json,
             explain,
         } => {
-            let roots: Vec<PathBuf> = if roots.is_empty() {
-                discover::ghq_root().into_iter().collect()
-            } else {
-                roots
-            };
-            if roots.is_empty() {
-                eprintln!(
-                    "local: no root found (set GHQ_ROOT, `git config --global ghq.root`, or pass --root); only GitHub is searched"
-                );
-            }
             let opts = discover::Options {
-                roots,
-                owners,
                 github: !no_github,
                 max_api_calls,
                 max_age_days,
                 min_score,
                 limit,
+                home: store::home(),
+                record: !dry_run,
             };
             if let Some(repo) = explain {
                 print!("{}", discover::explain(&repo, &opts));
                 return Ok(());
             }
             let store = store::Store::open_default()?;
-            let report = discover::discover(&opts, &mut |l| eprintln!("{l}"));
-            let found = &report.candidates;
-            let (new, updated) = discover::save(&store, found)?;
-            let dupes: Vec<Vec<String>> = report
-                .skipped
-                .iter()
-                .filter(|s| s.reason == "duplicate")
-                .map(|s| vec![s.input.clone()])
-                .collect();
-            let withdrawn = store.withdraw_drafts(&dupes)?;
-            if withdrawn > 0 {
-                eprintln!("drafts: withdrew {withdrawn} duplicate checkouts");
+            let mut targets: Vec<discover::Target> = Vec::new();
+            for r in &roots {
+                targets.push(discover::Target {
+                    id: None,
+                    kind: "path".into(),
+                    value: r.display().to_string(),
+                });
             }
-            if json {
-                println!(
-                    "{}",
-                    serde_json::json!({ "new": new, "updated": updated, "candidates": found, "examined": report.examined, "skipped": report.skipped })
-                );
-            } else {
-                for c in found {
-                    println!(
-                        "{:>4}  {:<7} {}  — {}",
-                        c.score, c.source, c.title, c.reason
-                    );
+            for o in &owners {
+                targets.push(discover::Target {
+                    id: None,
+                    kind: "org".into(),
+                    value: o.clone(),
+                });
+            }
+            if let Some(k) = &keyword {
+                let (_, v) = scope::parse(&format!("keyword:{k}"))?;
+                targets.push(discover::Target {
+                    id: None,
+                    kind: "keyword".into(),
+                    value: v,
+                });
+            }
+            let adhoc = !targets.is_empty();
+            if !adhoc || !scopes.is_empty() {
+                let cfg = scope::load()?;
+                if !dry_run {
+                    store.scope_sync(&cfg.scopes)?;
                 }
-                println!(
-                    "\n{} examined: {} candidates ({new} new drafts, {updated} refreshed); passed over: {} below score {}, {} stale (> {} days), {} unreadable, {} beyond the limit, {} waiting for API budget, {} duplicate checkouts",
-                    report.examined,
-                    found.len(),
-                    report.count("below-score"),
-                    report.min_score,
-                    report.count("stale"),
-                    report.max_age_days,
-                    report.count("unreadable"),
-                    report.count("truncated"),
-                    report.count("budget"),
-                    report.count("duplicate"),
-                );
-                let near: Vec<_> = report
-                    .skipped
-                    .iter()
-                    .filter(|s| s.reason == "below-score" && s.score > 0)
-                    .take(10)
-                    .collect();
-                if !near.is_empty() {
-                    println!(
-                        "\nNear misses (parsentry discover --explain <repo> for the breakdown):"
-                    );
-                    for s in near {
-                        println!(
-                            "{:>4}  {:<7} {}  — {}",
-                            s.score, s.source, s.title, s.detail
-                        );
+                let mut chosen: Vec<&scope::Scope> = Vec::new();
+                for key in &scopes {
+                    chosen.push(find_scope(&cfg, key).ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "no scope {key} in {} (parsentry scope ls)",
+                            cfg.path.display()
+                        )
+                    })?);
+                }
+                if scopes.is_empty() {
+                    chosen = cfg.scopes.iter().collect();
+                }
+                if due {
+                    let at = store.scope_discovered_at()?;
+                    let now = scan::now_rfc3339();
+                    chosen.retain(|s| {
+                        at.get(&s.id).is_none_or(|t| {
+                            seconds_between(t, &now).is_none_or(|d| d >= cfg.interval)
+                        })
+                    });
+                    if chosen.is_empty() {
+                        eprintln!("discover: nothing due ({} scopes)", cfg.scopes.len());
+                        return Ok(());
                     }
                 }
+                targets.extend(chosen.into_iter().map(Into::into));
             }
-            Ok(())
+            if targets.is_empty() {
+                bail!(
+                    "nothing to discover: add scopes to {} (parsentry scope init)",
+                    scope::config_path().display()
+                );
+            }
+            run_discovery(&store, &targets, &opts, json)
         }
+        Cmd::Scope { op } => scope_cmd(op),
         Cmd::Frameworks { json } => {
             let all = frameworks::builtin();
             if json {

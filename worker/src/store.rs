@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS drafts (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   inputs TEXT NOT NULL,
-  source TEXT NOT NULL,          -- local | github
+  source TEXT NOT NULL,          -- local | github | network
   score INTEGER NOT NULL,
   signals TEXT NOT NULL,
   reason TEXT NOT NULL,
@@ -106,6 +106,14 @@ CREATE TABLE IF NOT EXISTS drafts (
   scan TEXT,
   created TEXT NOT NULL,
   updated TEXT NOT NULL
+);
+-- Discovery state per scope. Scopes are defined in scopes.yaml (crate::scope); a scope's id
+-- is a hash of its definition. Candidates it found are drafts with drafts.scope = id.
+CREATE TABLE IF NOT EXISTS scope_state (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  value TEXT NOT NULL,
+  last_discovered TEXT
 );
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -185,6 +193,7 @@ impl Store {
             "ALTER TABLE scans ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'",
             [],
         );
+        let _ = conn.execute("ALTER TABLE drafts ADD COLUMN scope TEXT", []);
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -503,7 +512,59 @@ impl Store {
              ON CONFLICT(id) DO UPDATE SET title = ?2, score = ?5, signals = ?6, reason = ?7, updated = ?9",
             params![id, c.title, inputs, c.source, c.score, serde_json::to_string(&c.signals)?, c.reason, if scanned { "started" } else { "draft" }, now],
         )?;
+        // The scope that found it last; a later run without a scope keeps the old one.
+        c2.execute(
+            "UPDATE drafts SET scope = coalesce(?2, scope) WHERE id = ?1",
+            params![id, c.scope],
+        )?;
         Ok(!existed)
+    }
+
+    /// Follow scopes.yaml: remember the scopes in force, and forget the ones that are
+    /// gone with the open drafts only they found (started and dismissed drafts stay).
+    /// Returns how many scopes were forgotten.
+    pub fn scope_sync(&self, scopes: &[crate::scope::Scope]) -> Result<usize> {
+        let c = self.c();
+        for s in scopes {
+            c.execute(
+                "INSERT INTO scope_state (id, kind, value) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO NOTHING",
+                params![s.id, s.kind, s.value],
+            )?;
+        }
+        let ids: Vec<String> = {
+            let mut st = c.prepare("SELECT id FROM scope_state")?;
+            let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let mut gone = 0;
+        for id in ids.iter().filter(|id| !scopes.iter().any(|s| &s.id == *id)) {
+            c.execute("DELETE FROM scope_state WHERE id = ?1", params![id])?;
+            c.execute(
+                "DELETE FROM drafts WHERE scope = ?1 AND status = 'draft'",
+                params![id],
+            )?;
+            gone += 1;
+        }
+        Ok(gone)
+    }
+
+    /// When each scope was last discovered.
+    pub fn scope_discovered_at(&self) -> Result<std::collections::HashMap<String, String>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT id, last_discovered FROM scope_state WHERE last_discovered IS NOT NULL",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn scope_discovered(&self, s: &crate::scope::Scope) -> Result<()> {
+        self.c().execute(
+            "INSERT INTO scope_state (id, kind, value, last_discovered) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET last_discovered = ?4",
+            params![s.id, s.kind, s.value, crate::scan::now_rfc3339()],
+        )?;
+        Ok(())
     }
 
     /// Withdraw open drafts for these inputs (e.g. a duplicate checkout); started
@@ -607,6 +668,47 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scope_state_follows_the_file() {
+        use crate::scope::Scope;
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("p.db")).unwrap();
+        let a = Scope::new("keyword", "payment");
+        let b = Scope::new("repo", "acme/pay");
+        assert_eq!(s.scope_sync(&[a.clone(), b.clone()]).unwrap(), 0);
+        let cand = crate::discover::Candidate {
+            title: "acme/pay".into(),
+            inputs: vec!["acme/pay".into()],
+            source: "github".into(),
+            score: 50,
+            signals: Default::default(),
+            reason: String::new(),
+            scope: Some(a.id.clone()),
+            explicit: false,
+        };
+        s.upsert_draft("d1", &cand).unwrap();
+        // Rediscovered without a scope: keeps the one that found it.
+        s.upsert_draft(
+            "d1",
+            &crate::discover::Candidate {
+                scope: None,
+                ..cand.clone()
+            },
+        )
+        .unwrap();
+        s.scope_discovered(&a).unwrap();
+        assert!(s.scope_discovered_at().unwrap().contains_key(&a.id));
+        assert!(!s.scope_discovered_at().unwrap().contains_key(&b.id));
+        // `payment` is edited out of scopes.yaml: its state and open drafts go.
+        assert_eq!(s.scope_sync(std::slice::from_ref(&b)).unwrap(), 1);
+        let n: i64 = s
+            .c()
+            .query_row("SELECT count(*) FROM drafts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+        assert!(s.scope_discovered_at().unwrap().is_empty());
+    }
 
     #[test]
     fn claim_is_exclusive() {

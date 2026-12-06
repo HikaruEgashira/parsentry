@@ -21,12 +21,20 @@
 	<array>
 		<string>@PARSENTRY_BIN@</string>
 		<string>discover</string>
+		<string>--due</string>
+	</array>
+	<!-- A new or changed scope is discovered as soon as scopes.yaml is saved. -->
+	<key>WatchPaths</key>
+	<array>
+		<string>@PARSENTRY_HOME@/scopes.yaml</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
-	<!-- Every 6 hours: candidates become drafts; a person starts the scans. -->
+	<!-- Every 10 minutes, discover the scopes that are due: new or changed, or not discovered
+	     within scopes.yaml's interval (6h by default). Nothing due costs a file read. Candidates
+	     become drafts; a person starts the scans. -->
 	<key>StartInterval</key>
-	<integer>21600</integer>
+	<integer>600</integer>
 	<key>LowPriorityIO</key>
 	<true/>
 	<key>ProcessType</key>

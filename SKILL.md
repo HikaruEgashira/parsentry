@@ -36,7 +36,8 @@ with `目標:` and restates the goal.
 ## Loop
 
 1. Run `parsentry setup` once if TLC is missing (`parsentry scan` reports it).
-2. Run `parsentry scan <inputs…>`. Inputs are any mix of paths, `owner/repo` and git URLs.
+2. Run `parsentry scan <inputs…>`. Inputs are any mix of paths, `owner/repo`, git URLs and
+   `url:<http(s) URL>` (fetched once, e.g. an OpenAPI document).
 3. Do exactly what the printed prompt says. It names every file to read and to write with
    absolute paths, and ends with the command to run next.
 4. Run that command. Repeat until the output contains `PARSENTRY_SCAN_COMPLETE`.
@@ -121,6 +122,17 @@ When the user asks for an audit report, or the report goes to an auditor, run
 They have a cover, the scope with each input's SHA-256, the report, and an attestation listing
 the digests of the machine-readable record. Without Chrome, Chromium or Edge (or
 `$PARSENTRY_CHROME`), give the HTML files; they print to PDF from any browser.
+
+## Discovery scopes
+
+When the user wants parsentry to find what to scan rather than naming it, the scopes are in
+`$PARSENTRY_HOME/scopes.yaml` (`parsentry scope init` writes one; `parsentry scope check` validates it).
+Edit that file — `- path: …`, `- repo: owner/repo`, `- org: owner`, `- url: …`, `- host: …`,
+`- keyword: …` — and run `parsentry discover`. Discovery is passive (local files, public metadata
+through `gh`, one GET per URL) and records candidates; `parsentry discover --json` lists them, and
+`parsentry discover --keyword "<words>" --dry-run --json` searches without recording anything.
+Scanning a candidate is active: confirm with the user which candidates to scan, then run
+`parsentry scan` with the candidate's inputs.
 
 ## Unattended runs
 

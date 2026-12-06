@@ -64,6 +64,9 @@ pub struct Input {
 /// Resolve a user-supplied input into a local root. Remote repositories are
 /// shallow-cloned into `work/` once and fetched on subsequent runs.
 pub fn resolve(spec: &str, work: &Path) -> Result<Input> {
+    if let Some(url) = spec.strip_prefix("url:") {
+        return resolve_url(url, work);
+    }
     let p = Path::new(spec);
     if p.exists() {
         let root = p.canonicalize()?;
@@ -82,7 +85,9 @@ pub fn resolve(spec: &str, work: &Path) -> Result<Input> {
     } else if is_owner_repo(spec) {
         format!("https://github.com/{spec}.git")
     } else {
-        bail!("input not found: {spec} (expected a path, owner/repo, or git URL)");
+        bail!(
+            "input not found: {spec} (expected a path, owner/repo, git URL, or url:<http(s) URL>)"
+        );
     };
     let label = url
         .trim_end_matches(".git")
@@ -111,6 +116,47 @@ pub fn resolve(spec: &str, work: &Path) -> Result<Input> {
     Ok(Input {
         label,
         origin: url,
+        root: dest,
+    })
+}
+
+/// A network target: one GET of exactly this URL, kept as the input's only artifact
+/// (an OpenAPI document as `openapi.json|yaml`, a page as `page.html`). Passive: no
+/// probing, crawling or follow-up requests.
+fn resolve_url(url: &str, work: &Path) -> Result<Input> {
+    let f = crate::net::fetch(url)?;
+    if f.status >= 400 {
+        bail!("GET {url}: HTTP {}", f.status);
+    }
+    let (ext, what) = crate::net::describe(&f);
+    let label: String = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    let dest = work.join("urls").join(&label);
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)?;
+    }
+    std::fs::create_dir_all(&dest)?;
+    let name = match what.as_str() {
+        "openapi" => format!("openapi.{ext}"),
+        "response" => format!("response.{ext}"),
+        _ => format!("page.{ext}"),
+    };
+    std::fs::write(dest.join(name), &f.body)?;
+    Ok(Input {
+        label,
+        origin: url.to_string(),
         root: dest,
     })
 }

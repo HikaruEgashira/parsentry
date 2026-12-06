@@ -97,6 +97,10 @@ jobs:
         with:
           name: worker
           path: bin
+      - name: Install dependencies
+        timeout-minutes: 3
+        working-directory: web
+        run: bun install --frozen-lockfile
       - name: Test
         timeout-minutes: 10
         working-directory: web
