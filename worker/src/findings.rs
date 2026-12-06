@@ -146,10 +146,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                         if req_text.is_empty() {
                             String::new()
                         } else {
-                            format!(
-                                " It therefore cannot satisfy: {}.",
-                                req_text.join("; ")
-                            )
+                            format!(" It therefore cannot satisfy: {}.", req_text.join("; "))
                         },
                         steps_summary(&r.result.trace),
                     ),
