@@ -28,7 +28,12 @@ block = text.split("```json\n", 1)[1].split("\n```", 1)[0]
 json.dump({k: "訳: " + k for k in json.loads(block)}, open(sys.argv[2], "w"), ensure_ascii=False)
 PY
   ;;
-  T2) cat > "$dir/result.json" <<'JSON'
+  T2) # A real agent reports its judgement as it goes; the harness tells it which scan and task.
+    if [ -n "${PARSENTRY_EXE:-}" ]; then
+      "$PARSENTRY_EXE" broadcast --kind intent "check whether deploy can run without checks"
+      "$PARSENTRY_EXE" path add --id deploy-always --kind finding --label "deploy runs with if: always()" --state confirmed >/dev/null
+    fi
+    cat > "$dir/result.json" <<'JSON'
 {"verdict":"deviates","summary":"deploy runs with if: always()","findings":[{"title":"deploy job runs when checks are skipped","message":"jobs.deploy uses if: always() and checks is skipped on workflow_dispatch, so a manual run deploys without checks.","level":"error","artifact":"release-pipeline/ci/deploy.yml","line":18,"cwe":["CWE-693"]}]}
 JSON
   ;;

@@ -78,7 +78,9 @@ type Detail = {
   feedback: { finding: string; verdict: string; note: string }[];
   assets: AssetResult[] | null;
   frameworks: { framework: string; criterion: string; title: string; result: string; requirements: string[] }[] | null;
+  path?: { nodes: PathNode[]; edges: { src: string; dst: string; rel: string }[] };
 };
+type PathNode = { id: string; kind: string; label: string; state: string; task: string | null; note: string | null; ts: string };
 
 import logo from "./logo.svg" with { type: "text" };
 
@@ -234,14 +236,22 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
-"Summary": "サマリー",
-"No summary yet. Ask the agent to summarise this scan: the skill runs": "サマリーはまだありません。エージェントにこのスキャンの要約を頼むと、スキルが次を実行して作成します:",
+"agents": "エージェントの判断",
+"Agents add to the path as they find things to explore (parsentry path add). This scan has none yet; its stages are shown instead.": "エージェントは探索すべきものを見つけるたびに経路へ追加します (parsentry path add)。このスキャンにはまだないため、段階を表示しています。",
+"task": "タスク",
+"goal": "目標",
+"intent": "意図",
+"fact": "事実",
+"hint": "ヒント",
+"decision": "判断",
+"question": "疑問",
+"confirmed": "確認済み",
+"dismissed": "棄却",
 "model": "モデル",
 "finding": "検出事項",
 "outputs": "出力",
 "draft": "下書き",
 "started": "開始済み",
-"dismissed": "却下",
 "Discovery": "自動探索",
 "Candidates": "候補",
 "Start": "開始",
@@ -284,7 +294,6 @@ pass: "合格",
 "Confirm": "確認済みにする",
 "False positive": "誤検知",
 "Clear": "取り消し",
-"confirmed": "確認済み",
 "false positive": "誤検知",
 "Note for future scans": "次回以降のスキャンへのメモ"
 };
@@ -681,7 +690,7 @@ async function scanPage(id: string) {
   const view = (): Node => {
     switch (tab) {
       case "overview":
-        return h("div", {}, summaryCard(id, d), overview(d));
+        return overview(d);
       case "findings":
         return findingsView(d, id, refresh);
       case "frameworks":
@@ -712,8 +721,108 @@ async function scanPage(id: string) {
   };
   const runState = (r: Run) => (r.status === "running" && d.scan.status !== "running" ? "interrupted" : r.status);
 
-  /** Exploration path: the stages the scan walked, in order, with what each produced. */
+  /** Exploration path: one lane per phase; tasks hang from their phase, and the nodes agents add
+   * (`parsentry path add`) grow to the right of the task that found them. */
   const pathView = (): Node => {
+    const nodes = d.path?.nodes ?? [];
+    if (!nodes.some((n) => n.kind !== "phase" && n.kind !== "task")) {
+      const note = h("p", { class: "sub" }, t("Agents add to the path as they find things to explore (parsentry path add). This scan has none yet; its stages are shown instead."));
+      return nodes.length ? h("div", {}, graphView(), note) : h("div", {}, stagesView(), note);
+    }
+    return graphView();
+  };
+  const graphView = (): Node => {
+    const nodes = d.path?.nodes ?? [];
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const edges = (d.path?.edges ?? []).filter((e) => byId.has(e.src) && byId.has(e.dst));
+    const parent = new Map<string, string>();
+    for (const e of edges) if (e.rel !== "next" && !parent.has(e.dst)) parent.set(e.dst, e.src);
+    const place = new Map<string, { lane: string; depth: number }>();
+    const locate = (id: string, seen = new Set<string>()): { lane: string; depth: number } => {
+      const hit = place.get(id);
+      if (hit) return hit;
+      const n = byId.get(id)!;
+      const p = parent.get(id);
+      let at = { lane: id, depth: 0 };
+      if (n.kind !== "phase" && p && !seen.has(p)) {
+        seen.add(id);
+        const up = locate(p, seen);
+        at = { lane: up.lane, depth: up.depth + 1 };
+      }
+      place.set(id, at);
+      return at;
+    };
+    nodes.forEach((n) => locate(n.id));
+    const lanes = [...new Set(nodes.map((n) => place.get(n.id)!.lane))];
+    const runsOf = (task: string) => d.runs.filter((r) => r.task === task);
+    const nodeCard = (n: PathNode) => {
+      const runs = n.kind === "task" ? runsOf(n.label) : n.kind === "phase" ? d.runs.filter((r) => r.phase === n.label) : [];
+      const last = runs.at(-1);
+      const live = d.scan.status === "running" && (n.kind === "task" ? last && runState(last) === "running" : n.id === `phase:${d.scan.phase}`);
+      const meta =
+        n.kind === "task" || n.kind === "phase"
+          ? runs.length
+            ? `${runs.length} ${t("runs")} · ${ms(runs.reduce((a, r) => a + (r.latency_ms ?? 0), 0))} · ${usd(runs.reduce((a, r) => a + (r.cost_usd ?? 0), 0))}`
+            : ""
+          : n.state !== "open"
+            ? t(n.state)
+            : "";
+      const el = h(
+        n.kind === "task" ? "button" : "div",
+        {
+          class: `pnode k-${n.kind} st-${n.state}${live ? " live" : ""}`,
+          "data-id": n.id,
+          title: [n.label, n.note].filter(Boolean).join("\n"),
+          ...(n.kind === "task" ? { onclick: () => openSession(n.label) } : {}),
+        },
+        h("span", { class: "pk" }, t(n.kind)),
+        h("span", { class: "pl" }, n.kind === "phase" ? t(n.label) : n.label),
+        meta ? h("span", { class: "sub" }, meta) : "",
+        n.task && n.kind !== "task" ? h("span", { class: "sub mono" }, n.task) : "",
+      );
+      return el;
+    };
+    const wrap = h("div", { class: "pgraph" });
+    for (const lane of lanes) {
+      const members = nodes.filter((n) => place.get(n.id)!.lane === lane);
+      const depth = Math.max(...members.map((n) => place.get(n.id)!.depth));
+      const cols = Array.from({ length: depth + 1 }, (_, i) => h("div", { class: "pcol" }, ...members.filter((n) => place.get(n.id)!.depth === i).map(nodeCard)));
+      wrap.append(h("div", { class: "plane" }, ...cols));
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "pedges");
+    wrap.prepend(svg);
+    const draw = () => {
+      if (!wrap.isConnected) return;
+      const box = wrap.getBoundingClientRect();
+      svg.setAttribute("width", String(wrap.scrollWidth));
+      svg.setAttribute("height", String(wrap.scrollHeight));
+      svg.replaceChildren();
+      const at = (id: string) => wrap.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+      for (const e of edges) {
+        const a = at(e.src);
+        const b = at(e.dst);
+        if (!a || !b) continue;
+        const down = e.rel === "next";
+        const x1 = (down ? a.left + 24 : a.right) - box.left + wrap.scrollLeft;
+        const y1 = (down ? a.bottom : a.top + a.height / 2) - box.top;
+        const x2 = (down ? b.left + 24 : b.left) - box.left + wrap.scrollLeft;
+        const y2 = (down ? b.top : b.top + b.height / 2) - box.top;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const c = down ? `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}` : `M${x1},${y1} C${x1 + 24},${y1} ${x2 - 24},${y2} ${x2},${y2}`;
+        path.setAttribute("d", c);
+        path.setAttribute("class", `r-${e.rel}`);
+        svg.append(path);
+      }
+    };
+    requestAnimationFrame(draw);
+    new ResizeObserver(() => requestAnimationFrame(draw)).observe(wrap);
+    const legend = h("div", { class: "plegend" }, ...["phase", "task", "goal", "intent", "fact", "finding", "hint"].map((k) => h("span", { class: `k-${k}` }, h("i"), t(k))));
+    return card(t("Exploration path"), h("div", { class: "card-b" }, legend, wrap));
+  };
+
+  /** The stages the scan walked, in order, with what each produced (scans recorded before the path graph). */
+  const stagesView = (): Node => {
     const live = d.scan.status === "running";
     const runs = [...d.runs].sort((a, b) => a.started.localeCompare(b.started));
     const checks = activity.filter((a) => a.kind === "check");
@@ -770,9 +879,9 @@ async function scanPage(id: string) {
   };
 
   /** Broadcast: scan-level events as one stream, newest first; findings folded per burst. */
-  let bFilter = "all";
+  let bFilter = "";
   const broadcastView = (): Node => {
-    type Row = { ts: string; kind: string; text: Child; bad?: boolean; task?: string };
+    type Row = { ts: string; seq: number; kind: string; text: Child; bad?: boolean; task?: string; sub?: string; agent?: boolean; link?: boolean };
     const rows: Row[] = [];
     let burst: Activity[] = [];
     const flush = () => {
@@ -780,28 +889,37 @@ async function scanPage(id: string) {
       const lv = (l: string) => burst.filter((a) => a.summary.startsWith(`[${l}]`)).length;
       rows.push({
         ts: burst[0].ts,
+        seq: burst[0].seq,
         kind: "finding",
         bad: lv("error") > 0,
         text: h("details", {}, h("summary", {}, `${burst.length} ${t("findings")} · error ${lv("error")} · warning ${lv("warning")} · note ${lv("note")}`), h("div", { class: "log" }, ...burst.map((a) => h("div", { class: "one" }, a.summary)))),
       });
       burst = [];
     };
-    for (const a of activity.filter((a) => !a.task).sort((x, y) => x.seq - y.seq)) {
+    for (const a of activity.filter((a) => !a.task || a.kind === "broadcast" || a.kind === "path").sort((x, y) => x.seq - y.seq)) {
+      if (a.kind === "broadcast" || a.kind === "path") {
+        flush();
+        rows.push({ ts: a.ts, seq: a.seq, kind: a.kind, sub: a.tool ?? undefined, task: a.task ?? undefined, agent: true, text: md(a.summary, "md tight") });
+        continue;
+      }
       if (a.kind === "finding") {
         burst.push(a);
         continue;
       }
       flush();
-      rows.push({ ts: a.ts, kind: a.kind, text: a.summary, bad: a.is_error > 0 || /violation|fail/i.test(a.summary) });
+      rows.push({ ts: a.ts, seq: a.seq, kind: a.kind, text: a.summary, bad: a.is_error > 0 || /violation|fail/i.test(a.summary) });
     }
     flush();
     for (const r of d.runs) {
       const st = runState(r);
-      rows.push({ ts: r.started, kind: "run", task: r.task, bad: st !== "ok" && st !== "running", text: `${r.task} · ${r.profile}${r.model ? ` (${r.model})` : ""} · ${t(st)}${r.latency_ms ? ` · ${ms(r.latency_ms)}` : ""}${r.cost_usd ? ` · ${usd(r.cost_usd)}` : ""}` });
+      rows.push({ ts: r.started, seq: 0, kind: "run", task: r.task, link: true, bad: st !== "ok" && st !== "running", text: `${r.task} · ${r.profile}${r.model ? ` (${r.model})` : ""} · ${t(st)}${r.latency_ms ? ` · ${ms(r.latency_ms)}` : ""}${r.cost_usd ? ` · ${usd(r.cost_usd)}` : ""}` });
     }
-    rows.sort((a, b) => b.ts.localeCompare(a.ts));
-    const kinds = ["all", ...new Set(rows.map((r) => r.kind))];
-    const shown = rows.filter((r) => bFilter === "all" || r.kind === bFilter);
+    rows.sort((a, b) => b.ts.localeCompare(a.ts) || b.seq - a.seq);
+    // Agents' own judgements are what people follow; open on them when there are any.
+    const hasAgent = rows.some((r) => r.agent);
+    const f = bFilter || (hasAgent ? "agents" : "all");
+    const kinds = [...(hasAgent ? ["agents"] : []), "all", ...new Set(rows.map((r) => r.kind))];
+    const shown = rows.filter((r) => f === "all" || (f === "agents" ? r.agent : r.kind === f));
     let day = "";
     const list: Node[] = [];
     for (const r of shown) {
@@ -810,17 +928,19 @@ async function scanPage(id: string) {
       list.push(
         h(
           "div",
-          { class: `bc-row k-${r.kind}${r.bad ? " bad" : ""}` },
+          { class: `bc-row k-${r.kind}${r.sub ? ` s-${r.sub}` : ""}${r.agent ? " agent" : ""}${r.bad ? " bad" : ""}` },
           h("span", { class: "mono sub" }, r.ts.slice(11, 19)),
-          h("span", { class: "bc-kind" }, t(r.kind)),
-          r.task ? h("span", {}, h("a", { href: "#", onclick: (e: Event) => (e.preventDefault(), openSession(r.task!)) }, r.text)) : h("span", {}, r.text),
+          h("span", { class: "bc-kind" }, r.sub ? h("span", { class: `bc-chip s-${r.sub}` }, t(r.sub)) : t(r.kind)),
+          r.link && r.task
+            ? h("span", {}, h("a", { href: "#", onclick: (e: Event) => (e.preventDefault(), openSession(r.task!)) }, r.text))
+            : h("span", { class: "bc-text" }, r.agent && r.task ? h("button", { class: "task-chip", onclick: () => openSession(r.task!) }, r.task) : "", r.text),
         ),
       );
     }
     return card(
       t("Broadcast"),
       h("div", { class: "card-b" }, ...(list.length ? list : [h("div", { class: "empty" }, "—")])),
-      h("div", { class: "seg" }, ...kinds.map((k) => h("button", { class: k === bFilter ? "on" : "", onclick: () => ((bFilter = k), render()) }, t(k)))),
+      h("div", { class: "seg" }, ...kinds.map((k) => h("button", { class: k === f ? "on" : "", onclick: () => ((bFilter = k), render()) }, t(k)))),
     );
   };
 
@@ -890,7 +1010,7 @@ async function scanPage(id: string) {
     if (!pending) {
       pending = setTimeout(async () => {
         pending = null;
-        if (activity.some((x) => ["phase", "check", "complete", "failover"].includes(x.kind))) await refresh();
+        if (activity.some((x) => ["phase", "check", "complete", "failover", "path"].includes(x.kind))) await refresh();
         else render();
       }, 300);
     }
@@ -984,22 +1104,6 @@ function md(src: string, cls = "md"): HTMLElement {
   }
   if (fence) out.append(h("pre", {}, fence.join("\n")));
   return out;
-}
-
-/** The one-screen summary the skill writes (`parsentry digest` → summary.<lang>.md). */
-function summaryCard(id: string, d: Detail): Node {
-  const el = h("div", {});
-  if (d.scan.status !== "complete") return el;
-  const get = (l: string) => fetch(dataUrl(`/api/scans/${encodeURIComponent(id)}/files/summary.${l}.md`), { headers: { "x-parsentry": "1" } }).then((r) => (r.ok ? r.text() : null));
-  (async () => {
-    const text = (await get(lang).catch(() => null)) ?? (await get(lang === "ja" ? "en" : "ja").catch(() => null));
-    el.replaceChildren(
-      text
-        ? card(t("Summary"), h("div", { class: "card-b" }, md(text)))
-        : h("div", { class: "card empty" }, t("No summary yet. Ask the agent to summarise this scan: the skill runs"), " ", h("code", {}, `parsentry digest ${id}`), "."),
-    );
-  })();
-  return el;
 }
 
 function overview(d: Detail): Node {

@@ -80,7 +80,8 @@ parsentry harness                     # profiles in use: claude / codex on PATH,
 parsentry scan --harness docs/controls.md ./infra owner/service
 parsentry scans                       # recorded scans, newest first
 parsentry results latest --level error  # evaluation and findings (--json, --rule, --lang ja)
-parsentry digest latest --lang ja       # facts as JSON for the agent-written one-screen summary
+parsentry broadcast --scan <id> --kind intent "…"   # agents: post a judgement to the live broadcast
+parsentry path add --scan <id> --id x --kind fact --label "…"   # agents: grow the exploration path
 parsentry report <workdir> --pdf      # audit report in English and Japanese (HTML + PDF)
 ```
 

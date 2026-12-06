@@ -272,7 +272,7 @@ subagent reads its prompt file and writes the result file the prompt names.\n\n"
 
 /// Appended to every prompt: the output language, and what people taught
 /// earlier scans. This is how the scanner improves itself over time.
-pub fn context(lang: &str, lessons: &[(String, String, String, String)]) -> String {
+pub fn context(lang: &str, lessons: &[(String, String, String, String)], workdir: &Path) -> String {
     let mut s = String::new();
     if !lessons.is_empty() {
         s.push_str("\n## Lessons from people's triage of earlier findings\n\nApply these: do not repeat a false positive, and keep looking for what was confirmed.\n\n");
@@ -293,7 +293,25 @@ pub fn context(lang: &str, lessons: &[(String, String, String, String)]) -> Stri
             );
         }
     }
-    let _ = lang; // artifacts are bilingual whatever the reader's language
+    let bin = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "parsentry".into());
+    let scan = workdir.display();
+    let language = if lang == "ja" { "Japanese" } else { "English" };
+    let _ = write!(
+        s,
+        "\n## Broadcast and exploration path\n\n\
+People follow this scan live. Report your judgement as you go, with these commands (one line each, in {language}):\n\n\
+- `\"{bin}\" broadcast --scan \"{scan}\" --kind intent \"…\"` when you decide what to examine next and why; \
+`--kind fact` when you establish something from the evidence (cite `file:line`); `--kind decision` for a verdict and its reason; \
+`--kind hint` for a lead worth following later; `--kind question` for what the evidence cannot settle.\n\
+- When you discover something new to explore (an entry point, a trust boundary, a guard, a data flow, a suspected deviation), \
+add it to the exploration path: `\"{bin}\" path add --scan \"{scan}\" --id <short-id> --kind intent|fact|finding|hint --label \"…\" [--from <node id>] [--rel spawns|yields|proves|derived_from]`. \
+Without `--from` the node hangs from your task. Link what one finding leads to with `--from`; when you settle a node, add it again with the same id and `--state confirmed|dismissed`. \
+`\"{bin}\" path show --scan \"{scan}\"` lists the nodes so far: reuse their ids rather than duplicating them.\n\n\
+Post the steps that change what you look at or conclude (typically 3–10 per task), not every file you open. \
+If a command fails, carry on with the task; the broadcast is for people, the result file is what counts.\n"
+    );
     s.push_str("\n## Language\n\nEvery artifact is bilingual. Write human-readable text (summaries, threat titles and descriptions, finding titles and messages) in English in its usual field, and the same text in Japanese in a `ja` object beside it: `\"ja\": {\"summary\": \"…\"}` on the model, `\"ja\": {\"title\": \"…\", \"description\": \"…\"}` on each threat, `\"ja\": {\"title\": \"…\", \"message\": \"…\"}` on each finding. Keep ids, property names, file paths and code untranslated.\n");
     s
 }

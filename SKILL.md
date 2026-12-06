@@ -72,6 +72,25 @@ the work directory other than the ones a prompt tells you to write.
   every result file and check each cited artifact and line yourself before re-running.
   Re-run a failed review with a fresh subagent given the original prompt and the prior result.
 
+## Broadcast and exploration path
+
+People follow a scan live on the web screen. Every prompt the scan writes ends with a
+"Broadcast and exploration path" section; you and each subagent follow it:
+
+- `parsentry broadcast --scan <workdir> --kind intent|fact|decision|hint|question "<one line>"`
+  when you decide what to examine next, establish a fact (cite `file:line`), reach a verdict,
+  or leave a lead.
+- When you find something new to explore (an entry point, a trust boundary, a guard, a data
+  flow, a suspected deviation), add it as a node:
+  `parsentry path add --scan <workdir> --id <short-id> --kind intent|fact|finding|hint --label "…" [--from <node>] [--rel spawns|yields|proves|derived_from]`.
+  Settle it later by adding the same id with `--state confirmed|dismissed`;
+  `parsentry path show --scan <workdir>` lists the ids so far. The scan adds a node per phase
+  and per task itself.
+
+Pass `--task <task id>` (the prompt's threat id, `inventory`, `model`, …) so each line is
+attributed; under the harness `PARSENTRY_TASK` and `PARSENTRY_SCAN` are already set. Post the
+steps that change what is examined or concluded, not every file opened.
+
 ## Report
 
 When `PARSENTRY_SCAN_COMPLETE` appears, read `report.md` from the printed work directory and
@@ -86,15 +105,6 @@ tell the user:
 
 Point to `findings.sarif.json` and `evaluation-log.yaml` for tooling, and to the web screen for
 the counterexample tables.
-
-Then write the one-screen summary. Run `parsentry digest <scan> --lang en` and
-`parsentry digest <scan> --lang ja`. Each prints the scan's facts as JSON: the requirement tally,
-the requirements with their reasons, the top errors, the TLC runs (`as_expected: false` marks a
-surprise), the stages walked with their cost, and `write_summary_to`. Follow its `summary_guide`
-and write `summary.en.md` and `summary.ja.md` to the paths it names. Judge what matters rather
-than listing everything: a reader should see the verdict, the few risks worth acting on, and the
-next step on one screen. The web screen shows the summary at the top of the scan. Write it
-again after a re-scan, and whenever the user asks for a summary of a scan.
 
 Every artifact is bilingual. When you write the model or a review, put the English text in its
 usual field and the same text in Japanese in a `ja` object beside it (`ja.summary` on the model,
