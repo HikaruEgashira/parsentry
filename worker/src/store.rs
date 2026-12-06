@@ -169,6 +169,39 @@ impl Store {
         })
     }
 
+    /// Recorded scans, newest first: (id, workdir, inputs JSON, status, result, findings, errors, updated).
+    #[allow(clippy::type_complexity)]
+    pub fn scans(
+        &self,
+    ) -> Result<
+        Vec<(
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+            String,
+        )>,
+    > {
+        let c = self.c();
+        let mut st = c.prepare("SELECT id, workdir, inputs, status, result, findings, errors, updated FROM scans ORDER BY updated DESC")?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn open_default() -> Result<Self> {
         Self::open(&home().join("parsentry.db"))
     }

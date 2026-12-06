@@ -148,6 +148,16 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
         "audit report"
     );
 
+    // The CLI reads the findings back, filtered.
+    let o = bin()
+        .args(["results", "--json", "--level", "error"])
+        .arg(work.path())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let errs: Vec<serde_json::Value> = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(!errs.is_empty() && errs.iter().all(|f| f["level"] == "error"));
+
     // The local store recorded the scan, the harness runs with usage, and the transcript.
     let db = std::env::temp_dir()
         .join(format!("parsentry-e2e-{}", std::process::id()))
