@@ -25,6 +25,11 @@ https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKI
 
 [Setup](skills/setup-parsentry/SKILL.md) · [Guide](docs/guide.md) · [Scanning skill](SKILL.md) · [Releases](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/concept-dark.svg">
+  <img src="docs/images/concept.svg" alt="How parsentry relates promises, the system and its findings">
+</picture>
+
 Security reviews ask one question in many forms: *does the system do what we promised?* The promise is
 written in controls, privacy policies and design documents. The system is written in code,
 infrastructure and pipelines. Parsentry closes the distance between the two.

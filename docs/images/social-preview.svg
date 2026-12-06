@@ -32,10 +32,8 @@
 <circle cx="169.37" cy="740.94" r="16.80" fill="#e6e8f5" stroke="none"/>
 </g>
 <g font-family="Inter, Helvetica Neue, Arial, sans-serif" fill="#f2f3fa">
-<text x="560" y="250" font-size="84" font-weight="700" letter-spacing="-2">Parsentry</text>
-<text x="562" y="322" font-size="34" font-weight="500" fill="#c9cce0">Recursively Self-improving Security</text>
-<text x="562" y="368" font-size="34" font-weight="500" fill="#c9cce0">for “Governance at Scale”</text>
-<text x="562" y="446" font-size="22" fill="#8d92b3">Controls and privacy policies as TLA+ properties,</text>
-<text x="562" y="478" font-size="22" fill="#8d92b3">model-checked against your code.</text>
+<text x="560" y="275" font-size="84" font-weight="700" letter-spacing="-2">Parsentry</text>
+<text x="562" y="347" font-size="34" font-weight="500" fill="#c9cce0">Recursively Self-improving Security</text>
+<text x="562" y="393" font-size="34" font-weight="500" fill="#c9cce0">for “Governance at Scale”</text>
 </g>
 </svg>

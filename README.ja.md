@@ -25,6 +25,11 @@ https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKI
 
 [導入手順](skills/setup-parsentry/SKILL.md) · [ガイド](docs/guide.md) · [スキャンの手順](SKILL.md) · [リリース](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/concept-dark.svg">
+  <img src="docs/images/concept.svg" alt="How parsentry relates promises, the system and its findings">
+</picture>
+
 セキュリティの評価が問うのは、形を変えた同じ問いです。システムは約束どおりに動いているか。約束は統制、プライバシーポリシー、設計書に書かれ、システムはコード、インフラ、パイプラインに書かれています。Parsentry はこの二つの距離を埋めます。
 
 ## 考え方

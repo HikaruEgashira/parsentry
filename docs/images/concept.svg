@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600" font-family="Inter, Helvetica Neue, Arial, sans-serif">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1d2140"/></marker></defs>
+<rect x="40" y="30" width="300" height="64" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="190.0" y="60.0" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2140">Discovery</text>
+<text x="190.0" y="82.0" text-anchor="middle" font-size="14" fill="#5b6089">your repositories and organisations</text>
+<path d="M 340 62 L 430 62" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<text x="385.0" y="52.0" text-anchor="middle" font-size="14" fill="#5b6089">drafts</text>
+<rect x="430" y="30" width="300" height="64" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="580.0" y="60.0" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2140">Scan inputs</text>
+<text x="580.0" y="82.0" text-anchor="middle" font-size="14" fill="#5b6089">any files · framework:SOC2 …</text>
+<path d="M 580 94 L 580 150" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<text x="40" y="140" font-size="13" fill="#5b6089" text-anchor="start" font-weight="500" letter-spacing="1">WHAT WAS PROMISED</text>
+<rect x="40" y="150" width="260" height="56" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="170.0" y="184.0" text-anchor="middle" font-size="18" font-weight="500" fill="#1d2140">Controls · Privacy policy</text>
+<rect x="40" y="220" width="260" height="56" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="170.0" y="254.0" text-anchor="middle" font-size="18" font-weight="500" fill="#1d2140">Design · Frameworks</text>
+<text x="40" y="330" font-size="13" fill="#5b6089" text-anchor="start" font-weight="500" letter-spacing="1">WHAT WAS BUILT</text>
+<rect x="40" y="340" width="260" height="56" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="170.0" y="374.0" text-anchor="middle" font-size="18" font-weight="500" fill="#1d2140">Code · IaC · Pipelines</text>
+<rect x="40" y="410" width="260" height="56" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="170.0" y="444.0" text-anchor="middle" font-size="18" font-weight="500" fill="#1d2140">Endpoints · Tables (PII)</text>
+<rect x="440" y="150" width="280" height="130" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="580.0" y="213.0" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2140">Properties</text>
+<text x="580.0" y="235.0" text-anchor="middle" font-size="14" fill="#5b6089">requirements as TLA+</text>
+<rect x="440" y="340" width="280" height="126" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="580.0" y="401.0" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2140">Implementation spec</text>
+<text x="580.0" y="423.0" text-anchor="middle" font-size="14" fill="#5b6089">what the code actually does</text>
+<path d="M 300 178 L 440 200" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<path d="M 300 248 L 440 230" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<path d="M 300 368 L 440 390" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<path d="M 300 438 L 440 420" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<rect x="800" y="240" width="160" height="110" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="880.0" y="293.0" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2140">Model checker</text>
+<text x="880.0" y="315.0" text-anchor="middle" font-size="14" fill="#5b6089">every reachable state</text>
+<path d="M 720 215 L 800 270" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<path d="M 720 403 L 800 320" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<rect x="1020" y="170" width="150" height="70" rx="12" fill="#f4f5fb" stroke="#237a3b" stroke-width="2"/>
+<text x="1095.0" y="203.0" text-anchor="middle" font-size="18" font-weight="700" fill="#237a3b">Proof</text>
+<text x="1095.0" y="225.0" text-anchor="middle" font-size="14" fill="#5b6089">Passed</text>
+<rect x="1005" y="350" width="180" height="70" rx="12" fill="#f4f5fb" stroke="#c4321f" stroke-width="2"/>
+<text x="1095.0" y="383.0" text-anchor="middle" font-size="18" font-weight="700" fill="#c4321f">Counterexample</text>
+<text x="1095.0" y="405.0" text-anchor="middle" font-size="14" fill="#5b6089">Failed, step by step</text>
+<path d="M 960 270 L 1020 205" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<path d="M 960 320 L 1005 385" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<rect x="800" y="480" width="370" height="64" rx="12" fill="#f4f5fb" stroke="#1d2140" stroke-width="2"/>
+<text x="985.0" y="510.0" text-anchor="middle" font-size="18" font-weight="700" fill="#1d2140">Triage → lessons</text>
+<text x="985.0" y="532.0" text-anchor="middle" font-size="14" fill="#5b6089">confirmed / false positive, every later scan</text>
+<path d="M 1095 420 L 1095 480" fill="none" stroke="#1d2140" stroke-width="2"  marker-end="url(#ar)"/>
+<path d="M 800 512 Q 660 560 580 466" fill="none" stroke="#1d2140" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#ar)"/>
+<text x="660" y="578" text-anchor="middle" font-size="14" fill="#5b6089">recursively self-improving</text>
+</svg>
