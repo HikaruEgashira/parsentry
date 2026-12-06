@@ -84,7 +84,9 @@ pub fn locate_jar(fetch: bool) -> Result<PathBuf> {
         bail!("tla2tools.jar not found; set PARSENTRY_TLA2TOOLS or run `parsentry setup`");
     }
     std::fs::create_dir_all(cached.parent().unwrap())?;
-    let tmp = cached.with_extension("part");
+    // A per-process name: concurrent `setup` runs must not write into the file another one is
+    // about to rename into the cache, or a scan can read a half-written jar.
+    let tmp = cached.with_extension(format!("part-{}-{}", std::process::id(), unique()));
     let st = Command::new("curl")
         .args(["-fsSL", "--proto", "=https", "-o"])
         .arg(&tmp)
@@ -102,6 +104,12 @@ pub fn locate_jar(fetch: bool) -> Result<PathBuf> {
     Ok(cached)
 }
 
+/// A number unique within this process, for temporary paths.
+fn unique() -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 fn verify_jar(p: &Path) -> Result<bool> {
     Ok(crate::input::sha256(&std::fs::read(p)?) == TLA2TOOLS_SHA256)
 }
@@ -109,11 +117,8 @@ fn verify_jar(p: &Path) -> Result<bool> {
 /// Run TLC on `module` with `config`, both relative to `dir`.
 pub fn check(jar: &Path, dir: &Path, module: &str, config: &str, timeout: Duration) -> CheckResult {
     let started = Instant::now();
-    let meta = std::env::temp_dir().join(format!(
-        "parsentry-tlc-{}-{}",
-        std::process::id(),
-        started.elapsed().as_nanos()
-    ));
+    let meta =
+        std::env::temp_dir().join(format!("parsentry-tlc-{}-{}", std::process::id(), unique()));
     let child = Command::new(std::env::var("PARSENTRY_JAVA").unwrap_or_else(|_| "java".into()))
         .current_dir(dir)
         .args(["-XX:+UseParallelGC", "-Xss16m", "-cp"])
