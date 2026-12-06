@@ -560,6 +560,18 @@ export function createServer(cfg: Config) {
         return json(all<GuardRow>(`SELECT ${GUARD_COLS} FROM activity WHERE kind = 'guard' ORDER BY seq DESC LIMIT $limit`, { limit }).map(guardView));
       }),
       "/api/sandbox/stream": guard((req) => stream(req, null)),
+      "/api/bandwidth": guard((req) => {
+        // Measured network bytes of allowed connections since a time, for the dashboard chart.
+        // Only what the sandbox proxy measured: rows without bytes are left out, nothing is estimated.
+        const since = new URL(req.url).searchParams.get("since") ?? new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 19) + "Z";
+        return json(
+          all(
+            `SELECT ts, json_extract(detail, '$.bytes_up') AS up, json_extract(detail, '$.bytes_down') AS down FROM activity
+             WHERE kind = 'guard' AND ts >= $since AND json_extract(detail, '$.bytes_up') IS NOT NULL ORDER BY seq`,
+            { since },
+          ),
+        );
+      }),
       "/api/frameworks": guard(async () => {
         const p = Bun.spawn([cfg.bin, "frameworks", "--json"], { stdout: "pipe", stderr: "ignore" });
         const out = await new Response(p.stdout).text();
