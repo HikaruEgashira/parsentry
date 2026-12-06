@@ -87,6 +87,15 @@ tell the user:
 Point to `findings.sarif.json` and `evaluation-log.yaml` for tooling, and to the web screen for
 the counterexample tables.
 
+Then write the one-screen summary. Run `parsentry digest <scan> --lang en` and
+`parsentry digest <scan> --lang ja`. Each prints the scan's facts as JSON: the requirement tally,
+the requirements with their reasons, the top errors, the TLC runs (`as_expected: false` marks a
+surprise), the stages walked with their cost, and `write_summary_to`. Follow its `summary_guide`
+and write `summary.en.md` and `summary.ja.md` to the paths it names. Judge what matters rather
+than listing everything: a reader should see the verdict, the few risks worth acting on, and the
+next step on one screen. The web screen shows the summary at the top of the scan. Write it
+again after a re-scan, and whenever the user asks for a summary of a scan.
+
 Every artifact is bilingual. When you write the model or a review, put the English text in its
 usual field and the same text in Japanese in a `ja` object beside it (`ja.summary` on the model,
 `ja.title` / `ja.description` on each threat, `ja.title` / `ja.message` on each finding). The scan

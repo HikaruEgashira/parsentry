@@ -234,6 +234,8 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"Summary": "サマリー",
+"No summary yet. Ask the agent to summarise this scan: the skill runs": "サマリーはまだありません。エージェントにこのスキャンの要約を頼むと、スキルが次を実行して作成します:",
 "model": "モデル",
 "finding": "検出事項",
 "outputs": "出力",
@@ -679,7 +681,7 @@ async function scanPage(id: string) {
   const view = (): Node => {
     switch (tab) {
       case "overview":
-        return overview(d);
+        return h("div", {}, summaryCard(id, d), overview(d));
       case "findings":
         return findingsView(d, id, refresh);
       case "frameworks":
@@ -912,7 +914,7 @@ function block(a: Activity, result?: Activity): Node {
     case "text":
       return lazyText(a, "textblock");
     case "result":
-      return h("div", { class: `result ${a.is_error ? "err" : ""}` }, a.summary);
+      return h("div", { class: `result ${a.is_error ? "err" : ""}` }, md(a.summary, "md tight"));
     case "tool_result":
       return h("div", { class: a.is_error ? "err-msg" : "sub" }, a.summary);
     default:
@@ -920,11 +922,11 @@ function block(a: Activity, result?: Activity): Node {
   }
 }
 function lazyText(a: Activity, cls: string) {
-  const el = h("div", { class: cls }, a.summary);
+  const el = h("div", { class: cls }, md(a.summary, "md tight"));
   if (a.summary.length >= 190 || a.summary.endsWith("…")) {
     const more = h("button", { class: "btn outline sm", style: "margin-top:4px", onclick: async () => {
       const full = await api<any>(`/api/activity/${a.seq}`);
-      el.textContent = full.detail ?? a.summary;
+      el.replaceChildren(md(full.detail ?? a.summary, "md tight"));
     } }, "more");
     return h("div", {}, el, more);
   }
@@ -937,6 +939,68 @@ const pretty = (s: string | null) => {
     return s ?? "";
   }
 };
+
+/** Minimal Markdown for agent-written text: headings, bullets, numbered lists, fences, paragraphs,
+ * **bold**, *italic*, `code`. Builds DOM text nodes only, so agent output never becomes HTML. */
+function md(src: string, cls = "md"): HTMLElement {
+  const inline = (line: string): Node[] =>
+    line
+      .split(/(\*\*[^*]+\*\*|`[^`]+`|(?<![\w*])\*[^*\s][^*]*\*(?![\w*]))/)
+      .filter(Boolean)
+      .map((p) =>
+        p.length > 4 && p.startsWith("**") && p.endsWith("**")
+          ? h("b", {}, p.slice(2, -2))
+          : p.length > 2 && p.startsWith("`") && p.endsWith("`")
+            ? h("code", {}, p.slice(1, -1))
+            : p.length > 2 && p.startsWith("*") && p.endsWith("*")
+              ? h("i", {}, p.slice(1, -1))
+              : document.createTextNode(p),
+      );
+  const out = h("div", { class: cls });
+  let list: HTMLElement | null = null;
+  let fence: string[] | null = null;
+  for (const raw of src.split("\n")) {
+    const line = raw.trimEnd();
+    if (/^\s*```/.test(line)) {
+      if (fence) out.append(h("pre", {}, fence.join("\n"))), (fence = null);
+      else (fence = []), (list = null);
+      continue;
+    }
+    if (fence) {
+      fence.push(raw);
+      continue;
+    }
+    const b = /^\s*(?:[-*]|(\d+)\.) (.*)$/.exec(line);
+    if (b) {
+      const tag = b[1] ? "ol" : "ul";
+      if (!list || list.tagName.toLowerCase() !== tag) out.append((list = h(tag)));
+      list.append(h("li", {}, ...inline(b[2])));
+      continue;
+    }
+    list = null;
+    const hd = /^(#{1,4}) (.*)$/.exec(line);
+    if (hd) out.append(h(hd[1].length === 1 ? "h2" : "h3", {}, ...inline(hd[2])));
+    else if (line.trim()) out.append(h("p", {}, ...inline(line)));
+  }
+  if (fence) out.append(h("pre", {}, fence.join("\n")));
+  return out;
+}
+
+/** The one-screen summary the skill writes (`parsentry digest` → summary.<lang>.md). */
+function summaryCard(id: string, d: Detail): Node {
+  const el = h("div", {});
+  if (d.scan.status !== "complete") return el;
+  const get = (l: string) => fetch(dataUrl(`/api/scans/${encodeURIComponent(id)}/files/summary.${l}.md`), { headers: { "x-parsentry": "1" } }).then((r) => (r.ok ? r.text() : null));
+  (async () => {
+    const text = (await get(lang).catch(() => null)) ?? (await get(lang === "ja" ? "en" : "ja").catch(() => null));
+    el.replaceChildren(
+      text
+        ? card(t("Summary"), h("div", { class: "card-b" }, md(text)))
+        : h("div", { class: "card empty" }, t("No summary yet. Ask the agent to summarise this scan: the skill runs"), " ", h("code", {}, `parsentry digest ${id}`), "."),
+    );
+  })();
+  return el;
+}
 
 function overview(d: Detail): Node {
   if (!d.evaluation) {
@@ -1086,7 +1150,7 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
             f.location ? h("span", {}, " · ", h("code", {}, `${f.location.artifact}${f.location.line ? `:${f.location.line}` : ""}`)) : "",
             f.cwe.length ? ` · ${f.cwe.join(", ")}` : "",
           ),
-          h("p", { class: "msg" }, (lang === "ja" && f.ja?.message) || f.message),
+          h("div", { class: "msg" }, md((lang === "ja" && f.ja?.message) || f.message, "md tight")),
           f.trace.length ? traceView(f.trace) : null,
           STATIC ? null : triage(f),
         ),

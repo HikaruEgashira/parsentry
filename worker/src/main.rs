@@ -1,6 +1,7 @@
 //! parsentry v4 — spec-driven threat modeling scanner.
 
 mod audit;
+mod digest;
 mod discover;
 mod events;
 mod findings;
@@ -101,6 +102,16 @@ enum Cmd {
     Scans {
         #[arg(long)]
         json: bool,
+    },
+    /// Print a scan's facts as JSON for an agent to write the one-screen summary
+    /// (`summary.<lang>.md` in the work directory) from.
+    Digest {
+        /// Scan id (or a unique prefix), its work directory, or `latest`.
+        #[arg(default_value = "latest")]
+        scan: String,
+        /// Text language: en | ja (default: harness.yaml language, else en).
+        #[arg(long, env = "PARSENTRY_LANG")]
+        lang: Option<String>,
     },
     /// Read a scan's results: the evaluation per requirement and the findings.
     Results {
@@ -443,6 +454,14 @@ fn real_main() -> Result<()> {
                     )?;
                 }
             }
+            Ok(())
+        }
+        Cmd::Digest { scan, lang } => {
+            let lang = lang
+                .or_else(harness::configured_language)
+                .unwrap_or_else(|| "en".into());
+            let d = digest::digest(&resolve_scan(&scan)?, &lang)?;
+            println!("{}", serde_json::to_string_pretty(&d)?);
             Ok(())
         }
         Cmd::Results {

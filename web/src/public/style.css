@@ -211,3 +211,17 @@ pre { background: var(--muted); border: 1px solid var(--border); border-radius: 
 .seg button { font: inherit; font-size: 12px; border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); padding: 2px 8px; border-radius: 6px; cursor: pointer; }
 .seg button.on { background: var(--muted); color: var(--foreground); }
 @media (max-width: 520px) { .bc-row { grid-template-columns: 56px minmax(0, 1fr); } .bc-row .bc-kind { display: none; } }
+
+/* Agent-written summary */
+.md { font-size: 14px; line-height: 1.65; max-width: 76ch; }
+.md h2 { font-size: 16px; margin: 0 0 8px; }
+.md h3 { font-size: 13px; margin: 14px 0 4px; text-transform: none; color: var(--muted-foreground); }
+.md p { margin: 0 0 8px; }
+.md ul { margin: 0 0 8px; padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md code { font: 12px var(--font-mono); background: var(--muted); padding: 0 4px; border-radius: 4px; }
+.md.tight { white-space: normal; font-size: inherit; line-height: 1.55; max-width: none; }
+.md.tight p, .md.tight ul, .md.tight ol { margin: 0 0 4px; }
+.md.tight > :last-child { margin-bottom: 0; }
+.md ol { margin: 0 0 8px; padding-left: 22px; }
+.md pre { font: 11.5px/1.5 var(--font-mono); background: var(--muted); padding: 8px; border-radius: 6px; overflow-x: auto; margin: 0 0 8px; }

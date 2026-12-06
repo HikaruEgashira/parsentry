@@ -163,6 +163,27 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     let errs: Vec<serde_json::Value> = serde_json::from_slice(&o.stdout).unwrap();
     assert!(!errs.is_empty() && errs.iter().all(|f| f["level"] == "error"));
 
+    // The digest gives the agent the facts and the path for the one-screen summary.
+    let o = bin()
+        .args(["digest", "--lang", "ja"])
+        .arg(work.path())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let dg: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(
+        dg["write_summary_to"]
+            .as_str()
+            .unwrap()
+            .ends_with("summary.ja.md")
+    );
+    assert!(dg["requirements"].as_array().is_some_and(|r| !r.is_empty()));
+    assert!(dg["findings_by_level"]["error"].as_u64().unwrap() > 0);
+    assert!(
+        dg["stages"].as_array().is_some_and(|s| !s.is_empty()),
+        "stages from the store"
+    );
+
     // The local store recorded the scan, the harness runs with usage, and the transcript.
     let db = std::env::temp_dir()
         .join(format!("parsentry-e2e-{}", std::process::id()))
