@@ -155,11 +155,18 @@ test("discovery drafts can be started", async () => {
   const draft = drafts.find((x: any) => x.title.includes("acme/pipeline"));
   expect(draft.status).toBe("draft");
   expect(Object.keys(draft.signals)).toContain("controls");
-  const r = await fetch(`${base}/api/drafts/${draft.id}/start`, { method: "POST", headers: H });
+  // Edited before starting: the inputs sent replace the draft's.
+  const bad = await fetch(`${base}/api/drafts/${draft.id}/start`, { method: "POST", headers: { ...H, "content-type": "application/json" }, body: JSON.stringify({ inputs: "x" }) });
+  expect(bad.status).toBe(400);
+  const edited = [...draft.inputs, "framework:SOC2"];
+  const r = await fetch(`${base}/api/drafts/${draft.id}/start`, { method: "POST", headers: { ...H, "content-type": "application/json" }, body: JSON.stringify({ inputs: edited }) });
   expect(r.status).toBe(202);
   const sd = await waitDone((await r.json()).id);
   expect(sd.scan.status).toBe("complete");
+  expect(sd.scan.inputs).toContain("framework:SOC2");
   const after = await (await fetch(`${base}/api/drafts`)).json();
-  expect(after.find((x: any) => x.id === draft.id).status).toBe("started");
+  const saved = after.find((x: any) => x.id === draft.id);
+  expect(saved.status).toBe("started");
+  expect(saved.inputs).toEqual(edited);
   rmSync(repos, { recursive: true, force: true });
 });
