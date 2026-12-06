@@ -43,3 +43,6 @@ controls:
       - id: CC-02.01
         text: Production storage MUST be encrypted at rest.
         applicability: [production]
+      - id: CC-02.02
+        text: Access to production data MUST be reviewed every quarter.
+        applicability: [production]

@@ -5,36 +5,87 @@
     "summary": "変更は作成者以外が承認し、テストしてからデプロイする。緊急経路では、承認済みの変更をテストの前にデプロイできる。"
   },
   "assets": [
-    { "id": "A1", "name": "production", "description": "the deploy target" }
+    {
+      "id": "A1",
+      "name": "production",
+      "description": "the deploy target"
+    }
   ],
   "actors": [
-    { "id": "U1", "name": "change author", "trust": "partial" },
-    { "id": "U2", "name": "approver", "trust": "trusted" }
+    {
+      "id": "U1",
+      "name": "change author",
+      "trust": "partial"
+    },
+    {
+      "id": "U2",
+      "name": "approver",
+      "trust": "trusted"
+    }
   ],
   "boundaries": [
-    { "id": "B1", "name": "change → production", "description": "the deploy step" }
+    {
+      "id": "B1",
+      "name": "change → production",
+      "description": "the deploy step"
+    }
   ],
   "requirements": [
     {
       "id": "CC-01.01",
       "text": "A change MUST be approved by someone other than its author before it is deployed.",
-      "ja": { "text": "変更は、デプロイの前に作成者以外の者が承認しなければならない。" },
-      "source": { "artifact": "change-control/catalog.yaml", "locator": "CC-01" },
-      "mappings": ["SOC2:CC8.1"]
+      "ja": {
+        "text": "変更は、デプロイの前に作成者以外の者が承認しなければならない。"
+      },
+      "source": {
+        "artifact": "change-control/catalog.yaml",
+        "locator": "CC-01"
+      },
+      "mappings": [
+        "SOC2:CC8.1"
+      ]
     },
     {
       "id": "CC-01.02",
       "text": "Every deployed change MUST have passed its tests.",
-      "ja": { "text": "デプロイした変更は、すべてテストに合格していなければならない。" },
-      "source": { "artifact": "change-control/catalog.yaml", "locator": "CC-01" },
-      "mappings": ["SOC2:CC8.1"]
+      "ja": {
+        "text": "デプロイした変更は、すべてテストに合格していなければならない。"
+      },
+      "source": {
+        "artifact": "change-control/catalog.yaml",
+        "locator": "CC-01"
+      },
+      "mappings": [
+        "SOC2:CC8.1"
+      ]
     },
     {
       "id": "CC-02.01",
       "text": "Production storage MUST be encrypted at rest.",
-      "ja": { "text": "本番のストレージは保存時に暗号化しなければならない。" },
-      "source": { "artifact": "change-control/catalog.yaml", "locator": "CC-02" },
-      "mappings": ["SOC2:C1"]
+      "ja": {
+        "text": "本番のストレージは保存時に暗号化しなければならない。"
+      },
+      "source": {
+        "artifact": "change-control/catalog.yaml",
+        "locator": "CC-02"
+      },
+      "mappings": [
+        "SOC2:C1"
+      ]
+    },
+    {
+      "id": "CC-02.02",
+      "text": "Access to production data MUST be reviewed every quarter.",
+      "ja": {
+        "text": "本番データへのアクセスは四半期ごとに見直さなければならない。"
+      },
+      "source": {
+        "artifact": "change-control/catalog.yaml",
+        "locator": "CC-02"
+      },
+      "mappings": [
+        "SOC2:CC6.2"
+      ]
     }
   ],
   "threats": [
@@ -46,12 +97,22 @@
         "title": "自己承認した変更が本番に届く",
         "description": "作成者が自分の変更を承認し、デプロイする。"
       },
-      "stride": ["Elevation of privilege"],
+      "stride": [
+        "Elevation of privilege"
+      ],
       "severity": "high",
-      "assets": ["A1"],
-      "requirements": ["CC-01.01"],
-      "properties": ["IndependentlyApproved"],
-      "cwe": ["CWE-284"]
+      "assets": [
+        "A1"
+      ],
+      "requirements": [
+        "CC-01.01"
+      ],
+      "properties": [
+        "IndependentlyApproved"
+      ],
+      "cwe": [
+        "CWE-284"
+      ]
     },
     {
       "id": "T2",
@@ -61,12 +122,22 @@
         "title": "テストしていない変更が本番に届く",
         "description": "緊急経路が、承認済みの変更をテストの前にデプロイする。"
       },
-      "stride": ["Tampering"],
+      "stride": [
+        "Tampering"
+      ],
       "severity": "high",
-      "assets": ["A1"],
-      "requirements": ["CC-01.02"],
-      "properties": ["DeployedChangesTested"],
-      "cwe": ["CWE-693"]
+      "assets": [
+        "A1"
+      ],
+      "requirements": [
+        "CC-01.02"
+      ],
+      "properties": [
+        "DeployedChangesTested"
+      ],
+      "cwe": [
+        "CWE-693"
+      ]
     }
   ],
   "specs": [
@@ -100,12 +171,49 @@
     }
   ],
   "traceability": [
-    { "requirement": "CC-01.01", "properties": ["IndependentlyApproved"] },
-    { "requirement": "CC-01.02", "properties": ["DeployedChangesTested"] },
+    {
+      "requirement": "CC-01.01",
+      "properties": [
+        "IndependentlyApproved"
+      ]
+    },
+    {
+      "requirement": "CC-01.02",
+      "properties": [
+        "DeployedChangesTested"
+      ]
+    },
     {
       "requirement": "CC-02.01",
       "properties": [],
-      "reason": "A static configuration value of the storage; no behaviour to model."
+      "reason": "A static configuration value of the storage; no behaviour to model.",
+      "checks": [
+        {
+          "id": "storage-kms",
+          "kind": "script",
+          "description": "the bucket's default encryption is KMS",
+          "run": "grep -q 'sse_algorithm = \"aws:kms\"' storage.tf",
+          "cwd": "../infra"
+        },
+        {
+          "id": "storage-tftest",
+          "kind": "tftest",
+          "description": "terraform test asserts the plan encrypts the bucket",
+          "test": "../infra/tests/storage.tftest.hcl#encrypted_at_rest"
+        }
+      ]
+    },
+    {
+      "requirement": "CC-02.02",
+      "properties": [],
+      "reason": "A periodic human review.",
+      "checks": [
+        {
+          "id": "access-review",
+          "kind": "external",
+          "description": "the quarterly access review record kept by the security team"
+        }
+      ]
     }
   ]
 }

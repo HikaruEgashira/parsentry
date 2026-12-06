@@ -78,6 +78,7 @@ pub mod rules {
     pub const CONFORMANCE: &str = "impl/nonconformance";
     pub const ASSET_VIOLATION: &str = "asset/violation";
     pub const ASSET_UNKNOWN: &str = "asset/unverified";
+    pub const CHECK_FAILED: &str = "impl/check-failed";
 }
 
 fn fp(parts: &[&str]) -> String {
@@ -261,7 +262,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
         .flat_map(|r| r.checks.iter().map(String::as_str))
         .collect();
     for t in &model.traceability {
-        if t.properties.is_empty() {
+        if t.properties.is_empty() && t.checks.is_empty() {
             out.push(Finding {
                 ja: Some(crate::model::Ja {
                     title: Some(format!("{} を裏付ける振る舞いの性質がない", t.requirement)),
@@ -344,6 +345,42 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
         }
     }
     out
+}
+
+/// An error per deterministic check that did not pass.
+pub fn from_verify(outcomes: &[crate::verify::Outcome]) -> Vec<Finding> {
+    outcomes
+        .iter()
+        .filter(|o| o.status == crate::verify::Status::Failed)
+        .map(|o| Finding {
+            id: fp(&[rules::CHECK_FAILED, &o.requirement, &o.check]),
+            rule: rules::CHECK_FAILED.into(),
+            level: "error".into(),
+            title: format!(
+                "Check {} ({}) failed for {}",
+                o.check, o.kind, o.requirement
+            ),
+            message: o.detail.clone(),
+            requirements: vec![o.requirement.clone()],
+            threats: vec![],
+            spec: None,
+            trace: vec![],
+            location: o.evidence.clone().map(|a| Location {
+                artifact: a,
+                line: None,
+            }),
+            cwe: vec![],
+            assets: vec![],
+            ja: Some(crate::model::Ja {
+                title: Some(format!(
+                    "検査 {} ({}) が {} で不合格",
+                    o.check, o.kind, o.requirement
+                )),
+                message: Some(o.detail.clone()),
+                ..Default::default()
+            }),
+        })
+        .collect()
 }
 
 fn steps_summary(trace: &[State]) -> String {
@@ -528,13 +565,17 @@ pub struct RequirementResult {
     pub reasons_ja: Vec<String>,
 }
 
-/// Evaluate each requirement: Failed if any error-level finding names it,
-/// Needs Review if evidence is missing or warnings remain, Passed otherwise.
+/// Evaluate each requirement: Failed if any error-level finding names it (a violated
+/// property, a failed deterministic check, a non-conformance), Needs Review if evidence is
+/// missing, external, or warnings remain, Passed otherwise. A requirement backed only by
+/// deterministic checks passes when every check passed.
 pub fn evaluate(
     model: &ThreatModel,
     runs: &[ModelRun],
     findings: &[Finding],
+    checks: &[crate::verify::Outcome],
 ) -> Vec<RequirementResult> {
+    use crate::verify::Status;
     let tlc_ok = runs
         .iter()
         .all(|r| r.result.outcome != Outcome::Unavailable);
@@ -547,6 +588,25 @@ pub fn evaluate(
                 .filter(|f| f.requirements.contains(&q.id))
                 .collect();
             let trace = model.traceability.iter().find(|t| t.requirement == q.id);
+            let props = trace.map(|t| t.properties.as_slice()).unwrap_or_default();
+            let defined = trace.map(|t| t.checks.as_slice()).unwrap_or_default();
+            let done: Vec<&crate::verify::Outcome> =
+                checks.iter().filter(|o| o.requirement == q.id).collect();
+            let not_run: Vec<&str> = defined
+                .iter()
+                .filter(|c| !done.iter().any(|o| o.check == c.id))
+                .map(|c| c.id.as_str())
+                .collect();
+            let review: Vec<String> = done
+                .iter()
+                .filter(|o| o.status == Status::NeedsReview)
+                .map(|o| o.detail.clone())
+                .collect();
+            let passed: Vec<&str> = done
+                .iter()
+                .filter(|o| o.status == Status::Passed)
+                .map(|o| o.check.as_str())
+                .collect();
             let mut reasons = Vec::new();
             let result = if mine.iter().any(|f| f.level == "error") {
                 reasons.extend(
@@ -555,17 +615,21 @@ pub fn evaluate(
                         .map(|f| f.title.clone()),
                 );
                 "Failed"
-            } else if !tlc_ok {
+            } else if !not_run.is_empty() {
+                reasons.push(format!("checks not run: {}", not_run.join(", ")));
+                "Not Run"
+            } else if !props.is_empty() && !tlc_ok {
                 reasons.push("TLC was unavailable; properties were not model-checked".into());
                 "Not Run"
-            } else if trace.is_none_or(|t| t.properties.is_empty()) {
+            } else if props.is_empty() && defined.is_empty() {
                 reasons.push(
                     trace
                         .map(|t| t.reason.clone())
                         .unwrap_or_else(|| "no traceability".into()),
                 );
                 "Needs Review"
-            } else if mine.iter().any(|f| f.level == "warning") {
+            } else if !review.is_empty() || mine.iter().any(|f| f.level == "warning") {
+                reasons.extend(review);
                 reasons.extend(
                     mine.iter()
                         .filter(|f| f.level == "warning")
@@ -573,12 +637,16 @@ pub fn evaluate(
                 );
                 "Needs Review"
             } else {
-                let props = &trace.unwrap().properties;
-                reasons.push(format!(
-                    "{} {} in every reachable state",
-                    props.join(", "),
-                    if props.len() == 1 { "holds" } else { "hold" }
-                ));
+                if !props.is_empty() {
+                    reasons.push(format!(
+                        "{} {} in every reachable state",
+                        props.join(", "),
+                        if props.len() == 1 { "holds" } else { "hold" }
+                    ));
+                }
+                if !passed.is_empty() {
+                    reasons.push(format!("checks passed: {}", passed.join(", ")));
+                }
                 "Passed"
             };
             RequirementResult {
@@ -627,11 +695,13 @@ mod tests {
                     requirement: "R1".into(),
                     properties: vec!["NoBypass".into()],
                     reason: String::new(),
+                    checks: vec![],
                 },
                 Trace {
                     requirement: "R2".into(),
                     properties: vec![],
                     reason: "static config".into(),
+                    checks: vec![],
                 },
             ],
             ..Default::default()
@@ -668,7 +738,7 @@ mod tests {
         let v = f.iter().find(|f| f.rule == rules::VIOLATED).unwrap();
         assert_eq!(v.requirements, vec!["R1"]);
         assert_eq!(v.threats, vec!["T1"]);
-        let e = evaluate(&m, &runs, &f);
+        let e = evaluate(&m, &runs, &f, &[]);
         assert_eq!(e[0].result, "Failed");
         assert_eq!(e[1].result, "Needs Review");
     }
@@ -682,13 +752,70 @@ mod tests {
         ];
         let f = from_checks(&m, &runs);
         assert!(f.iter().any(|f| f.rule == rules::VACUOUS));
-        assert_eq!(evaluate(&m, &runs, &f)[0].result, "Needs Review");
+        assert_eq!(evaluate(&m, &runs, &f, &[])[0].result, "Needs Review");
         let runs = vec![
             run(Expect::Pass, Outcome::Pass, None),
             run(Expect::Violation, Outcome::Violation, Some("NoBypass")),
         ];
         let f = from_checks(&m, &runs);
-        assert_eq!(evaluate(&m, &runs, &f)[0].result, "Passed");
+        assert_eq!(evaluate(&m, &runs, &f, &[])[0].result, "Passed");
+    }
+
+    #[test]
+    fn deterministic_checks_decide_requirements_without_properties() {
+        use crate::verify::{Check, Kind, Outcome as O, Status};
+        let mut m = model();
+        m.traceability[1].checks = vec![
+            Check {
+                id: "kms".into(),
+                description: String::new(),
+                kind: Kind::Script {
+                    run: "true".into(),
+                    cwd: None,
+                    timeout: None,
+                },
+            },
+            Check {
+                id: "audit".into(),
+                description: "kept by the auditors".into(),
+                kind: Kind::External,
+            },
+        ];
+        let o = |check: &str, status: Status| O {
+            requirement: "R2".into(),
+            check: check.into(),
+            kind: "script".into(),
+            status,
+            detail: format!("{check} detail"),
+            evidence: None,
+            at: String::new(),
+        };
+        let runs = vec![run(Expect::Pass, Outcome::Pass, None)];
+        let eval = |outcomes: &[O]| {
+            let mut f = from_checks(&m, &runs);
+            assert!(
+                !f.iter().any(|f| f.rule == rules::UNTRACED),
+                "checks are the evidence outside the model"
+            );
+            f.extend(from_verify(outcomes));
+            evaluate(&m, &runs, &f, outcomes)[1].clone()
+        };
+        let passed = [o("kms", Status::Passed), o("audit", Status::Passed)];
+        let r = eval(&passed);
+        assert_eq!(r.result, "Passed");
+        assert_eq!(r.reasons, ["checks passed: kms, audit"]);
+        let r = eval(&[o("kms", Status::Passed), o("audit", Status::NeedsReview)]);
+        assert_eq!(
+            (r.result.as_str(), r.reasons[0].as_str()),
+            ("Needs Review", "audit detail")
+        );
+        let r = eval(&[o("kms", Status::Failed), o("audit", Status::NeedsReview)]);
+        assert_eq!(r.result, "Failed");
+        assert_eq!(eval(&[o("kms", Status::Passed)]).result, "Not Run");
+        // Without TLC, a requirement backed only by checks is still decided.
+        let mut down = run(Expect::Pass, Outcome::Unavailable, None);
+        down.result.outcome = Outcome::Unavailable;
+        assert_eq!(evaluate(&m, &[down], &[], &passed)[1].result, "Passed");
     }
 
     #[test]

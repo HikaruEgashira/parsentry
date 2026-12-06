@@ -22,6 +22,8 @@ model       : model.key ≠ corpus key、または threat-model.json が不正 �
               入力が変わったら旧 model と findings を previous/ に退避し、それを起点に更新させる
               --model <dir> のときは手書きのモデルを固定の入力にする (key = dir 内の全ファイルのハッシュ)。
               validate だけ行い、inventory / model / fix / translate を飛ばす
+verify      : traceability の checks (script / tftest / run / external) を LLM なしで実行し verify.json。
+              手書きのモデル (--model) からだけ受ける。合格以外は impl/check-failed (error)。起動ごとに 1 回
 check       : spec key (spec ファイルと specs 定義のハッシュ) が check.json と違えば TLC を全モデルで実行
 fix         : TLC が Error のモデルがあれば修正プロンプト。最大 3 回 (check.json の fix_attempts)
 conformance : locations を持つ脅威ごとに prompt.md / result.json。key = 脅威定義 + 対象 artifact の sha256

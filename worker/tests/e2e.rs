@@ -297,6 +297,39 @@ fn invalid_model_is_sent_back_with_errors() {
 }
 
 #[test]
+fn agent_written_models_may_not_define_checks() {
+    let work = tempfile::tempdir().unwrap();
+    let ex = root().join("examples/release-pipeline");
+    let scan = || {
+        bin()
+            .args(["scan", "--workdir"])
+            .arg(work.path())
+            .arg(&ex)
+            .output()
+            .unwrap()
+    };
+    scan();
+    // Checks run commands; a model an agent wrote from untrusted inputs must not carry them.
+    let mut m: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            root().join("tests/fixtures/release-pipeline-model/threat-model.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    m["traceability"][0]["checks"] =
+        serde_json::json!([{ "id": "x", "kind": "script", "run": "touch pwned" }]);
+    std::fs::create_dir_all(work.path().join("model")).unwrap();
+    std::fs::write(work.path().join("model/threat-model.json"), m.to_string()).unwrap();
+    let s = String::from_utf8_lossy(&scan().stdout).to_string();
+    assert!(
+        s.contains("checks are taken only from a hand-written model"),
+        "{s}"
+    );
+    assert!(!work.path().join("verify.json").exists());
+}
+
+#[test]
 fn privacy_policy_is_evaluated_per_asset() {
     if !tlc_available() {
         if std::env::var("CI").is_ok() {
@@ -374,6 +407,8 @@ fn hand_written_model_is_checked_without_an_agent() {
             .arg(work.path())
             .arg("--model")
             .arg(model)
+            .arg("--check-results")
+            .arg(ex.join("tftest.json"))
             .arg(ex.join("catalog.yaml"))
             .output()
             .unwrap()
@@ -403,7 +438,11 @@ fn hand_written_model_is_checked_without_an_agent() {
     };
     assert_eq!(res("CC-01.01"), "Passed");
     assert_eq!(res("CC-01.02"), "Failed");
-    assert_eq!(res("CC-02.01"), "Needs Review");
+    // Deterministic checks decide a requirement without a property; external evidence needs review.
+    assert_eq!(res("CC-02.01"), "Passed");
+    assert_eq!(res("CC-02.02"), "Needs Review");
+    let verify: serde_json::Value = serde_json::from_str(&read("verify.json")).unwrap();
+    assert_eq!(verify["outcomes"].as_array().unwrap().len(), 3);
     let findings: Vec<serde_json::Value> = serde_json::from_str(&read("findings.json")).unwrap();
     assert!(
         findings
@@ -425,39 +464,43 @@ fn hand_written_model_is_checked_without_an_agent() {
     assert!(read("report.ja.md").contains("作成者以外の者が承認"));
 
     // A changed model is checked again, with the previous result as the baseline.
-    let edited = tempfile::tempdir().unwrap();
-    for e in walk(&ex.join("model")) {
-        let dest = edited
-            .path()
-            .join(e.strip_prefix(ex.join("model")).unwrap());
+    let copy = tempfile::tempdir().unwrap();
+    for e in walk(&ex) {
+        let dest = copy.path().join(e.strip_prefix(&ex).unwrap());
         std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
         std::fs::copy(&e, &dest).unwrap();
     }
-    let cfg = edited.path().join("spec/Emergency.cfg");
+    let edited = copy.path().join("model");
+    let cfg = edited.join("spec/Emergency.cfg");
     let text = std::fs::read_to_string(&cfg).unwrap();
     std::fs::write(
         &cfg,
         text.replace("AllowEmergency = TRUE", "AllowEmergency = FALSE"),
     )
     .unwrap();
-    let out = scan(edited.path());
+    // The implementation drifts: the bucket is no longer encrypted with KMS.
+    let tf = copy.path().join("infra/storage.tf");
+    let text = std::fs::read_to_string(&tf).unwrap();
+    std::fs::write(&tf, text.replace("aws:kms", "AES256")).unwrap();
+    let out = scan(&edited);
     assert!(out.status.success());
     assert!(work.path().join("previous/findings.json").is_file());
     let eval: Vec<serde_json::Value> = serde_json::from_str(&read("evaluation.json")).unwrap();
-    assert_eq!(
-        eval.iter()
-            .find(|e| e["requirement"] == "CC-01.02")
-            .unwrap()["result"],
-        "Passed"
-    );
+    let res = |id: &str| eval.iter().find(|e| e["requirement"] == id).unwrap()["result"].clone();
+    assert_eq!(res("CC-01.02"), "Passed");
+    assert_eq!(res("CC-02.01"), "Failed");
+    let findings: Vec<serde_json::Value> = serde_json::from_str(&read("findings.json")).unwrap();
+    assert!(findings.iter().any(|f| f["rule"] == "impl/check-failed"
+        && f["requirements"][0] == "CC-02.01"
+        && f["title"].as_str().unwrap().contains("storage-kms")));
 
     // An invalid model is refused with every problem, not sent to an agent.
     std::fs::write(
-        edited.path().join("threat-model.json"),
+        edited.join("threat-model.json"),
         r#"{"system":"x","requirements":[],"threats":[],"specs":[],"traceability":[]}"#,
     )
     .unwrap();
-    let out = scan(edited.path());
+    let out = scan(&edited);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{err}");
     assert!(
