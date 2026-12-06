@@ -222,6 +222,8 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"Total": "合計",
+"Cache write": "キャッシュ書き込み",
 "Tokens": "トークン",
 "scan": "スキャン",
 "Search scan, task, model, error": "スキャン・タスク・モデル・エラーで検索",
@@ -637,32 +639,40 @@ const fail = (x: unknown) => app.replaceChildren(h("p", { class: "err-msg" }, St
 
 // ---- dashboard --------------------------------------------------------------
 
-/** Bars over time, ledger-style: one bar per bucket, hover shows the bucket and its value. */
-function barChart(title: string, buckets: { at: number; v: number }[], width: number, fmtV: (n: number) => string, label: (at: number) => string): Node {
-  const max = Math.max(1, ...buckets.map((b) => b.v));
+/** Bars over time, ledger-style: one bar per bucket, stacked by series; hover shows each part. */
+function barChart(title: string, series: { name: string; cls: string }[], buckets: { at: number; v: number[] }[], width: number, fmtV: (n: number) => string, label: (at: number) => string): Node {
+  const tot = (b: { v: number[] }) => b.v.reduce((a, x) => a + x, 0);
+  const max = Math.max(1, ...buckets.map(tot));
   const H = 120;
   const bw = width / buckets.length;
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 ${width} ${H + 18}`);
-  svg.setAttribute("class", "bars");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", title);
   const el = (tag: string, attrs: Record<string, string | number>, text?: string) => {
     const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
     if (text) n.textContent = text;
     return n;
   };
+  const svg = el("svg", { viewBox: `0 0 ${width} ${H + 18}`, class: "bars", role: "img", "aria-label": title });
   buckets.forEach((b, i) => {
-    const hgt = b.v ? Math.max(1, (b.v / max) * H) : 0;
-    const r = el("rect", { x: i * bw + bw * 0.15, y: H - hgt, width: Math.max(1, bw * 0.7), height: hgt, rx: 1.5 });
-    r.append(el("title", {}, `${label(b.at)} · ${fmtV(b.v)}`));
-    svg.append(r);
+    const g = el("g", {});
+    let y = H;
+    b.v.forEach((v, j) => {
+      if (!v) return;
+      const hgt = Math.max(1, (v / max) * H);
+      y -= hgt;
+      g.append(el("rect", { x: i * bw + bw * 0.15, y, width: Math.max(1, bw * 0.7), height: hgt, class: series[j].cls }));
+    });
+    g.append(el("title", {}, [label(b.at), ...series.map((s2, j) => `${s2.name} ${fmtV(b.v[j])}`)].join("\n")));
+    svg.append(g);
   });
   svg.append(el("line", { x1: 0, x2: width, y1: H + 0.5, y2: H + 0.5, class: "axis" }));
   for (const i of [0, Math.floor(buckets.length / 2), buckets.length - 1]) svg.append(el("text", { x: i * bw + bw / 2, y: H + 14, "text-anchor": i === 0 ? "start" : i === buckets.length - 1 ? "end" : "middle" }, label(buckets[i].at)));
-  const total = buckets.reduce((a, b) => a + b.v, 0);
-  return h("figure", { class: "chart" }, h("figcaption", {}, h("span", {}, title), h("b", {}, fmtV(total))), svg);
+  const total = buckets.reduce((a, b) => a + tot(b), 0);
+  return h(
+    "figure",
+    { class: "chart" },
+    h("figcaption", {}, h("span", {}, title, ...(series.length > 1 ? series.map((s2) => h("span", { class: `key ${s2.cls}` }, s2.name)) : [])), h("b", {}, fmtV(total))),
+    svg,
+  );
 }
 
 let chartRange: "24h" | "7d" | "30d" = "24h";
@@ -675,11 +685,11 @@ function usageCharts(runs: Run[]): Node {
     const n = chartRange === "24h" ? 24 : chartRange === "7d" ? 7 : 30;
     const end = Math.floor(Date.now() / step) * step;
     const at = Array.from({ length: n }, (_, i) => end - (n - 1 - i) * step);
-    const bucket = (v: (r: Run) => number) => {
-      const out = at.map((a) => ({ at: a, v: 0 }));
+    const bucket = (vs: ((r: Run) => number)[]) => {
+      const out = at.map((a) => ({ at: a, v: vs.map(() => 0) }));
       for (const r of runs) {
         const i = Math.floor((Math.floor(Date.parse(r.started) / step) * step - at[0]) / step);
-        if (i >= 0 && i < n) out[i].v += v(r);
+        if (i >= 0 && i < n) vs.forEach((v, j) => (out[i].v[j] += v(r)));
       }
       return out;
     };
@@ -693,9 +703,20 @@ function usageCharts(runs: Run[]): Node {
       h(
         "div",
         { class: "charts-row" },
-        barChart(t("Tokens"), bucket((r) => r.input_tokens + r.output_tokens), 480, fmt, lab),
-        barChart(t("Cache"), bucket((r) => r.cache_read + r.cache_write), 480, fmt, lab),
-        barChart(t("Cost"), bucket((r) => r.cost_usd ?? 0), 480, usd, lab),
+        barChart(
+          t("Tokens"),
+          [
+            { name: t("In"), cls: "s1" },
+            { name: t("Out"), cls: "s2" },
+            { name: t("Cache read"), cls: "s3" },
+            { name: t("Cache write"), cls: "s4" },
+          ],
+          bucket([(r) => r.input_tokens, (r) => r.output_tokens, (r) => r.cache_read, (r) => r.cache_write]),
+          960,
+          fmt,
+          lab,
+        ),
+        barChart(t("Cost"), [{ name: t("Cost"), cls: "s1" }], bucket([(r) => r.cost_usd ?? 0]), 480, usd, lab),
       ),
     );
   };
@@ -1827,7 +1848,8 @@ async function recordsPage() {
       const failed = xs.filter((r) => r.status !== "ok").length;
       const lat = xs.filter((r) => r.latency_ms);
       return [
-        failed ? badge(`${t("failed")} ${failed}`) : "",
+        // Succeeded out of all, green when every run succeeded; otherwise the failures out of all, red.
+        failed ? h("span", { class: "badge t-err" }, `${failed}/${xs.length}`) : h("span", { class: "badge t-ok" }, `${xs.length}/${xs.length}`),
         num(lat.length ? ms(Math.round(sum(lat, (r) => r.latency_ms ?? 0) / lat.length)) : "—"),
         num(fmt(sum(xs, (r) => r.input_tokens))),
         num(fmt(sum(xs, (r) => r.output_tokens))),
@@ -1865,14 +1887,14 @@ async function recordsPage() {
         const tr = h(
           "tr",
           { class: "grow", onclick: () => (isOpen ? open.delete(k) : open.add(k), draw()) },
-          h("td", { colspan: "5" }, h("span", { class: "caret" }, isOpen ? "▾" : "▸"), " ", h("b", {}, label(k, xs)), " ", h("span", {}, `${xs.length} ${t("runs")}`)),
+          h("td", { colspan: "5" }, h("span", { class: "caret" }, isOpen ? "▾" : "▸"), " ", h("b", {}, label(k, xs))),
           h("td", {}, totals(xs)[0]),
           ...totals(xs).slice(1),
         );
         body.append(tr, ...(isOpen ? xs.map(runRow) : []));
       }
     }
-    const foot = h("tfoot", {}, h("tr", {}, h("td", { colspan: "5" }, h("b", {}, `${fmt(rows.length)} ${t("runs")}`)), h("td", {}, totals(rows)[0]), ...totals(rows).slice(1)));
+    const foot = h("tfoot", {}, h("tr", {}, h("td", { colspan: "5" }, h("b", {}, t("Total"))), h("td", {}, totals(rows)[0]), ...totals(rows).slice(1)));
     const grouping = h("div", { class: "seg" }, ...["scan", "model", "phase", "profile", "day", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
     wrap.replaceChildren(
       h("div", { class: "records-bar" }, grouping),
