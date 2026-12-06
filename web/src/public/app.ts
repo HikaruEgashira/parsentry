@@ -2088,7 +2088,7 @@ async function harnessPage() {
                   num(p.priority),
                   num(p.max_concurrent),
                   h("span", { title: x?.last_error ?? "" }, badge(tripped ? "failover" : "ok"), tripped ? h("span", { class: "sub" }, ` until ${new Date(x.open_until * 1000).toLocaleTimeString()}`) : x?.fails ? h("span", { class: "sub" }, ` ${x.fails} recent failures`) : ""),
-                  h("code", {}, p.command),
+                  h("div", {}, h("code", {}, p.command), hs.warnings?.[p.name] ? h("div", { class: "sub" }, hs.warnings[p.name]) : ""),
                 ];
               }),
             )

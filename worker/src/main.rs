@@ -571,7 +571,11 @@ fn real_main() -> Result<()> {
             std::fs::create_dir_all(&workdir)?;
             let drive = harness || agent.is_some();
             let profiles = if drive {
-                harness::profiles(agent.as_deref())?
+                let ps = harness::profiles(agent.as_deref())?;
+                for w in ps.iter().filter_map(harness::command_problem) {
+                    eprintln!("warning: {w}");
+                }
+                ps
             } else {
                 vec![]
             };
@@ -794,6 +798,10 @@ fn real_main() -> Result<()> {
         Cmd::Harness { json } => {
             let store = store::Store::open_default()?;
             let profiles = harness::profiles(None).unwrap_or_default();
+            let warnings: std::collections::HashMap<_, _> = profiles
+                .iter()
+                .filter_map(|p| Some((p.name.clone(), harness::command_problem(p)?)))
+                .collect();
             let srt = sandbox::locate();
             let sandbox_json = match &srt {
                 Ok(p) => {
@@ -804,7 +812,7 @@ fn real_main() -> Result<()> {
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({ "config": harness::config_path(), "configured": harness::config_path().is_file(), "language": harness::configured_language().unwrap_or_else(|| "en".into()), "profiles": profiles, "sandbox": sandbox_json })
+                    serde_json::json!({ "config": harness::config_path(), "configured": harness::config_path().is_file(), "language": harness::configured_language().unwrap_or_else(|| "en".into()), "profiles": profiles, "warnings": warnings, "sandbox": sandbox_json })
                 );
                 return Ok(());
             }
@@ -818,6 +826,9 @@ fn real_main() -> Result<()> {
                 Err(e) => println!("sandbox: missing — {e:#}"),
             }
             for p in profiles {
+                if let Some(w) = warnings.get(&p.name) {
+                    println!("warning: {w}");
+                }
                 let open = store.profile_open_until(&p.name)?;
                 println!(
                     "{:<10} prio={} max={} {}  {}",

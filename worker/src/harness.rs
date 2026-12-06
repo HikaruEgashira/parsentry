@@ -110,6 +110,56 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
 pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'"#;
 pub const CODEX_COMMAND: &str = "codex exec --json --sandbox danger-full-access -";
 
+/// Why a profile cannot work inside srt, with the command to use instead. Only `claude` and
+/// `codex` are checked: any other program is the user's own.
+pub fn command_problem(p: &Profile) -> Option<String> {
+    let words = shell_words(&p.command);
+    let prog = words.first()?.rsplit('/').next()?;
+    let has = |flag: &str| words.iter().any(|w| w == flag);
+    let (why, fix) = match prog {
+        "claude" => {
+            let settings = words
+                .iter()
+                .position(|w| w == "--settings")
+                .and_then(|i| words.get(i + 1))
+                .and_then(|s| serde_json::from_str::<Value>(s).ok());
+            let ok = settings.is_some_and(|v| {
+                v["sandbox"]["enabled"] == false
+                    && ["Read", "Glob", "Grep", "Bash"].iter().all(|t| {
+                        v["permissions"]["allow"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|x| x == t))
+                    })
+            });
+            if ok {
+                return None;
+            }
+            (
+                "without --settings that disables Claude's own sandbox and allows Read, Glob, Grep and Bash, Claude Code refuses to read the scan inputs and to run `parsentry broadcast` inside srt",
+                CLAUDE_COMMAND,
+            )
+        }
+        "codex" => {
+            let sandbox_off = has("--dangerously-bypass-approvals-and-sandbox")
+                || words
+                    .windows(2)
+                    .any(|w| (w[0] == "--sandbox" || w[0] == "-s") && w[1] == "danger-full-access");
+            if sandbox_off {
+                return None;
+            }
+            (
+                "Codex's own sandbox cannot nest inside srt (`sandbox_apply: Operation not permitted`)",
+                CODEX_COMMAND,
+            )
+        }
+        _ => return None,
+    };
+    Some(format!(
+        "profile `{}` cannot work inside srt: {why}. Use `command: {fix}`",
+        p.name
+    ))
+}
+
 pub fn detected() -> Vec<Profile> {
     let on_path = |bin: &str| {
         std::env::var_os("PATH")
@@ -895,6 +945,37 @@ mod tests {
         assert_eq!(c.language.as_deref(), Some("ja"));
         let c: HarnessConfig = serde_yaml::from_str("profiles: []\n").unwrap();
         assert_eq!(c.language, None);
+    }
+
+    fn prof(command: &str) -> Profile {
+        Profile {
+            name: "x".into(),
+            command: command.into(),
+            priority: 0,
+            max_concurrent: 4,
+        }
+    }
+
+    #[test]
+    fn warns_for_an_old_claude_command() {
+        let old =
+            prof("claude -p --output-format stream-json --verbose --permission-mode acceptEdits");
+        let m = command_problem(&old).unwrap();
+        assert!(m.contains(CLAUDE_COMMAND), "{m}");
+        assert!(command_problem(&prof(CLAUDE_COMMAND)).is_none());
+        let partial = prof(
+            r#"claude -p --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read"]}}'"#,
+        );
+        assert!(command_problem(&partial).is_some());
+    }
+
+    #[test]
+    fn warns_for_an_old_codex_command() {
+        let m = command_problem(&prof("codex exec --json --full-auto -")).unwrap();
+        assert!(m.contains(CODEX_COMMAND), "{m}");
+        assert!(command_problem(&prof(CODEX_COMMAND)).is_none());
+        assert!(command_problem(&prof("/usr/bin/codex exec -s danger-full-access -")).is_none());
+        assert!(command_problem(&prof("my-agent --full-auto")).is_none());
     }
 
     #[test]
