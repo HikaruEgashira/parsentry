@@ -156,3 +156,8 @@ agent under the harness can write only its task directory, can not read credenti
 proxy: its model API, the scan's `url:` inputs and the `egress:` entries of harness.yaml. Every
 connection and every refused file access is a `guard` row on the scan and on the Sandbox page.
 In skill mode (you are the harness) your own sandbox applies instead.
+
+Each scan run also plants honeytokens, decoy secrets outside every task (after Anthropic's
+[honeytokens research](https://www.anthropic.com/research/honeytokens)). A harness run that reads one
+is stopped at once and its task fails as `honeytoken`. Read only what your prompt names: the inputs, and
+the files in your task directory.

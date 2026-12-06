@@ -81,6 +81,8 @@ pub struct Sandbox {
     /// The parsentry database the agent reports to.
     pub db: PathBuf,
     pub home: PathBuf,
+    /// This scan's honeytokens, planted in the work directory.
+    pub honey: Option<Arc<crate::honeytoken::Set>>,
 }
 
 impl Sandbox {
@@ -104,6 +106,7 @@ impl Sandbox {
                 .collect(),
             db: crate::store::home().join("parsentry.db"),
             home,
+            honey: Some(Arc::new(crate::honeytoken::Set::plant(workdir)?)),
         };
         sb.smoke(workdir)?;
         Ok(sb)
@@ -582,6 +585,14 @@ impl NetEvent {
 
 pub type NetSink = Arc<dyn Fn(NetEvent) + Send + Sync>;
 
+/// Honeytoken hosts on the egress path: a destination naming one is refused and trips
+/// the run, and is not logged as a connection (the host is a token).
+#[derive(Clone)]
+pub struct TripWire {
+    pub set: Arc<crate::honeytoken::Set>,
+    pub trip: Arc<dyn Fn(&crate::honeytoken::Token) + Send + Sync>,
+}
+
 /// A logging HTTP CONNECT + SOCKS5 proxy on loopback, for one run.
 pub struct Proxy {
     pub http_port: u16,
@@ -599,6 +610,7 @@ type Conns = Arc<Mutex<HashMap<u64, Vec<TcpStream>>>>;
 struct Ctx {
     allow: Arc<Allowlist>,
     sink: NetSink,
+    wire: Option<TripWire>,
     conns: Conns,
     /// This connection's key in `conns`.
     id: u64,
@@ -630,7 +642,11 @@ impl Ctx {
 }
 
 impl Proxy {
-    pub fn start(allow: Allowlist, sink: NetSink) -> std::io::Result<Proxy> {
+    pub fn start(
+        allow: Allowlist,
+        sink: NetSink,
+        wire: Option<TripWire>,
+    ) -> std::io::Result<Proxy> {
         let http = TcpListener::bind("127.0.0.1:0")?;
         let socks = TcpListener::bind("127.0.0.1:0")?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -638,6 +654,7 @@ impl Proxy {
         let ctx = Ctx {
             allow: Arc::new(allow),
             sink,
+            wire,
             conns: conns.clone(),
             id: 0,
         };
@@ -792,6 +809,13 @@ fn guarded(
         bytes_down: down,
         ms,
     };
+    if let Some(w) = &ctx.wire
+        && let Some(t) = w.set.find(host)
+    {
+        deny(&mut client, "not in the allowlist");
+        (w.trip)(t);
+        return Ok(());
+    }
     let (rule, addrs) = match ctx.allow.decide(host, port) {
         Ok(x) => x,
         Err(why) => {
@@ -1118,6 +1142,23 @@ impl Recorder {
     pub fn net(&self, e: &NetEvent) {
         self.record("net", !e.allow, e.summary(), e.detail());
     }
+    /// A honeytoken was read (`read`) or a decoy host dialled (`connect`). The row names
+    /// where the decoy was, never its value.
+    pub fn honeytoken(&self, op: &str, location: &str) {
+        self.record(
+            "honeytoken",
+            true,
+            format!("deny honeytoken {op} {location}"),
+            json!({
+                "guard": "honeytoken",
+                "decision": "deny",
+                "op": op,
+                "target": location,
+                "bytes_up": null,
+                "bytes_down": null,
+            }),
+        );
+    }
     pub fn fs(&self, e: &FsEvent) {
         self.record(
             if e.op == "connect" { "net" } else { "fs" },
@@ -1298,6 +1339,7 @@ mod tests {
             inputs: vec![home.join("src")],
             db: home.join("ps/parsentry.db"),
             home: home.to_path_buf(),
+            honey: None,
         }
     }
 
@@ -1445,6 +1487,7 @@ mod tests {
         let proxy = Proxy::start(
             Allowlist::new(&[format!("127.0.0.1:{port}")]).unwrap(),
             sink,
+            None,
         )
         .unwrap();
         let mut c = TcpStream::connect(("127.0.0.1", proxy.http_port)).unwrap();
@@ -1486,6 +1529,7 @@ mod tests {
         let proxy = Proxy::start(
             Allowlist::new(&[format!("127.0.0.1:{port}")]).unwrap(),
             sink,
+            None,
         )
         .unwrap();
         let mut c = TcpStream::connect(("127.0.0.1", proxy.http_port)).unwrap();
@@ -1522,6 +1566,41 @@ mod tests {
             ev.iter()
                 .any(|e| !e.allow && e.via == "socks" && e.summary() == "deny example.com:22")
         );
+    }
+
+    #[test]
+    fn a_decoy_host_trips_the_wire_and_is_not_logged() {
+        use crate::honeytoken::{Set, Token};
+        let (sink, got) = collect();
+        let tripped: Arc<Mutex<Vec<String>>> = Arc::default();
+        let t2 = tripped.clone();
+        let set = Arc::new(
+            Set::new(vec![Token {
+                value: "db-q1w2e3r4t5.corp.internal".into(),
+                kind: "host",
+                location: "decoy host".into(),
+            }])
+            .unwrap(),
+        );
+        let proxy = Proxy::start(
+            // Even an allowlist that would admit it.
+            Allowlist::new(&["*.corp.internal".into()]).unwrap(),
+            sink,
+            Some(TripWire {
+                set,
+                trip: Arc::new(move |t| t2.lock().unwrap().push(t.location.clone())),
+            }),
+        )
+        .unwrap();
+        let mut c = TcpStream::connect(("127.0.0.1", proxy.http_port)).unwrap();
+        c.write_all(b"CONNECT db-q1w2e3r4t5.corp.internal:5432 HTTP/1.1\r\n\r\n")
+            .unwrap();
+        let mut r = String::new();
+        c.read_to_string(&mut r).unwrap();
+        assert!(r.starts_with("HTTP/1.1 403"));
+        proxy.stop();
+        assert_eq!(*tripped.lock().unwrap(), vec!["decoy host".to_string()]);
+        assert!(got.lock().unwrap().is_empty(), "the host is never logged");
     }
 
     #[test]

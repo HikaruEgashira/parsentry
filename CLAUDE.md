@@ -57,6 +57,8 @@ finding の規則と要件評価は `worker/src/findings.rs`。期待 pass の�
 - TLC jar は固定版 (`tlc::TLA2TOOLS_SHA256`) を検証してから使う
 - エージェントの実行は必ず sandbox-runtime (`srt`) の中 (`worker/src/sandbox.rs`)。無効化オプションは作らない。srt が無い・動かないならエージェントを起動する前に失敗する。
   ネットワークは run ごとのログ付きプロキシ (許可リスト = モデル API + `url:` 入力 + harness.yaml の `egress:`) だけ、判定と拒否は `guard` activity に残す
+- ハニートークン (`worker/src/honeytoken.rs`) はスキャン実行ごとに作り直し、値は store の `honeytokens` だけに置く
+  (API・プロンプト・レポート・activity に出さない)。読まれたら run の process group を即 kill し、再試行しない
 - 脅威モデル内のパスは `model::safe_rel` で作業ディレクトリ外を拒否する
 - Web: loopback 以外での listen を拒否、Host を loopback に限定 (DNS rebinding)、状態を変える要求は
   `x-parsentry: 1` ヘッダ必須 (CSRF)、`-` で始まる入力を拒否、ハーネスのコマンドは要求から受け取らない、
