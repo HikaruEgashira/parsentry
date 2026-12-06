@@ -37,7 +37,7 @@ export function configFromEnv(env = process.env): Config {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Files under a scan's work directory the API may serve. */
 const SERVABLE =
-  /^(report\.md|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
+  /^(report\.md|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -97,10 +97,19 @@ export function createServer(cfg: Config) {
     }
     return db;
   };
+  // An older worker may not have created every table yet: treat a missing table as empty.
+  const safe = <T>(f: () => T, empty: T): T => {
+    try {
+      return f();
+    } catch (e) {
+      if (String(e).includes("no such table")) return empty;
+      throw e;
+    }
+  };
   const all = <T>(sql: string, params: Record<string, string | number | null> = {}): T[] =>
-    (conn()?.query(sql).all(params) as T[]) ?? [];
+    safe(() => (conn()?.query(sql).all(params) as T[]) ?? [], []);
   const one = <T>(sql: string, params: Record<string, string | number | null> = {}): T | null =>
-    (conn()?.query(sql).get(params) as T | null) ?? null;
+    safe(() => (conn()?.query(sql).get(params) as T | null) ?? null, null);
 
   const scanView = (r: ScanRow) => {
     // A worker that died without recording its end shows as stopped, not running forever.
@@ -187,11 +196,12 @@ export function createServer(cfg: Config) {
     const row = one<ScanRow>("SELECT * FROM scans WHERE id = $id", { id });
     if (!row) return json({ error: "not found" }, 404);
     const wd = row.workdir;
-    const [model, findings, evaluation, check] = await Promise.all([
+    const [model, findings, evaluation, check, frameworks] = await Promise.all([
       readJson(join(wd, "model/threat-model.json")),
       readJson(join(wd, "findings.json")),
       readJson(join(wd, "evaluation.json")),
       readJson(join(wd, "check.json")),
+      readJson(join(wd, "frameworks.json")),
     ]);
     const tasks = all("SELECT * FROM tasks WHERE scan = $id ORDER BY phase, id", { id });
     const feedback = all("SELECT finding, verdict, note FROM feedback WHERE scan = $id", { id });
@@ -199,7 +209,7 @@ export function createServer(cfg: Config) {
       "SELECT id, task, phase, profile, model, started, ended, latency_ms, status, input_tokens, output_tokens, cache_read, cache_write, cost_usd, error FROM runs WHERE scan = $id ORDER BY id",
       { id },
     );
-    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback });
+    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback, frameworks });
   }
 
   async function serveFile(id: string, rel: string): Promise<Response> {
@@ -382,6 +392,16 @@ export function createServer(cfg: Config) {
         );
       }),
       "/api/harness": guard(harness),
+      "/api/frameworks": guard(async () => {
+        const p = Bun.spawn([cfg.bin, "frameworks", "--json"], { stdout: "pipe", stderr: "ignore" });
+        const out = await new Response(p.stdout).text();
+        await p.exited;
+        try {
+          return json(JSON.parse(out));
+        } catch {
+          return json([]);
+        }
+      }),
       "/api/drafts": guard(() =>
         json(
           all<{ inputs: string; signals: string }>("SELECT * FROM drafts ORDER BY status = 'draft' DESC, score DESC LIMIT 300").map((d) => ({

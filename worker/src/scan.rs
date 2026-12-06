@@ -29,6 +29,8 @@ pub struct Scan {
     pub rerun: String,
     /// `en` | `ja`: language of agent-written text and the report.
     pub lang: String,
+    /// Frameworks the evaluation is mapped onto.
+    pub frameworks: Vec<crate::frameworks::Framework>,
     pub fetch_tlc: bool,
     pub tlc_timeout: Duration,
     pub events: Events,
@@ -144,7 +146,8 @@ impl Scan {
                     errors: &errors,
                     previous: prev.is_file().then_some(prev.as_path()),
                     rerun: &self.rerun,
-                }) + &self.extra();
+                }) + &crate::frameworks::prompt_section(&self.frameworks)
+                    + &self.extra();
                 self.events.emit(
                     "phase",
                     serde_json::json!({ "phase": "model", "errors": errors }),
@@ -298,6 +301,11 @@ impl Scan {
             }
         }
         let results = findings::evaluate(&model, &check.runs, &all);
+        let fw = crate::frameworks::evaluate(&self.frameworks, &model, &results);
+        std::fs::write(
+            self.p("frameworks.json"),
+            serde_json::to_string_pretty(&fw)?,
+        )?;
         let version = env!("CARGO_PKG_VERSION");
         let now = now_rfc3339();
         let previous: Option<Vec<Finding>> =
@@ -313,14 +321,16 @@ impl Scan {
         )?;
         std::fs::write(
             self.p("evaluation-log.yaml"),
-            serde_yaml::to_string(&report::evaluation_log(&model, &results, version, &now))?,
+            serde_yaml::to_string(&report::evaluation_log(
+                &model, &results, &fw, version, &now,
+            ))?,
         )?;
-        let md = report::markdown(&model, &results, &all, previous.as_deref(), &self.lang);
+        let md = report::markdown(&model, &results, &all, previous.as_deref(), &fw, &self.lang);
         std::fs::write(self.p("report.md"), &md)?;
         for f in &all {
             self.events.emit("finding", serde_json::to_value(f)?);
         }
-        let worst = report::evaluation_log(&model, &results, version, &now)["result"]
+        let worst = report::evaluation_log(&model, &results, &fw, version, &now)["result"]
             .as_str()
             .unwrap_or("")
             .to_string();

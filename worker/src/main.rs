@@ -3,6 +3,7 @@
 mod discover;
 mod events;
 mod findings;
+mod frameworks;
 mod harness;
 mod input;
 mod model;
@@ -33,7 +34,9 @@ enum Cmd {
     /// Run a scan. By default print the next phase's prompt for the calling agent
     /// (agent-skill mode). With --harness, drive the local harness pool until complete.
     Scan {
-        /// Inputs: paths (files or directories), owner/repo, or git URLs. Mix freely.
+        /// Inputs: paths (files or directories), owner/repo, git URLs, and frameworks to
+        /// evaluate against — `framework:SOC2` (built-ins: SOC2, ISO42001, FedRAMP, SLSA, SCS,
+        /// NIST-800-207, METI-SMS, or `framework:all`) or a framework catalog YAML file. Mix freely.
         #[arg(required = true)]
         inputs: Vec<String>,
         /// Work directory holding the scan state (default: user cache dir).
@@ -102,6 +105,11 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// List the built-in frameworks (use them as scan inputs: `framework:<id>`).
+    Frameworks {
+        #[arg(long)]
+        json: bool,
+    },
     /// Show the harness profiles parsentry would use, and their health.
     Harness {
         #[arg(long)]
@@ -132,6 +140,8 @@ fn real_main() -> Result<()> {
             fail_on_error,
         } => {
             let workdir = workdir.unwrap_or_else(|| scan::default_workdir(&inputs));
+            // Frameworks are inputs too: `framework:<id>` or a catalog file.
+            let (fws, inputs_for_corpus) = frameworks::from_inputs(&inputs)?;
             std::fs::create_dir_all(&workdir)?;
             let drive = harness || agent.is_some();
             let profiles = if drive {
@@ -155,11 +165,12 @@ fn real_main() -> Result<()> {
             store.upsert_scan(&scan_id, &workdir, &inputs)?;
             store.set_lang(&scan_id, &lang)?;
             let s = scan::Scan {
-                inputs,
+                inputs: inputs_for_corpus,
                 events: events::Events::new(Some(store.clone()), scan_id.clone(), json),
                 workdir,
                 rerun,
                 lang,
+                frameworks: fws,
                 fetch_tlc: fetch_tlc || drive,
                 tlc_timeout: Duration::from_secs(tlc_timeout),
             };
@@ -238,8 +249,8 @@ fn real_main() -> Result<()> {
                 min_score,
                 limit,
             };
-            let found = discover::discover(&opts, &mut |l| eprintln!("{l}"));
             let store = store::Store::open_default()?;
+            let found = discover::discover(&opts, &mut |l| eprintln!("{l}"));
             let (new, updated) = discover::save(&store, &found)?;
             if json {
                 println!(
@@ -257,6 +268,22 @@ fn real_main() -> Result<()> {
                     "{} candidates ({new} new drafts, {updated} refreshed)",
                     found.len()
                 );
+            }
+            Ok(())
+        }
+        Cmd::Frameworks { json } => {
+            let all = frameworks::builtin();
+            if json {
+                println!("{}", serde_json::to_string(&all)?);
+            } else {
+                for f in all {
+                    println!(
+                        "framework:{:<14} {} ({} criteria)",
+                        f.id,
+                        f.title,
+                        f.criteria.len()
+                    );
+                }
             }
             Ok(())
         }

@@ -101,6 +101,7 @@ fn rule_description(rule: &str) -> &'static str {
 pub fn evaluation_log(
     model: &ThreatModel,
     results: &[RequirementResult],
+    frameworks: &[crate::frameworks::CriterionResult],
     version: &str,
     now: &str,
 ) -> Value {
@@ -143,7 +144,32 @@ pub fn evaluation_log(
         },
         "result": worst(results.iter().map(|r| r.result.as_str())),
         "evaluations": evaluations,
+        // Per framework: each criterion takes the worst result of the requirements mapped to it.
+        "frameworks": frameworks_json(frameworks),
     })
+}
+
+pub fn worst_of<'a>(it: impl Iterator<Item = &'a str>) -> &'static str {
+    worst(it)
+}
+
+fn frameworks_json(fr: &[crate::frameworks::CriterionResult]) -> Value {
+    let mut by: BTreeMap<&str, Vec<&crate::frameworks::CriterionResult>> = BTreeMap::new();
+    for r in fr {
+        by.entry(r.framework.as_str()).or_default().push(r);
+    }
+    Value::Array(
+        by.into_iter()
+            .map(|(f, rs)| {
+                json!({
+                    "framework": f,
+                    "addressed": rs.iter().filter(|r| r.result != "Not Addressed").count(),
+                    "criteria": rs.len(),
+                    "results": rs.iter().map(|r| json!({ "criterion": r.criterion, "title": r.title, "result": r.result, "requirements": r.requirements })).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
 }
 
 /// Gemara orders results Failed > Needs Review > Not Run > Passed.
@@ -165,9 +191,34 @@ pub fn markdown(
     results: &[RequirementResult],
     findings: &[Finding],
     previous: Option<&[Finding]>,
+    frameworks: &[crate::frameworks::CriterionResult],
     lang: &str,
 ) -> String {
-    let s = markdown_en(model, results, findings, previous);
+    let mut s = markdown_en(model, results, findings, previous);
+    if !frameworks.is_empty() {
+        s += "\n## Frameworks\n\n| Framework | Addressed | Passed | Failed | Needs Review | Not Addressed criteria |\n|---|---|---|---|---|---|\n";
+        let mut by: BTreeMap<&str, Vec<&crate::frameworks::CriterionResult>> = BTreeMap::new();
+        for r in frameworks {
+            by.entry(r.framework.as_str()).or_default().push(r);
+        }
+        for (f, rs) in by {
+            let n = |x: &str| rs.iter().filter(|r| r.result == x).count();
+            let gaps: Vec<&str> = rs
+                .iter()
+                .filter(|r| r.result == "Not Addressed")
+                .map(|r| r.criterion.as_str())
+                .collect();
+            s += &format!(
+                "| {f} | {}/{} | {} | {} | {} | {} |\n",
+                rs.len() - gaps.len(),
+                rs.len(),
+                n("Passed"),
+                n("Failed"),
+                n("Needs Review"),
+                gaps.join(", ")
+            );
+        }
+    }
     if lang == "ja" { localize_ja(&s) } else { s }
 }
 
@@ -196,6 +247,10 @@ fn localize_ja(s: &str) -> String {
             "## 脅威\n\n| 脅威 | 深刻度 | STRIDE | 性質 |",
         ),
         ("## Changes since the previous run", "## 前回からの変化"),
+        (
+            "## Frameworks\n\n| Framework | Addressed | Passed | Failed | Needs Review | Not Addressed criteria |",
+            "## フレームワーク\n\n| フレームワーク | 対応済み | 適合 | 不適合 | 要確認 | 未対応の基準 |",
+        ),
         ("- new: ", "- 新規: "),
         ("- resolved: ", "- 解消: "),
         ("- unchanged: ", "- 変化なし: "),

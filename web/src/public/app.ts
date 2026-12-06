@@ -69,6 +69,7 @@ type Detail = {
   tasks: Task[];
   runs: Run[];
   feedback: { finding: string; verdict: string; note: string }[];
+  frameworks: { framework: string; criterion: string; title: string; result: string; requirements: string[] }[] | null;
 };
 
 import logo from "./logo.svg" with { type: "text" };
@@ -195,6 +196,12 @@ pass: "合格",
 "Scan candidates found from your local repositories and GitHub. Start the ones worth scanning.": "手元のリポジトリと GitHub から見つけたスキャン候補です。スキャンするものを開始してください。",
 "Discovering…": "探索中…",
 "Candidate": "候補",
+"Frameworks": "フレームワーク",
+"frameworks": "フレームワーク",
+"Criterion": "基準",
+"addressed": "件に対応",
+"Not Addressed": "未対応",
+"No frameworks were given as inputs. Add framework:<id> to the inputs.": "入力にフレームワークがありません。framework:<id> を入力に加えてください。",
 "Confirm": "確認済みにする",
 "False positive": "誤検知",
 "Clear": "取り消し",
@@ -249,7 +256,7 @@ const TONE: Record<string, string> = {
   Failed: "t-err", error: "t-err", failed: "t-err", critical: "t-err", high: "t-err", violation: "t-err",
   "Needs Review": "t-warn", warning: "t-warn", medium: "t-warn", waiting: "t-warn", failover: "t-warn", stopped: "t-warn", canceled: "t-muted",
   Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
-  running: "t-info", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
+  running: "t-info", "Not Addressed": "t-warn", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
 };
 const badge = (s: string | null | undefined) => h("span", { class: `badge ${TONE[s ?? ""] ?? "t-muted"}` }, s ? t(s) : "—");
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
@@ -367,12 +374,21 @@ async function dashboard() {
   const dir = h("input", { type: "file", multiple: true });
   dir.setAttribute("webkitdirectory", "");
   const submit = h("button", { class: "btn", type: "submit" }, t("Start scan"));
+  // Frameworks are scan inputs (framework:<id>), so they are part of what is scanned.
+  const fwBox = h("div", { style: "display:flex;flex-wrap:wrap;gap:6px 14px" });
+  api<{ id: string; title: string }[]>("/api/frameworks").then((fs) =>
+    fwBox.replaceChildren(
+      ...fs.map((f) => h("label", { style: "display:flex;gap:5px;align-items:center;margin:0;font-weight:400", title: f.title }, h("input", { type: "checkbox", name: "fw", value: f.id, checked: true }), f.id)),
+    ),
+  ).catch(() => {});
   const form = h(
     "form",
     { class: "card-b" },
     h("p", { class: "sub", style: "margin:0" }, t("Anything that describes the system: controls, specs, design docs (md, docx, pptx, pdf), IaC, CI, API definitions, repositories. Runs on this machine with your local harness.")),
     h("label", {}, t("Paths or repositories, one per line")),
     inputs,
+    h("label", {}, t("Frameworks")),
+    fwBox,
     h("label", {}, t("Files")),
     files,
     h("label", {}, t("Folder")),
@@ -385,7 +401,8 @@ async function dashboard() {
     submit.disabled = true;
     err.textContent = "";
     const fd = new FormData();
-    fd.set("inputs", inputs.value);
+    const fws = [...fwBox.querySelectorAll<HTMLInputElement>("input[name=fw]:checked")].map((c) => `framework:${c.value}`);
+    fd.set("inputs", [inputs.value, ...fws].join("\n"));
     fd.set("lang", lang);
     for (const f of [...(files.files ?? []), ...(dir.files ?? [])]) fd.append("files", f, (f as any).webkitRelativePath || f.name);
     try {
@@ -497,7 +514,7 @@ async function scanPage(id: string) {
       sessions: d.tasks.length || undefined,
       threats: d.model?.threats?.length,
     };
-    const tabs = ["overview", "findings", "sessions", "threats", "spec", "activity", "outputs"];
+    const tabs = ["overview", "frameworks", "findings", "sessions", "threats", "spec", "activity", "outputs"];
     body.replaceChildren(
       h(
         "div",
@@ -516,6 +533,8 @@ async function scanPage(id: string) {
         return overview(d);
       case "findings":
         return findingsView(d, id, refresh);
+      case "frameworks":
+        return frameworksView(d);
       case "sessions":
         return sessionsView();
       case "threats":
@@ -665,6 +684,27 @@ function overview(d: Detail): Node {
         table([t("Requirement"), t("Result"), t("Why")], d.evaluation.map((r) => [h("div", {}, h("b", { class: "mono" }, r.requirement), h("div", {}, r.text)), badge(r.result), h("span", { class: "sub" }, r.reasons.join("; "))])),
       ),
     ),
+  );
+}
+
+function frameworksView(d: Detail): Node {
+  const fr = d.frameworks ?? [];
+  if (!fr.length) return h("div", { class: "card empty" }, t("No frameworks were given as inputs. Add framework:<id> to the inputs."));
+  const by = new Map<string, typeof fr>();
+  for (const r of fr) by.set(r.framework, [...(by.get(r.framework) ?? []), r]);
+  return h(
+    "div",
+    { class: "grid" },
+    ...[...by].map(([f, rs]) => {
+      const addressed = rs.filter((r) => r.result !== "Not Addressed").length;
+      return card(
+        h("span", {}, f, h("span", { class: "sub" }, `  ${addressed}/${rs.length} ${t("addressed")}`)),
+        table(
+          [t("Criterion"), t("Result"), t("Requirements")],
+          rs.map((r) => [h("div", {}, h("b", { class: "mono" }, r.criterion), " ", h("span", {}, r.title)), badge(r.result), h("span", { class: "mono sub" }, r.requirements.join(", ") || "—")]),
+        ),
+      );
+    }),
   );
 }
 

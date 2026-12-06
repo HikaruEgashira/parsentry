@@ -1,0 +1,19 @@
+id: NIST-800-207
+title: NIST SP 800-207 Zero Trust Architecture — tenets (§2.1)
+version: "2020"
+url: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-207.pdf
+criteria:
+  - id: "T1"
+    title: "All data sources and computing services are resources"
+  - id: "T2"
+    title: "All communication is secured regardless of network location"
+  - id: "T3"
+    title: "Access to individual resources is granted per session"
+  - id: "T4"
+    title: "Access is determined by dynamic policy including identity, device and behaviour"
+  - id: "T5"
+    title: "The integrity and security posture of all owned assets is monitored"
+  - id: "T6"
+    title: "Authentication and authorisation are dynamic and strictly enforced before access"
+  - id: "T7"
+    title: "Information about assets, infrastructure and communications is collected to improve posture"

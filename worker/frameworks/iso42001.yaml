@@ -1,0 +1,23 @@
+id: ISO42001
+title: ISO/IEC 42001:2023 AI management system (Annex A control objectives)
+version: "2023"
+url: https://www.iso.org/standard/42001
+criteria:
+  - id: "A.2"
+    title: "Policies related to AI"
+  - id: "A.3"
+    title: "Internal organisation — roles, responsibilities and reporting of concerns"
+  - id: "A.4"
+    title: "Resources for AI systems — data, tooling, computing, people"
+  - id: "A.5"
+    title: "Assessing impacts of AI systems on individuals, groups and society"
+  - id: "A.6"
+    title: "AI system life cycle — objectives, design, verification, deployment, operation, monitoring"
+  - id: "A.7"
+    title: "Data for AI systems — acquisition, quality, provenance, preparation"
+  - id: "A.8"
+    title: "Information for interested parties of AI systems"
+  - id: "A.9"
+    title: "Use of AI systems — responsible use, intended use, human oversight"
+  - id: "A.10"
+    title: "Third-party and customer relationships for AI"

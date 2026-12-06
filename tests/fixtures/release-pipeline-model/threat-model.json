@@ -34,7 +34,12 @@
       "source": {
         "artifact": "release-pipeline/docs/controls.md",
         "locator": "RP-01"
-      }
+      },
+      "mappings": [
+        "SOC2:CC6.1",
+        "FedRAMP:AC-6",
+        "NIST-800-207:T6"
+      ]
     },
     {
       "id": "RP-01.02",
@@ -42,7 +47,12 @@
       "source": {
         "artifact": "release-pipeline/docs/controls.md",
         "locator": "RP-01"
-      }
+      },
+      "mappings": [
+        "SOC2:CC8.1",
+        "FedRAMP:CM-3",
+        "SLSA:Build-L2"
+      ]
     },
     {
       "id": "RP-02.01",
@@ -50,7 +60,11 @@
       "source": {
         "artifact": "release-pipeline/docs/controls.md",
         "locator": "RP-02"
-      }
+      },
+      "mappings": [
+        "SOC2:CC7.1",
+        "FedRAMP:CM-6"
+      ]
     },
     {
       "id": "RP-03.01",
@@ -58,7 +72,11 @@
       "source": {
         "artifact": "release-pipeline/docs/controls.md",
         "locator": "RP-03"
-      }
+      },
+      "mappings": [
+        "SOC2:C1",
+        "FedRAMP:SC-28"
+      ]
     }
   ],
   "threats": [

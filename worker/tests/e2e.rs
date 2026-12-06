@@ -50,6 +50,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
         .arg("--agent")
         .arg(r.join("tests/fixtures/fake-agent.sh"))
         .arg(r.join("examples/release-pipeline"))
+        .args(["framework:SOC2", "framework:SLSA"])
         .env(
             "FIXTURE_MODEL",
             r.join("tests/fixtures/release-pipeline-model"),
@@ -110,7 +111,29 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     };
     assert_eq!(res("RP-01.02"), "Failed");
     assert_eq!(res("RP-03.01"), "Needs Review");
-    for f in ["findings.sarif.json", "evaluation-log.yaml", "report.md"] {
+    // Frameworks given as inputs: criteria take the worst mapped result; unmapped ones are gaps.
+    let fw: Vec<serde_json::Value> = serde_json::from_str(&read("frameworks.json")).unwrap();
+    let crit = |f: &str, c: &str| {
+        fw.iter()
+            .find(|x| x["framework"] == f && x["criterion"] == c)
+            .unwrap()["result"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(crit("SOC2", "CC8.1"), "Failed");
+    assert_eq!(crit("SLSA", "Build-L2"), "Failed");
+    assert_eq!(crit("SLSA", "Build-L3"), "Not Addressed");
+    assert!(
+        !fw.iter().any(|x| x["framework"] == "FedRAMP"),
+        "only the frameworks given as inputs"
+    );
+    for f in [
+        "findings.sarif.json",
+        "evaluation-log.yaml",
+        "report.md",
+        "frameworks.json",
+    ] {
         assert!(work.path().join(f).is_file(), "{f}");
     }
 

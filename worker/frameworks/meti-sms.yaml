@@ -1,0 +1,25 @@
+id: METI-SMS
+title: システム管理基準 (経済産業省) — 運用・保守の管理活動
+version: "令和5年"
+url: https://www.meti.go.jp/policy/netsecurity/sys-kansa/
+criteria:
+  - id: "II.2.7"
+    title: "変更管理"
+  - id: "II.5.1"
+    title: "運用管理"
+  - id: "II.5.2"
+    title: "運用の継続計画"
+  - id: "II.5.3"
+    title: "アクセス管理"
+  - id: "II.5.4"
+    title: "構成管理"
+  - id: "II.5.5"
+    title: "インシデント管理"
+  - id: "II.5.7"
+    title: "監視とログ管理"
+  - id: "II.5.8"
+    title: "バックアップと復旧"
+  - id: "II.8"
+    title: "外部サービス管理"
+  - id: "II.9"
+    title: "事業継続管理"
