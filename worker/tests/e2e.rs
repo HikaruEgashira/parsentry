@@ -12,11 +12,17 @@ fn root() -> PathBuf {
 
 fn bin() -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_parsentry"));
-    // Isolate the local state database per test process.
-    c.env(
-        "PARSENTRY_HOME",
-        std::env::temp_dir().join(format!("parsentry-e2e-{}", std::process::id())),
-    );
+    // Isolate the local state database per test. Tests run concurrently on threads of one
+    // process, so a per-process home let them share the database (and the harness circuit
+    // breaker of the `agent` profile), which made scans fail intermittently under CI load.
+    thread_local! {
+        static HOME: PathBuf = {
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::env::temp_dir().join(format!("parsentry-e2e-{}-{n}", std::process::id()))
+        };
+    }
+    HOME.with(|h| c.env("PARSENTRY_HOME", h));
     c
 }
 
