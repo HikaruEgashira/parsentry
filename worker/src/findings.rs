@@ -147,7 +147,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                             String::new()
                         } else {
                             format!(
-                                " The design therefore cannot satisfy: {}.",
+                                " It therefore cannot satisfy: {}.",
                                 req_text.join("; ")
                             )
                         },

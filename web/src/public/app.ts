@@ -237,6 +237,8 @@ pass: "合格",
 "Note for future scans": "次回以降のスキャンへのメモ"
 };
 let lang: "en" | "ja" = (() => {
+  const q = new URLSearchParams(location.search).get("lang");
+  if (q === "en" || q === "ja") return q;
   try {
     const v = localStorage.getItem("parsentry-lang");
     if (v === "en" || v === "ja") return v;
@@ -325,7 +327,7 @@ const ICONS: Record<string, string> = {
   harness: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>',
 };
 function nav(active: string) {
-  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/records", t("Records"), "records"], ["/harness", t("Harness"), "harness"]];
+  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/discovery", t("Discovery"), "discovery"], ["/records", t("Records"), "records"], ["/harness", t("Harness"), "harness"]];
   const n = document.getElementById("nav")!;
   n.replaceChildren(
     ...items.map(([href, label, icon]) => {
@@ -491,7 +493,8 @@ async function dashboard() {
 // ---- scan detail ------------------------------------------------------------
 
 async function scanPage(id: string) {
-  let tab = "overview";
+  // Deep links: /scans/<id>?tab=assets
+  let tab = new URLSearchParams(location.search).get("tab") ?? "overview";
   let session: string | null = null;
   let d: Detail;
   const activity: Activity[] = [];
@@ -534,7 +537,7 @@ async function scanPage(id: string) {
           [t("Agent runs"), `${d.runs.length} · ${fmt(tokens)} tok · ${usd(cost)}`],
         ] as [string, Child][]).map(([l, v]) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v", style: "font-size:15px" }, v))),
       ),
-      s.message ? h("p", { class: "err-msg" }, s.message) : null,
+      s.message ? h("p", { class: "err-msg" }, s.message) : "",
     );
     const counts: Record<string, number | undefined> = {
       findings: d.findings?.length,
@@ -635,6 +638,13 @@ async function scanPage(id: string) {
   render();
 
   // Live: SSE replay + tail; reconnects resume from the last seq.
+  // ?still renders the current state once (screenshots, printing).
+  if (new URLSearchParams(location.search).has("still")) {
+    const r = await fetch(`/api/scans/${encodeURIComponent(id)}/activity`);
+    if (r.ok) for (const a of (await r.json()) as Activity[]) if (!seen.has(a.seq)) (seen.add(a.seq), activity.push(a));
+    render();
+    return;
+  }
   const es = new EventSource(`/api/scans/${encodeURIComponent(id)}/stream`);
   let pending: ReturnType<typeof setTimeout> | null = null;
   es.addEventListener("activity", (e) => {

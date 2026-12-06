@@ -373,6 +373,9 @@ export function createServer(cfg: Config) {
           return json({ ok: true });
         }),
       },
+      "/api/scans/:id/activity": guard((req) =>
+        json(all(`SELECT ${ACTIVITY_COLS} FROM activity WHERE scan = $id ORDER BY seq LIMIT 5000`, { id: req.params.id })),
+      ),
       "/api/scans/:id/stream": guard((req) => stream(req, req.params.id)),
       "/api/scans/:id/files/*": guard((req) => {
         const rel = decodeURIComponent(new URL(req.url).pathname.split("/files/")[1] ?? "");
