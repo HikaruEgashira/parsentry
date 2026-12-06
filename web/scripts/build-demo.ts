@@ -8,6 +8,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+process.env.NODE_ENV = "production"; // hashed, minified chunks rather than the dev bundle
 import { configFromEnv, createServer } from "../src/server";
 
 const out = resolve(process.argv[2] ?? "dist/demo");
