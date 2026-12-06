@@ -222,6 +222,7 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"Tokens": "トークン",
 "scan": "スキャン",
 "Search scan, task, model, error": "スキャン・タスク・モデル・エラーで検索",
 "All time": "全期間",
@@ -465,8 +466,16 @@ const table = (head: (string | [string, string])[], rows: Child[][]) =>
   );
 const num = (c: Child) => h("td", { class: "num" }, c);
 /** An explanation kept out of the layout: shown on hover or keyboard focus of the mark. */
-const hint = (text: string) =>
-  h("span", { class: "hint", tabindex: "0", "aria-label": text }, h("span", { class: "hint-i", "aria-hidden": "true" }, "?"), h("span", { class: "hint-pop", role: "tooltip" }, text));
+const hint = (text: string) => {
+  const pop = h("span", { class: "hint-pop", role: "tooltip" }, text);
+  // Keep the explanation inside the window when the mark sits near its right edge.
+  const fit = () => requestAnimationFrame(() => {
+    pop.style.left = "0";
+    const over = pop.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+    if (over > 0) pop.style.left = `${-over}px`;
+  });
+  return h("span", { class: "hint", tabindex: "0", "aria-label": text, onmouseenter: fit, onfocus: fit }, h("span", { class: "hint-i", "aria-hidden": "true" }, "?"), pop);
+};
 
 const card = (title: Child, body: Child, action?: Child) =>
   h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", {}, title), action ?? null), body);
@@ -628,6 +637,72 @@ const fail = (x: unknown) => app.replaceChildren(h("p", { class: "err-msg" }, St
 
 // ---- dashboard --------------------------------------------------------------
 
+/** Bars over time, ledger-style: one bar per bucket, hover shows the bucket and its value. */
+function barChart(title: string, buckets: { at: number; v: number }[], width: number, fmtV: (n: number) => string, label: (at: number) => string): Node {
+  const max = Math.max(1, ...buckets.map((b) => b.v));
+  const H = 120;
+  const bw = width / buckets.length;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${H + 18}`);
+  svg.setAttribute("class", "bars");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", title);
+  const el = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    if (text) n.textContent = text;
+    return n;
+  };
+  buckets.forEach((b, i) => {
+    const hgt = b.v ? Math.max(1, (b.v / max) * H) : 0;
+    const r = el("rect", { x: i * bw + bw * 0.15, y: H - hgt, width: Math.max(1, bw * 0.7), height: hgt, rx: 1.5 });
+    r.append(el("title", {}, `${label(b.at)} · ${fmtV(b.v)}`));
+    svg.append(r);
+  });
+  svg.append(el("line", { x1: 0, x2: width, y1: H + 0.5, y2: H + 0.5, class: "axis" }));
+  for (const i of [0, Math.floor(buckets.length / 2), buckets.length - 1]) svg.append(el("text", { x: i * bw + bw / 2, y: H + 14, "text-anchor": i === 0 ? "start" : i === buckets.length - 1 ? "end" : "middle" }, label(buckets[i].at)));
+  const total = buckets.reduce((a, b) => a + b.v, 0);
+  return h("figure", { class: "chart" }, h("figcaption", {}, h("span", {}, title), h("b", {}, fmtV(total))), svg);
+}
+
+let chartRange: "24h" | "7d" | "30d" = "24h";
+/** Token and cost use per hour (24h) or per day (7d, 30d), from the harness runs. */
+function usageCharts(runs: Run[]): Node {
+  const wrap = h("div", { class: "charts" });
+  const draw = () => {
+    const hour = 36e5;
+    const step = chartRange === "24h" ? hour : 24 * hour;
+    const n = chartRange === "24h" ? 24 : chartRange === "7d" ? 7 : 30;
+    const end = Math.floor(Date.now() / step) * step;
+    const at = Array.from({ length: n }, (_, i) => end - (n - 1 - i) * step);
+    const bucket = (v: (r: Run) => number) => {
+      const out = at.map((a) => ({ at: a, v: 0 }));
+      for (const r of runs) {
+        const i = Math.floor((Math.floor(Date.parse(r.started) / step) * step - at[0]) / step);
+        if (i >= 0 && i < n) out[i].v += v(r);
+      }
+      return out;
+    };
+    const lab = (a: number) => {
+      const d = new Date(a);
+      return chartRange === "24h" ? `${String(d.getHours()).padStart(2, "0")}:00` : `${d.getMonth() + 1}/${d.getDate()}`;
+    };
+    const range = h("div", { class: "seg" }, ...(["24h", "7d", "30d"] as const).map((r) => h("button", { class: r === chartRange ? "on" : "", onclick: () => ((chartRange = r), draw()) }, r)));
+    wrap.replaceChildren(
+      h("div", { class: "charts-bar" }, range),
+      h(
+        "div",
+        { class: "charts-row" },
+        barChart(t("Tokens"), bucket((r) => r.input_tokens + r.output_tokens), 480, fmt, lab),
+        barChart(t("Cache"), bucket((r) => r.cache_read + r.cache_write), 480, fmt, lab),
+        barChart(t("Cost"), bucket((r) => r.cost_usd ?? 0), 480, usd, lab),
+      ),
+    );
+  };
+  draw();
+  return wrap;
+}
+
 async function dashboard() {
   crumbs.replaceChildren(h("b", {}, t("Dashboard")));
   const [scans, sum, sc] = await Promise.all([
@@ -637,9 +712,10 @@ async function dashboard() {
   ]).catch((x) => (fail(x), [null, null, null] as const));
   if (!scans || !sum || !sc) return;
   const kpi = (l: string, v: Child) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v));
+  const runs = await api<Run[]>("/api/runs").catch(() => [] as Run[]);
   app.replaceChildren(
-    h("h1", {}, t("Dashboard")),
-    "",
+    h("div", { class: "page-head" }, h("h1", {}, t("Dashboard")), h("div", { class: "head-actions" }, h("a", { class: "btn outline sm", href: "/records" }, t("Records")))),
+    usageCharts(runs),
     h(
       "div",
       { class: "kpis" },
@@ -708,13 +784,18 @@ async function scanPage(id: string) {
         "div",
         { style: "display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap" },
         h("div", {}, h("h1", {}, d.model?.system ?? short(s.inputs)), h("div", { class: "sub mono", title: s.inputs.join("\n") }, inputsLine(s.inputs))),
-        s.status === "complete" &&
-          h("button", { class: "btn sm", onclick: (e: Event) => auditReport(id, e.currentTarget as HTMLButtonElement) }, t("Audit report (PDF)")),
-        live &&
-          h("button", { class: "btn outline sm", onclick: async () => {
-            await api(`/api/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
-            await refresh();
-          } }, t("Cancel")),
+        h(
+          "div",
+          { class: "head-actions" },
+          h("a", { class: "btn outline sm", href: `/records?scan=${encodeURIComponent(id)}` }, t("Records")),
+          s.status === "complete" &&
+            h("button", { class: "btn sm", onclick: (e: Event) => auditReport(id, e.currentTarget as HTMLButtonElement) }, t("Audit report (PDF)")),
+          live &&
+            h("button", { class: "btn outline sm", onclick: async () => {
+              await api(`/api/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
+              await refresh();
+            } }, t("Cancel")),
+        ),
       ),
       h(
         "div",
@@ -1695,9 +1776,9 @@ async function recordsPage() {
   const name = (r: Run) => (r.inputs ? short(JSON.parse(r.inputs)) : (r.scan ?? ""));
   // Filters live in the URL so a filtered view can be linked and survives reloads.
   const q = currentQuery();
-  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", phase: q.get("phase") ?? "", profile: q.get("profile") ?? "", model: q.get("model") ?? "", status: q.get("status") ?? "", since: q.get("since") ?? "", by: q.get("by") ?? "model", list: q.get("list") ?? "scan" };
+  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", phase: q.get("phase") ?? "", profile: q.get("profile") ?? "", model: q.get("model") ?? "", status: q.get("status") ?? "", since: q.get("since") ?? "", by: q.get("by") ?? "scan" };
   const sync = () => {
-    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "model") && !(k === "list" && v === "scan")));
+    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "scan")));
     history.replaceState(null, "", `/records${u.size ? `?${u}` : ""}`);
   };
   const SINCE: Record<string, number> = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
@@ -1723,9 +1804,8 @@ async function recordsPage() {
     select("status", t("Status"), opts("status").map((v) => [v, t(v)])),
     since,
   );
-  const kpis = h("div", { class: "kpis" });
-  const breakdown = h("div");
-  const list = h("div");
+  const wrap = h("div");
+  const open = new Set<string>();
   const draw = () => {
     sync();
     const now = Date.now();
@@ -1741,96 +1821,67 @@ async function recordsPage() {
         (!needle || [name(r), r.scan, r.task, r.phase, r.profile, r.model, r.error].some((x) => x?.toLowerCase().includes(needle))),
     );
     const sum = (xs: Run[], k: (r: Run) => number) => xs.reduce((a, r) => a + k(r), 0);
-    const total = (xs: Run[]) => ({
-      n: xs.length,
-      ok: xs.filter((r) => r.status === "ok").length,
-      in: sum(xs, (r) => r.input_tokens),
-      out: sum(xs, (r) => r.output_tokens),
-      cache: sum(xs, (r) => r.cache_read + r.cache_write),
-      cost: sum(xs, (r) => r.cost_usd ?? 0),
-      lat: xs.length ? sum(xs, (r) => r.latency_ms ?? 0) / Math.max(1, xs.filter((r) => r.latency_ms).length) : 0,
-    });
-    const T = total(rows);
-    kpis.replaceChildren(
-      ...([
-        [t("Runs"), `${fmt(T.n)}`, `${t("ok")} ${fmt(T.ok)} · ${t("failed")} ${fmt(T.n - T.ok)}`],
-        [t("Tokens (in / out)"), `${fmt(T.in)} / ${fmt(T.out)}`, `${t("Cache")} ${fmt(T.cache)}`],
-        [t("Cost"), usd(T.cost), T.n ? `${usd(T.cost / T.n)} / ${t("run")}` : ""],
-        [t("Avg latency"), ms(Math.round(T.lat)), ""],
-      ] as [string, string, string][]).map(([l, v, s2]) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v), s2 ? h("div", { class: "sub" }, s2) : "")),
-    );
-    // Totals per model / scan / phase / profile / day over the filtered runs.
-    const key = (r: Run) => (f.by === "scan" ? name(r) : f.by === "day" ? r.started.slice(0, 10) : f.by === "phase" ? t(r.phase) : f.by === "profile" ? r.profile : (r.model ?? "—"));
-    const groups = new Map<string, Run[]>();
-    for (const r of rows) groups.set(key(r), [...(groups.get(key(r)) ?? []), r]);
-    const ordered = [...groups.entries()].sort((a, b) => (f.by === "day" ? b[0].localeCompare(a[0]) : sum(b[1], (r) => r.cost_usd ?? 0) - sum(a[1], (r) => r.cost_usd ?? 0)));
-    const bySeg = h("div", { class: "seg" }, ...["model", "scan", "phase", "profile", "day"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), draw()) }, t(k))));
-    breakdown.replaceChildren(
-      card(
-        t("Totals"),
-        ordered.length
-          ? table(
-              [t(f.by), [t("Runs"), "num"], [t("failed"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"], [t("Share"), "num"]],
-              ordered.map(([k, xs]) => {
-                const g = total(xs);
-                return [h("span", { class: f.by === "model" || f.by === "day" ? "mono" : "" }, k), num(fmt(g.n)), num(fmt(g.n - g.ok)), num(fmt(g.in)), num(fmt(g.out)), num(fmt(g.cache)), num(usd(g.cost)), num(T.cost ? `${Math.round((g.cost / T.cost) * 100)}%` : "—")];
-              }),
-            )
-          : h("div", { class: "empty" }, "—"),
-        bySeg,
-      ),
-    );
-    const head = ["#", t("When"), t("Scan"), t("Task"), t("Profile"), t("Model"), t("Status"), [t("Latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"]] as (string | [string, string])[];
-    const line = (r: Run) => [
-      h("span", { class: "mono sub" }, r.id),
-      h("span", { class: "sub", title: r.started }, ago(r.started)),
-      r.scan ? h("a", { href: `/scans/${encodeURIComponent(r.scan)}` }, name(r)) : "—",
-      chip(r.task),
-      chip(r.profile),
-      h("span", { class: "mono" }, r.model ?? "—"),
-      h("span", { title: r.error ?? "" }, badge(r.status)),
-      num(ms(r.latency_ms)),
-      num(fmt(r.input_tokens)),
-      num(fmt(r.output_tokens)),
-      num(fmt(r.cache_read + r.cache_write)),
-      num(usd(r.cost_usd)),
-    ];
-    const listSeg = h("div", { class: "seg" }, ...["scan", "none"].map((k) => h("button", { class: k === f.list ? "on" : "", onclick: () => ((f.list = k), draw()) }, t(k === "none" ? "No grouping" : k))));
-    let content: Node;
-    if (!rows.length) content = h("div", { class: "empty" }, runs.length ? t("No runs match.") : t("No harness runs yet."));
-    else if (f.list === "none") {
-      const shown = rows.slice(0, 500);
-      content = table(head, shown.map(line));
-    } else {
-      // One group per scan, newest scan first; each header carries that scan's totals.
-      const byScan = new Map<string, Run[]>();
-      for (const r of rows) byScan.set(r.scan ?? "", [...(byScan.get(r.scan ?? "") ?? []), r]);
-      content = h(
-        "div",
-        { class: "card-b" },
-        ...[...byScan.entries()].map(([sid, xs]) => {
-          const g = total(xs);
-          const last = xs.reduce((a, r) => (r.started > a ? r.started : a), "");
-          const det = h(
-            "details",
-            { class: "fgroup" },
-            h(
-              "summary",
-              {},
-              h("span", { class: "gl" }, sid ? h("a", { href: `/scans/${encodeURIComponent(sid)}`, onclick: (e: Event) => e.stopPropagation() }, name(xs[0])) : "—", " ", h("span", { class: "sub" }, ago(last))),
-              h("span", { class: "gc" }, g.n - g.ok ? h("span", { class: "badge t-err" }, `${t("failed")} ${g.n - g.ok}`) : "", h("span", { class: "sub" }, `${fmt(g.in + g.out)} tok · ${fmt(g.cache)} cache`), h("b", {}, usd(g.cost)), h("span", { class: "sub" }, `${g.n} ${t("runs")}`)),
-            ),
-          );
-          det.addEventListener("toggle", () => {
-            if (det.open && det.childElementCount === 1) det.append(table(head.filter((_, i) => i !== 2), xs.map((r) => line(r).filter((_, i) => i !== 2))));
-          });
-          return det;
-        }),
+    // One table: group rows carry the group's totals in the same columns as the runs under them,
+    // and the footer carries the totals of everything the filters let through.
+    const totals = (xs: Run[]) => {
+      const failed = xs.filter((r) => r.status !== "ok").length;
+      const lat = xs.filter((r) => r.latency_ms);
+      return [
+        failed ? badge(`${t("failed")} ${failed}`) : "",
+        num(lat.length ? ms(Math.round(sum(lat, (r) => r.latency_ms ?? 0) / lat.length)) : "—"),
+        num(fmt(sum(xs, (r) => r.input_tokens))),
+        num(fmt(sum(xs, (r) => r.output_tokens))),
+        num(fmt(sum(xs, (r) => r.cache_read + r.cache_write))),
+        num(usd(sum(xs, (r) => r.cost_usd ?? 0))),
+      ];
+    };
+    const cols = [t("When"), t("Scan"), t("Task"), t("Profile"), t("Model"), t("Status"), [t("Latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"]] as (string | [string, string])[];
+    const runRow = (r: Run) =>
+      h(
+        "tr",
+        {},
+        h("td", { class: "nowrap", title: r.started }, ago(r.started)),
+        h("td", {}, r.scan ? h("a", { href: `/scans/${encodeURIComponent(r.scan)}` }, name(r)) : "—"),
+        h("td", {}, chip(r.task)),
+        h("td", {}, chip(r.profile)),
+        h("td", { class: "mono nowrap" }, r.model ?? "—"),
+        h("td", { title: r.error ?? "" }, badge(r.status)),
+        num(ms(r.latency_ms)),
+        num(fmt(r.input_tokens)),
+        num(fmt(r.output_tokens)),
+        num(fmt(r.cache_read + r.cache_write)),
+        num(usd(r.cost_usd)),
       );
+    const key = (r: Run) => (f.by === "scan" ? (r.scan ?? "") : f.by === "day" ? r.started.slice(0, 10) : f.by === "phase" ? r.phase : f.by === "profile" ? r.profile : (r.model ?? "—"));
+    const label = (k: string, xs: Run[]) => (f.by === "scan" ? (k ? h("a", { href: `/scans/${encodeURIComponent(k)}`, onclick: (e: Event) => e.stopPropagation() }, name(xs[0])) : "—") : f.by === "phase" ? t(k) : k);
+    const body = h("tbody");
+    if (f.by === "none") body.append(...rows.slice(0, 500).map(runRow));
+    else {
+      const groups = new Map<string, Run[]>();
+      for (const r of rows) groups.set(key(r), [...(groups.get(key(r)) ?? []), r]);
+      const ordered = [...groups.entries()].sort((a, b) => (f.by === "day" || f.by === "scan" ? b[1][0].started.localeCompare(a[1][0].started) : sum(b[1], (r) => r.cost_usd ?? 0) - sum(a[1], (r) => r.cost_usd ?? 0)));
+      for (const [k, xs] of ordered) {
+        const isOpen = open.has(k);
+        const tr = h(
+          "tr",
+          { class: "grow", onclick: () => (isOpen ? open.delete(k) : open.add(k), draw()) },
+          h("td", { colspan: "5" }, h("span", { class: "caret" }, isOpen ? "▾" : "▸"), " ", h("b", {}, label(k, xs)), " ", h("span", {}, `${xs.length} ${t("runs")}`)),
+          h("td", {}, totals(xs)[0]),
+          ...totals(xs).slice(1),
+        );
+        body.append(tr, ...(isOpen ? xs.map(runRow) : []));
+      }
     }
-    list.replaceChildren(card(`${fmt(rows.length)} ${t("runs")}`, content, listSeg));
+    const foot = h("tfoot", {}, h("tr", {}, h("td", { colspan: "5" }, h("b", {}, `${fmt(rows.length)} ${t("runs")}`)), h("td", {}, totals(rows)[0]), ...totals(rows).slice(1)));
+    const grouping = h("div", { class: "seg" }, ...["scan", "model", "phase", "profile", "day", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
+    wrap.replaceChildren(
+      h("div", { class: "records-bar" }, grouping),
+      rows.length
+        ? h("div", { class: "tbl-wrap" }, h("table", { class: "records" }, h("thead", {}, h("tr", {}, ...cols.map((c) => (Array.isArray(c) ? h("th", { class: c[1] }, c[0]) : h("th", {}, c))))), body, foot))
+        : h("div", { class: "empty" }, runs.length ? t("No runs match.") : t("No harness runs yet.")),
+    );
   };
-  app.replaceChildren(h("h1", {}, t("Records")), controls, kpis, breakdown, h("div", { style: "height:16px" }), list);
+  app.replaceChildren(h("h1", {}, t("Records")), controls, wrap);
   draw();
 }
 

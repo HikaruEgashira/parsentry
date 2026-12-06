@@ -293,5 +293,29 @@ details.yaml pre { margin: 8px 0 0; padding: 10px 12px; background: var(--backgr
 /* hint: an explanation shown on hover or focus instead of a line in the layout */
 .hint { position: relative; display: inline-flex; vertical-align: middle; cursor: help; outline: none; }
 .hint-i { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--border); border-radius: 50%; font-size: 10px; font-weight: 600; line-height: 1; }
-.hint-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; width: max-content; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); font-size: 12px; font-weight: 400; line-height: 1.5; white-space: normal; box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); visibility: hidden; opacity: 0; transition: opacity 0.1s; }
-.hint:hover .hint-pop, .hint:focus-visible .hint-pop, .hint:focus .hint-pop { visibility: visible; opacity: 1; }
+.hint-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; width: max-content; max-width: 320px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); font-size: 12px; font-weight: 400; line-height: 1.5; white-space: normal; box-shadow: 0 2px 8px rgba(0,0,0,.04); display: none; }
+.hint:hover .hint-pop, .hint:focus-visible .hint-pop, .hint:focus .hint-pop { display: block; }
+
+/* Records: one table, group rows carry their totals in the same columns */
+.records-bar { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
+table.records tr.grow { cursor: pointer; }
+table.records tr.grow td { font-weight: 500; }
+table.records .caret { display: inline-block; width: 1em; }
+table.records tfoot td { border-top: 1px solid var(--border-strong); font-weight: 600; }
+td.nowrap { white-space: nowrap; }
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.head-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* Usage charts: plain bars on the page, no frames */
+.charts { margin: 8px 0 20px; }
+.charts-bar { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+.charts-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+.chart { margin: 0; }
+.chart figcaption { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin-bottom: 6px; }
+.chart figcaption b { font-variant-numeric: tabular-nums; }
+.bars { width: 100%; height: auto; display: block; }
+.bars rect { fill: var(--brand); opacity: .85; }
+.bars rect:hover { opacity: 1; }
+.bars .axis { stroke: var(--border); }
+.bars text { font: 10px var(--font-sans); fill: var(--muted-foreground); }
