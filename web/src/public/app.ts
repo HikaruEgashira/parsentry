@@ -736,7 +736,7 @@ async function dashboard() {
   const kpi = (l: string, v: Child) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v));
   const runs = await api<Run[]>("/api/runs").catch(() => [] as Run[]);
   app.replaceChildren(
-    h("div", { class: "page-head" }, h("h1", {}, t("Dashboard")), h("div", { class: "head-actions" }, h("a", { class: "btn outline sm", href: "/records" }, t("Records")))),
+    h("h1", {}, t("Dashboard")),
     usageCharts(runs),
     h(
       "div",
@@ -766,6 +766,7 @@ async function dashboard() {
               ]),
             )
           : h("div", { class: "empty" }, t("No scans yet.")),
+        h("a", { href: "/records", class: "sub" }, `${t("Records")} →`),
       ),
       STATIC ? card(t("Scopes"), h("div", { class: "card-b sub" }, t("This is a read-only demo of scans run on the bundled examples. Install parsentry to scan your own systems."))) : scopesCard(sc, true),
     ),
