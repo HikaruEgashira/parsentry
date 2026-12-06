@@ -1,5 +1,6 @@
 //! parsentry v4 — spec-driven threat modeling scanner.
 
+mod discover;
 mod events;
 mod findings;
 mod harness;
@@ -56,6 +57,9 @@ enum Cmd {
         /// Per-model TLC timeout in seconds.
         #[arg(long, default_value_t = 300)]
         tlc_timeout: u64,
+        /// Language of agent-written text and the report: en | ja.
+        #[arg(long, env = "PARSENTRY_LANG", default_value = "en", value_parser = ["en", "ja"])]
+        lang: String,
         /// Print NDJSON events on stdout (for the web UI).
         #[arg(long)]
         json: bool,
@@ -77,6 +81,27 @@ enum Cmd {
     Setup,
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
+    /// Find scan candidates (local repositories, your GitHub repositories) and record them as drafts.
+    Discover {
+        /// Directories to search for git repositories (default: `ghq root`).
+        #[arg(long = "root")]
+        roots: Vec<PathBuf>,
+        /// GitHub owners to list (default: you and your organisations, via gh).
+        #[arg(long = "owner")]
+        owners: Vec<String>,
+        /// Only local repositories.
+        #[arg(long)]
+        no_github: bool,
+        /// Skip repositories without commits in this many days.
+        #[arg(long, default_value_t = 180)]
+        max_age_days: u64,
+        #[arg(long, default_value_t = 40)]
+        min_score: u32,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Show the harness profiles parsentry would use, and their health.
     Harness {
         #[arg(long)]
@@ -102,6 +127,7 @@ fn real_main() -> Result<()> {
             max_rounds,
             fetch_tlc,
             tlc_timeout,
+            lang,
             json,
             fail_on_error,
         } => {
@@ -115,17 +141,25 @@ fn real_main() -> Result<()> {
             };
             let rerun = if drive {
                 String::new()
-            } else {
+            } else if lang == "en" {
                 rerun_command(&inputs, &workdir)
+            } else {
+                rerun_command(&inputs, &workdir).replacen(
+                    "parsentry scan",
+                    &format!("parsentry scan --lang {lang}"),
+                    1,
+                )
             };
             let store = std::sync::Arc::new(store::Store::open_default()?);
             let scan_id = scan::scan_id(&workdir);
             store.upsert_scan(&scan_id, &workdir, &inputs)?;
+            store.set_lang(&scan_id, &lang)?;
             let s = scan::Scan {
                 inputs,
                 events: events::Events::new(Some(store.clone()), scan_id.clone(), json),
                 workdir,
                 rerun,
+                lang,
                 fetch_tlc: fetch_tlc || drive,
                 tlc_timeout: Duration::from_secs(tlc_timeout),
             };
@@ -180,6 +214,50 @@ fn real_main() -> Result<()> {
         Cmd::Setup => {
             let jar = tlc::locate_jar(true)?;
             println!("tla2tools {} at {}", tlc::TLA2TOOLS_VERSION, jar.display());
+            Ok(())
+        }
+        Cmd::Discover {
+            roots,
+            owners,
+            no_github,
+            max_age_days,
+            min_score,
+            limit,
+            json,
+        } => {
+            let roots = if roots.is_empty() {
+                discover::ghq_root().into_iter().collect()
+            } else {
+                roots
+            };
+            let opts = discover::Options {
+                roots,
+                owners,
+                github: !no_github,
+                max_age_days,
+                min_score,
+                limit,
+            };
+            let found = discover::discover(&opts, &mut |l| eprintln!("{l}"));
+            let store = store::Store::open_default()?;
+            let (new, updated) = discover::save(&store, &found)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({ "new": new, "updated": updated, "candidates": found })
+                );
+            } else {
+                for c in &found {
+                    println!(
+                        "{:>4}  {:<7} {}  — {}",
+                        c.score, c.source, c.title, c.reason
+                    );
+                }
+                println!(
+                    "{} candidates ({new} new drafts, {updated} refreshed)",
+                    found.len()
+                );
+            }
             Ok(())
         }
         Cmd::Harness { json } => {

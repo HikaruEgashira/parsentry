@@ -79,6 +79,7 @@ type ScanRow = {
   errors: number | null;
   message: string | null;
   pid: number | null;
+  lang?: string;
 };
 
 export function createServer(cfg: Config) {
@@ -128,10 +129,12 @@ export function createServer(cfg: Config) {
 
   async function createScan(req: Request): Promise<Response> {
     let inputs: string[] = [];
+    let lang: "en" | "ja" = "en";
     const type = req.headers.get("content-type") ?? "";
     if (type.startsWith("multipart/form-data")) {
       const form = await req.formData();
       inputs = String(form.get("inputs") ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
+      lang = form.get("lang") === "ja" ? "ja" : "en";
       const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
       if (files.length) {
         const dir = join(cfg.home, "uploads", crypto.randomUUID());
@@ -144,12 +147,28 @@ export function createServer(cfg: Config) {
         inputs.push(dir);
       }
     } else if (type.startsWith("application/json")) {
-      const body = (await req.json().catch(() => null)) as { inputs?: unknown } | null;
+      const body = (await req.json().catch(() => null)) as { inputs?: unknown; lang?: unknown } | null;
+      lang = body?.lang === "ja" ? "ja" : "en";
       if (!body || !Array.isArray(body.inputs)) return json({ error: "expected {inputs: string[]}" }, 400);
       inputs = body.inputs.map(String).map((s) => s.trim()).filter(Boolean);
     } else {
       return json({ error: "expected application/json or multipart/form-data" }, 415);
     }
+    return startScan(inputs, lang);
+  }
+
+  function runWorker(workdir: string, inputs: string[], lang: string) {
+    // Detached: the scan keeps running if this screen is closed.
+    const child = spawn(cfg.bin, ["scan", "--harness", "--lang", lang, "--workdir", workdir, "--", ...inputs], {
+      detached: true,
+      stdio: ["ignore", "ignore", "ignore"],
+      env: { ...process.env, PARSENTRY_HOME: cfg.home },
+    });
+    child.on("error", () => {});
+    child.unref();
+  }
+
+  async function startScan(inputs: string[], lang: string = "en"): Promise<Response> {
     if (!inputs.length) return json({ error: "no inputs" }, 400);
     if (inputs.some((i) => i.startsWith("-"))) return json({ error: "inputs must not start with '-'" }, 400);
     let workdir: string;
@@ -159,14 +178,7 @@ export function createServer(cfg: Config) {
       return json({ error: String((e as Error).message) }, 400);
     }
     mkdirSync(workdir, { recursive: true });
-    // Detached: the scan keeps running if this screen is closed.
-    const child = spawn(cfg.bin, ["scan", "--harness", "--workdir", workdir, "--", ...inputs], {
-      detached: true,
-      stdio: ["ignore", "ignore", "ignore"],
-      env: { ...process.env, PARSENTRY_HOME: cfg.home },
-    });
-    child.on("error", () => {});
-    child.unref();
+    runWorker(workdir, inputs, lang);
     const id = workdir.split(sep).pop()!;
     return json({ id }, 202);
   }
@@ -182,11 +194,12 @@ export function createServer(cfg: Config) {
       readJson(join(wd, "check.json")),
     ]);
     const tasks = all("SELECT * FROM tasks WHERE scan = $id ORDER BY phase, id", { id });
+    const feedback = all("SELECT finding, verdict, note FROM feedback WHERE scan = $id", { id });
     const runs = all(
       "SELECT id, task, phase, profile, model, started, ended, latency_ms, status, input_tokens, output_tokens, cache_read, cache_write, cost_usd, error FROM runs WHERE scan = $id ORDER BY id",
       { id },
     );
-    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs });
+    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback });
   }
 
   async function serveFile(id: string, rel: string): Promise<Response> {
@@ -286,6 +299,7 @@ export function createServer(cfg: Config) {
       "/scans/*": index,
       "/records": index,
       "/harness": index,
+      "/discovery": index,
       "/api/health": () => json({ ok: true }),
       "/api/scans": {
         GET: guard(() =>
@@ -315,6 +329,39 @@ export function createServer(cfg: Config) {
           return json({ canceled: true });
         }),
       },
+      "/api/scans/:id/feedback": {
+        // Triage a finding. The report is regenerated from cached state, and the
+        // verdict becomes a lesson in every later scan's prompts.
+        POST: guard(async (req) => {
+          const row = one<ScanRow>("SELECT * FROM scans WHERE id = $id", { id: req.params.id });
+          if (!row) return json({ error: "not found" }, 404);
+          const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+          const verdict = b?.verdict;
+          if (!b || typeof b.finding !== "string" || (verdict !== "confirmed" && verdict !== "false_positive" && verdict !== "clear")) {
+            return json({ error: "expected {finding, rule, title, verdict: confirmed|false_positive|clear, note?}" }, 400);
+          }
+          const db = conn();
+          if (!db) return json({ error: "no store" }, 500);
+          if (verdict === "clear") {
+            db.query("DELETE FROM feedback WHERE scan = $scan AND finding = $finding").run({ scan: row.id, finding: b.finding });
+          } else {
+            db.query(
+              `INSERT INTO feedback (scan, finding, rule, title, verdict, note, created) VALUES ($scan, $finding, $rule, $title, $verdict, $note, $now)
+               ON CONFLICT(scan, finding) DO UPDATE SET verdict = $verdict, note = $note, created = $now`,
+            ).run({
+              scan: row.id,
+              finding: b.finding,
+              rule: String(b.rule ?? ""),
+              title: String(b.title ?? "").slice(0, 500),
+              verdict,
+              note: String(b.note ?? "").slice(0, 2000),
+              now: new Date().toISOString(),
+            });
+          }
+          if (!alive(row.pid)) runWorker(row.workdir, JSON.parse(row.inputs), row.lang === "ja" ? "ja" : "en");
+          return json({ ok: true });
+        }),
+      },
       "/api/scans/:id/stream": guard((req) => stream(req, req.params.id)),
       "/api/scans/:id/files/*": guard((req) => {
         const rel = decodeURIComponent(new URL(req.url).pathname.split("/files/")[1] ?? "");
@@ -335,6 +382,41 @@ export function createServer(cfg: Config) {
         );
       }),
       "/api/harness": guard(harness),
+      "/api/drafts": guard(() =>
+        json(
+          all<{ inputs: string; signals: string }>("SELECT * FROM drafts ORDER BY status = 'draft' DESC, score DESC LIMIT 300").map((d) => ({
+            ...d,
+            inputs: JSON.parse(d.inputs),
+            signals: JSON.parse(d.signals),
+          })),
+        ),
+      ),
+      "/api/discover": {
+        POST: guard(() => {
+          const child = spawn(cfg.bin, ["discover"], { detached: true, stdio: "ignore", env: { ...process.env, PARSENTRY_HOME: cfg.home } });
+          child.on("error", () => {});
+          child.unref();
+          return json({ started: true }, 202);
+        }),
+      },
+      "/api/drafts/:id/start": {
+        POST: guard(async (req) => {
+          const d = one<{ inputs: string; status: string }>("SELECT inputs, status FROM drafts WHERE id = $id", { id: req.params.id });
+          if (!d) return json({ error: "not found" }, 404);
+          const res = await startScan(JSON.parse(d.inputs));
+          if (res.status === 202) {
+            const { id } = (await res.clone().json()) as { id: string };
+            conn()?.query("UPDATE drafts SET status = 'started', scan = $scan, updated = $now WHERE id = $id").run({ id: req.params.id, scan: id, now: new Date().toISOString() });
+          }
+          return res;
+        }),
+      },
+      "/api/drafts/:id/dismiss": {
+        POST: guard((req) => {
+          conn()?.query("UPDATE drafts SET status = 'dismissed', updated = $now WHERE id = $id").run({ id: req.params.id, now: new Date().toISOString() });
+          return json({ dismissed: true });
+        }),
+      },
     },
     fetch() {
       return json({ error: "not found" }, 404);

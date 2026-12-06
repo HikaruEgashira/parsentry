@@ -165,6 +165,55 @@ pub fn markdown(
     results: &[RequirementResult],
     findings: &[Finding],
     previous: Option<&[Finding]>,
+    lang: &str,
+) -> String {
+    let s = markdown_en(model, results, findings, previous);
+    if lang == "ja" { localize_ja(&s) } else { s }
+}
+
+/// Report headings and fixed phrases in Japanese; agent-written text is already
+/// in the requested language.
+fn localize_ja(s: &str) -> String {
+    const T: &[(&str, &str)] = &[
+        ("# Parsentry report: ", "# Parsentry レポート: "),
+        ("**Evaluation: ", "**評価: "),
+        (" requirements: ", " 件の要件: "),
+        (
+            "## Requirements\n\n| Requirement | Result | Why |",
+            "## 要件\n\n| 要件 | 結果 | 理由 |",
+        ),
+        ("## Findings\n\n", "## 検出事項\n\n"),
+        ("No findings.", "検出事項はありません。"),
+        (" · requirements: ", " · 要件: "),
+        (" · threats: ", " · 脅威: "),
+        ("Location: ", "場所: "),
+        (
+            "<summary>Counterexample</summary>",
+            "<summary>反例</summary>",
+        ),
+        (
+            "## Threats\n\n| Threat | Severity | STRIDE | Properties |",
+            "## 脅威\n\n| 脅威 | 深刻度 | STRIDE | 性質 |",
+        ),
+        ("## Changes since the previous run", "## 前回からの変化"),
+        ("- new: ", "- 新規: "),
+        ("- resolved: ", "- 解消: "),
+        ("- unchanged: ", "- 変化なし: "),
+        ("  - new: ", "  - 新規: "),
+        ("  - resolved: ", "  - 解消: "),
+    ];
+    let mut out = s.to_string();
+    for (en, ja) in T {
+        out = out.replace(en, ja);
+    }
+    out
+}
+
+fn markdown_en(
+    model: &ThreatModel,
+    results: &[RequirementResult],
+    findings: &[Finding],
+    previous: Option<&[Finding]>,
 ) -> String {
     let mut s = format!(
         "# Parsentry report: {}\n\n{}\n\n",

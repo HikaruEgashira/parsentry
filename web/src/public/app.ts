@@ -68,9 +68,151 @@ type Detail = {
   check: { runs: { module: string; config: string; expect: string; property: string | null; result: any }[] } | null;
   tasks: Task[];
   runs: Run[];
+  feedback: { finding: string; verdict: string; note: string }[];
 };
 
 import logo from "./logo.svg" with { type: "text" };
+
+// ---- i18n: English source strings, Japanese table; default from the browser.
+const JA: Record<string, string> = {
+"Activity": "アクティビティ",
+"Actors & boundaries": "主体と信頼境界",
+"Agent runs": "エージェント実行",
+"Attempts": "試行",
+"Avg latency": "平均時間",
+"Cache": "キャッシュ",
+"Cache read": "キャッシュ読込",
+"Cancel": "中止",
+"Command": "コマンド",
+"Cost": "費用",
+"Dashboard": "ダッシュボード",
+"Evaluation": "評価",
+"Every harness run: model, latency, tokens, cost, outcome.": "ハーネスの全実行: モデル、所要時間、トークン、費用、結果。",
+"Expect": "期待",
+"Failed evaluations": "Failed の評価",
+"Files": "ファイル",
+"Findings": "検出事項",
+"Findings appear when the scan completes.": "検出事項はスキャン完了後に表示されます。",
+"Folder": "フォルダ",
+"Harness": "ハーネス",
+"Harness runs": "ハーネス実行",
+"Health": "状態",
+"Id": "ID",
+"In": "入力",
+"Inputs": "入力",
+"Latency": "所要時間",
+"Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m.": "priority の小さい順に使います。最初のツール呼び出し前に失敗した実行は次の profile に切り替え、認証や上限の失敗はその profile を 1分 → 5分 → 30分 止めます。",
+"Max concurrent": "最大同時実行",
+"Model": "モデル",
+"Name": "名前",
+"New scan": "新しいスキャン",
+"No agent sessions yet. In skill mode the calling agent's own transcript is not recorded here.": "エージェントのセッションはまだありません。skill モードでは呼び出し元エージェントの transcript はここに記録されません。",
+"No harness found. Install Claude Code or Codex CLI.": "ハーネスが見つかりません。Claude Code か Codex CLI を入れてください。",
+"No harness runs yet.": "ハーネスの実行はまだありません。",
+"No runs yet.": "実行はまだありません。",
+"No scans yet.": "スキャンはまだありません。",
+"OK": "成功",
+"Out": "出力",
+"Outputs": "出力ファイル",
+"Paths or repositories, one per line": "パスまたはリポジトリ (1 行に 1 つ)",
+"Phase": "フェーズ",
+"Priority": "優先度",
+"Profile": "Profile",
+"Profiles": "Profile 一覧",
+"Progress": "進捗",
+"Properties": "性質",
+"Records": "実行記録",
+"Requirement": "要件",
+"Requirements": "要件",
+"Result": "結果",
+"Runs": "実行数",
+"Scan": "スキャン",
+"Scans": "スキャン",
+"Select an output.": "出力を選んでください。",
+"Severity": "深刻度",
+"Source": "出典",
+"Spec-driven threat modeling on this machine": "この端末での仕様駆動の脅威モデリング",
+"Start scan": "スキャン開始",
+"State": "状態",
+"States": "状態数",
+"Status": "状態",
+"TLC runs": "TLC の実行",
+"Task": "タスク",
+"Text": "内容",
+"The specification appears after the model phase.": "仕様は model フェーズの後に表示されます。",
+"The threat model appears after the model phase.": "脅威モデルは model フェーズの後に表示されます。",
+"Threat": "脅威",
+"Threats": "脅威",
+"Time": "時間",
+"Tokens (in / out)": "トークン (入力 / 出力)",
+"Trust": "信頼",
+"Updated": "更新",
+"Usage by profile and model": "Profile とモデル別の使用量",
+"When": "日時",
+"Why": "理由",
+"Anything that describes the system: controls, specs, design docs (md, docx, pptx, pdf), IaC, CI, API definitions, repositories. Runs on this machine with your local harness.": "システムを記述するものなら何でも: 統制、仕様、設計書 (md, docx, pptx, pdf)、IaC、CI、API 定義、リポジトリ。この端末で手元のハーネスを使って実行します。",
+"Failed": "不適合",
+"Passed": "適合",
+"Needs Review": "要確認",
+"Not Run": "未実行",
+"running": "実行中",
+"waiting": "待機中",
+"complete": "完了",
+"failed": "失敗",
+"stopped": "停止",
+"canceled": "中止",
+"open": "未着手",
+"done": "完了",
+"ok": "成功",
+"failover": "切替",
+"error": "エラー",
+"warning": "警告",
+"note": "注記",
+"critical": "致命的",
+"high": "高",
+"medium": "中",
+"low": "低",
+pass: "合格",
+"violation": "違反",
+"overview": "概要",
+"findings": "検出事項",
+"sessions": "セッション",
+"threats": "脅威",
+"spec": "仕様",
+"activity": "アクティビティ",
+"outputs": "出力",
+"draft": "下書き",
+"started": "開始済み",
+"dismissed": "却下",
+"Discovery": "自動探索",
+"Candidates": "候補",
+"Start": "開始",
+"Dismiss": "却下",
+"Score": "スコア",
+"Signals": "手がかり",
+"Run discovery": "探索を実行",
+"No candidates yet. Run discovery, or let the launchd job find them.": "候補はまだありません。探索を実行するか、launchd の定期実行を待ってください。",
+"Scan candidates found from your local repositories and GitHub. Start the ones worth scanning.": "手元のリポジトリと GitHub から見つけたスキャン候補です。スキャンするものを開始してください。",
+"Discovering…": "探索中…",
+"Candidate": "候補",
+"Confirm": "確認済みにする",
+"False positive": "誤検知",
+"Clear": "取り消し",
+"confirmed": "確認済み",
+"false positive": "誤検知",
+"Note for future scans": "次回以降のスキャンへのメモ"
+};
+let lang: "en" | "ja" = (() => {
+  try {
+    const v = localStorage.getItem("parsentry-lang");
+    if (v === "en" || v === "ja") return v;
+  } catch {}
+  return navigator.language.startsWith("ja") ? "ja" : "en";
+})();
+document.documentElement.lang = lang;
+function t(s: string): string {
+  return lang === "ja" ? (JA[s] ?? s) : s;
+}
 
 const app = document.getElementById("app")!;
 // Inline so the mark follows the theme through currentColor.
@@ -106,10 +248,10 @@ function h<K extends keyof HTMLElementTagNameMap>(
 const TONE: Record<string, string> = {
   Failed: "t-err", error: "t-err", failed: "t-err", critical: "t-err", high: "t-err", violation: "t-err",
   "Needs Review": "t-warn", warning: "t-warn", medium: "t-warn", waiting: "t-warn", failover: "t-warn", stopped: "t-warn", canceled: "t-muted",
-  Passed: "t-ok", complete: "t-ok", ok: "t-ok", done: "t-ok", pass: "t-ok",
+  Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
   running: "t-info", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
 };
-const badge = (s: string | null | undefined) => h("span", { class: `badge ${TONE[s ?? ""] ?? "t-muted"}` }, s ?? "—");
+const badge = (s: string | null | undefined) => h("span", { class: `badge ${TONE[s ?? ""] ?? "t-muted"}` }, s ? t(s) : "—");
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 const usd = (n: number | null | undefined) => (n === null || n === undefined ? "—" : `$${n.toFixed(n < 1 ? 3 : 2)}`);
 const ms = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n < 1000 ? `${n}ms` : n < 60000 ? `${(n / 1000).toFixed(1)}s` : `${Math.floor(n / 60000)}m${Math.round((n % 60000) / 1000)}s`);
@@ -145,20 +287,29 @@ const card = (title: Child, body: Child, action?: Child) =>
 const ICONS: Record<string, string> = {
   dashboard: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
   records: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  discovery: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
   harness: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>',
 };
 function nav(active: string) {
-  const items: [string, string, string][] = [["/", "Dashboard", "dashboard"], ["/records", "Records", "records"], ["/harness", "Harness", "harness"]];
+  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/records", t("Records"), "records"], ["/harness", t("Harness"), "harness"]];
   const n = document.getElementById("nav")!;
   n.replaceChildren(
     ...items.map(([href, label, icon]) => {
       const a = h("a", { href, class: active === icon ? "on" : "" });
       a.innerHTML = ICONS[icon];
-      a.append(label);
+      a.append(t(label));
       return a;
     }),
   );
 }
+document.getElementById("lang")!.addEventListener("click", () => {
+  lang = lang === "ja" ? "en" : "ja";
+  document.documentElement.lang = lang;
+  try {
+    localStorage.setItem("parsentry-lang", lang);
+  } catch {}
+  route();
+});
 document.getElementById("theme")!.addEventListener("click", () => {
   const cur = document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   const next = cur === "dark" ? "light" : "dark";
@@ -192,6 +343,9 @@ function route() {
   } else if (p === "/records") {
     nav("records");
     void recordsPage();
+  } else if (p === "/discovery") {
+    nav("discovery");
+    void discoveryPage();
   } else if (p === "/harness") {
     nav("harness");
     void harnessPage();
@@ -206,22 +360,22 @@ const fail = (x: unknown) => app.replaceChildren(h("p", { class: "err-msg" }, St
 // ---- dashboard --------------------------------------------------------------
 
 async function dashboard() {
-  crumbs.replaceChildren(h("b", {}, "Dashboard"));
+  crumbs.replaceChildren(h("b", {}, t("Dashboard")));
   const err = h("p", { class: "err-msg" });
   const inputs = h("textarea", { placeholder: "/path/to/controls.md\n/path/to/repo\nowner/repo" });
   const files = h("input", { type: "file", multiple: true });
   const dir = h("input", { type: "file", multiple: true });
   dir.setAttribute("webkitdirectory", "");
-  const submit = h("button", { class: "btn", type: "submit" }, "Start scan");
+  const submit = h("button", { class: "btn", type: "submit" }, t("Start scan"));
   const form = h(
     "form",
     { class: "card-b" },
-    h("p", { class: "sub", style: "margin:0" }, "Anything that describes the system: controls, specs, design docs (md, docx, pptx, pdf), IaC, CI, API definitions, repositories. Runs on this machine with your local harness."),
-    h("label", {}, "Paths or repositories, one per line"),
+    h("p", { class: "sub", style: "margin:0" }, t("Anything that describes the system: controls, specs, design docs (md, docx, pptx, pdf), IaC, CI, API definitions, repositories. Runs on this machine with your local harness.")),
+    h("label", {}, t("Paths or repositories, one per line")),
     inputs,
-    h("label", {}, "Files"),
+    h("label", {}, t("Files")),
     files,
-    h("label", {}, "Folder"),
+    h("label", {}, t("Folder")),
     dir,
     h("div", { style: "margin-top:14px;display:flex;gap:8px;align-items:center" }, submit),
     err,
@@ -232,6 +386,7 @@ async function dashboard() {
     err.textContent = "";
     const fd = new FormData();
     fd.set("inputs", inputs.value);
+    fd.set("lang", lang);
     for (const f of [...(files.files ?? []), ...(dir.files ?? [])]) fd.append("files", f, (f as any).webkitRelativePath || f.name);
     try {
       const { id } = await api<{ id: string }>("/api/scans", { method: "POST", body: fd });
@@ -249,26 +404,26 @@ async function dashboard() {
   if (!scans || !sum) return;
   const kpi = (l: string, v: Child) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v));
   app.replaceChildren(
-    h("h1", {}, "Dashboard"),
-    h("div", { class: "sub" }, "Spec-driven threat modeling on this machine"),
+    h("h1", {}, t("Dashboard")),
+    h("div", { class: "sub" }, t("Spec-driven threat modeling on this machine")),
     h(
       "div",
       { class: "kpis" },
-      kpi("Scans", fmt(sum.scans?.n ?? 0)),
-      kpi("Failed evaluations", fmt(sum.scans?.failed ?? 0)),
-      kpi("Findings", fmt(sum.scans?.findings ?? 0)),
-      kpi("Harness runs", fmt(sum.runs?.n ?? 0)),
-      kpi("Tokens (in / out)", `${fmt(sum.runs?.input_tokens ?? 0)} / ${fmt(sum.runs?.output_tokens ?? 0)}`),
-      kpi("Cost", usd(sum.runs?.cost_usd ?? 0)),
+      kpi(t("Scans"), fmt(sum.scans?.n ?? 0)),
+      kpi(t("Failed evaluations"), fmt(sum.scans?.failed ?? 0)),
+      kpi(t("Findings"), fmt(sum.scans?.findings ?? 0)),
+      kpi(t("Harness runs"), fmt(sum.runs?.n ?? 0)),
+      kpi(t("Tokens (in / out)"), `${fmt(sum.runs?.input_tokens ?? 0)} / ${fmt(sum.runs?.output_tokens ?? 0)}`),
+      kpi(t("Cost"), usd(sum.runs?.cost_usd ?? 0)),
     ),
     h(
       "div",
       { class: "grid cols-main" },
       card(
-        "Scans",
+        t("Scans"),
         scans.length
           ? table(
-              ["Inputs", "Status", "Phase", "Evaluation", ["Findings", "num"], "Updated"],
+              [t("Inputs"), t("Status"), t("Phase"), t("Evaluation"), [t("Findings"), "num"], t("Updated")],
               scans.map((s) => [
                 h("a", { href: `/scans/${encodeURIComponent(s.id)}` }, short(s.inputs)),
                 badge(s.status),
@@ -278,9 +433,9 @@ async function dashboard() {
                 h("span", { class: "sub" }, ago(s.updated)),
               ]),
             )
-          : h("div", { class: "empty" }, "No scans yet."),
+          : h("div", { class: "empty" }, t("No scans yet.")),
       ),
-      card("New scan", form),
+      card(t("New scan"), form),
     ),
   );
   const t = setInterval(async () => {
@@ -302,7 +457,7 @@ async function scanPage(id: string) {
   } catch (x) {
     return fail(x);
   }
-  crumbs.replaceChildren(h("a", { href: "/" }, "Dashboard"), " / ", h("b", {}, d.model?.system ?? short(d.scan.inputs)));
+  crumbs.replaceChildren(h("a", { href: "/" }, t("Dashboard")), " / ", h("b", {}, d.model?.system ?? short(d.scan.inputs)));
   const head = h("div");
   const body = h("div");
   app.replaceChildren(head, body);
@@ -321,18 +476,18 @@ async function scanPage(id: string) {
           h("button", { class: "btn outline sm", onclick: async () => {
             await api(`/api/scans/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
             await refresh();
-          } }, "Cancel"),
+          } }, t("Cancel")),
       ),
       h(
         "div",
         { class: "kpis" },
         ...([
-          ["Status", badge(s.status)],
-          ["Phase", s.phase ?? "—"],
-          ["Evaluation", s.result ? badge(s.result) : "—"],
-          ["Requirements", fmt(d.evaluation?.length ?? null)],
-          ["Findings", fmt(d.findings?.length ?? null)],
-          ["Agent runs", `${d.runs.length} · ${fmt(tokens)} tok · ${usd(cost)}`],
+          [t("Status"), badge(s.status)],
+          [t("Phase"), s.phase ?? "—"],
+          [t("Evaluation"), s.result ? badge(s.result) : "—"],
+          [t("Requirements"), fmt(d.evaluation?.length ?? null)],
+          [t("Findings"), fmt(d.findings?.length ?? null)],
+          [t("Agent runs"), `${d.runs.length} · ${fmt(tokens)} tok · ${usd(cost)}`],
         ] as [string, Child][]).map(([l, v]) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v", style: "font-size:15px" }, v))),
       ),
       s.message ? h("p", { class: "err-msg" }, s.message) : null,
@@ -347,8 +502,8 @@ async function scanPage(id: string) {
       h(
         "div",
         { class: "tabs" },
-        ...tabs.map((t) =>
-          h("button", { class: t === tab ? "on" : "", onclick: () => ((tab = t), render()) }, t, counts[t] ? h("span", { class: "count" }, counts[t]) : null),
+        ...tabs.map((x) =>
+          h("button", { class: x === tab ? "on" : "", onclick: () => ((tab = x), render()) }, t(x), counts[x] ? h("span", { class: "count" }, counts[x]) : null),
         ),
       ),
       view(),
@@ -360,7 +515,7 @@ async function scanPage(id: string) {
       case "overview":
         return overview(d);
       case "findings":
-        return findingsView(d);
+        return findingsView(d, id, refresh);
       case "sessions":
         return sessionsView();
       case "threats":
@@ -369,7 +524,7 @@ async function scanPage(id: string) {
         return specView(d, id);
       case "activity":
         return card(
-          "Activity",
+          t("Activity"),
           h(
             "div",
             { class: "card-b log" },
@@ -385,7 +540,7 @@ async function scanPage(id: string) {
   /** Transcript per task, grouped like artex: tool_use paired with its tool_result. */
   const sessionsView = (): Node => {
     const tasks = d.tasks.length ? d.tasks : [...new Set(activity.filter((a) => a.task).map((a) => a.task!))].map((t) => ({ id: t, phase: "", state: "", profile: null, attempts: 0 }));
-    if (!tasks.length) return h("div", { class: "card empty" }, "No agent sessions yet. In skill mode the calling agent's own transcript is not recorded here.");
+    if (!tasks.length) return h("div", { class: "card empty" }, t("No agent sessions yet. In skill mode the calling agent's own transcript is not recorded here."));
     session ??= tasks[0].id;
     const list = h(
       "div",
@@ -493,7 +648,7 @@ const pretty = (s: string | null) => {
 
 function overview(d: Detail): Node {
   if (!d.evaluation) {
-    return card("Progress", table(["Task", "Phase", "State", "Profile", ["Attempts", "num"]], d.tasks.map((t) => [chip(t.id), t.phase, badge(t.state), t.profile ?? "—", num(t.attempts)])));
+    return card(t("Progress"), table([t("Task"), t("Phase"), t("State"), t("Profile"), [t("Attempts"), "num"]], d.tasks.map((t) => [chip(t.id), t.phase, badge(t.state), t.profile ?? "—", num(t.attempts)])));
   }
   const by = (r: string) => d.evaluation!.filter((e) => e.result === r).length;
   const total = d.evaluation.length || 1;
@@ -502,19 +657,43 @@ function overview(d: Detail): Node {
     "div",
     { class: "grid" },
     card(
-      "Requirements",
+      t("Requirements"),
       h(
         "div",
         {},
         h("div", { class: "card-b" }, h("div", { class: "bar" }, seg("Failed", "var(--destructive)"), seg("Needs Review", "var(--warning)"), seg("Not Run", "var(--muted-foreground)"), seg("Passed", "var(--success)")), h("div", { class: "meta", style: "margin-top:6px" }, `${by("Passed")} passed · ${by("Failed")} failed · ${by("Needs Review")} need review · ${by("Not Run")} not run`)),
-        table(["Requirement", "Result", "Why"], d.evaluation.map((r) => [h("div", {}, h("b", { class: "mono" }, r.requirement), h("div", {}, r.text)), badge(r.result), h("span", { class: "sub" }, r.reasons.join("; "))])),
+        table([t("Requirement"), t("Result"), t("Why")], d.evaluation.map((r) => [h("div", {}, h("b", { class: "mono" }, r.requirement), h("div", {}, r.text)), badge(r.result), h("span", { class: "sub" }, r.reasons.join("; "))])),
       ),
     ),
   );
 }
 
-function findingsView(d: Detail): Node {
-  if (!d.findings) return h("div", { class: "card empty" }, "Findings appear when the scan completes.");
+function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node {
+  const verdict = new Map((d.feedback ?? []).map((f) => [f.finding, f]));
+  // Triage teaches later scans: confirmed and false-positive verdicts become lessons in their prompts.
+  const triage = (f: Finding) => {
+    const v = verdict.get(f.id);
+    const send = async (value: string) => {
+      const note = value === "false_positive" ? (noteInput.value || "") : noteInput.value;
+      await api(`/api/scans/${encodeURIComponent(id)}/feedback`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ finding: f.id, rule: f.rule, title: f.title, verdict: value, note }),
+      }).catch(() => {});
+      setTimeout(refresh, 1500);
+    };
+    const noteInput = h("input", { type: "text", placeholder: t("Note for future scans"), value: v?.note ?? "", style: "max-width:320px;height:26px" });
+    return h(
+      "div",
+      { style: "display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap" },
+      v ? badge(v.verdict === "confirmed" ? "confirmed" : "false positive") : null,
+      h("button", { class: "btn outline sm", onclick: () => send("confirmed") }, t("Confirm")),
+      h("button", { class: "btn outline sm", onclick: () => send("false_positive") }, t("False positive")),
+      v ? h("button", { class: "btn outline sm", onclick: () => send("clear") }, t("Clear")) : null,
+      noteInput,
+    );
+  };
+  if (!d.findings) return h("div", { class: "card empty" }, t("Findings appear when the scan completes."));
   const order: Record<string, number> = { error: 0, warning: 1, note: 2 };
   const fs = [...d.findings].sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3));
   return card(
@@ -539,6 +718,7 @@ function findingsView(d: Detail): Node {
           ),
           h("p", { class: "msg" }, f.message),
           f.trace.length ? traceView(f.trace) : null,
+          triage(f),
         ),
       ),
     ),
@@ -567,26 +747,26 @@ function traceView(trace: State[]): Node {
 }
 
 function threatsView(d: Detail): Node {
-  if (!d.model) return h("div", { class: "card empty" }, "The threat model appears after the model phase.");
+  if (!d.model) return h("div", { class: "card empty" }, t("The threat model appears after the model phase."));
   const m = d.model;
   return h(
     "div",
     { class: "grid" },
     m.summary ? h("p", { style: "margin:0" }, m.summary) : null,
-    card("Threats", table(["Threat", "Severity", "STRIDE", "Requirements", "Properties"], (m.threats ?? []).map((t: any) => [h("div", {}, h("b", { class: "mono" }, t.id), " ", t.title, h("div", { class: "sub" }, t.description)), badge(t.severity), (t.stride ?? []).join(", "), h("span", { class: "mono" }, (t.requirements ?? []).join(", ")), h("code", {}, (t.properties ?? []).join(", "))]))),
+    card(t("Threats"), table([t("Threat"), t("Severity"), "STRIDE", t("Requirements"), t("Properties")], (m.threats ?? []).map((t: any) => [h("div", {}, h("b", { class: "mono" }, t.id), " ", t.title, h("div", { class: "sub" }, t.description)), badge(t.severity), (t.stride ?? []).join(", "), h("span", { class: "mono" }, (t.requirements ?? []).join(", ")), h("code", {}, (t.properties ?? []).join(", "))]))),
     h(
       "div",
       { class: "grid cols-2" },
-      card("Requirements", table(["Id", "Text", "Source"], (m.requirements ?? []).map((r: any) => [h("b", { class: "mono" }, r.id), r.text, h("span", { class: "sub mono" }, r.source ? `${r.source.artifact} ${r.source.locator ?? ""}` : "")]))),
-      card("Actors & boundaries", table(["Id", "Name", "Trust"], [...(m.actors ?? []).map((a: any) => [h("b", { class: "mono" }, a.id), a.name, badge(a.trust === "untrusted" ? "high" : a.trust === "partial" ? "medium" : "low")]), ...(m.boundaries ?? []).map((b: any) => [h("b", { class: "mono" }, b.id), b.name, h("span", { class: "sub" }, "boundary")])])),
+      card(t("Requirements"), table([t("Id"), t("Text"), t("Source")], (m.requirements ?? []).map((r: any) => [h("b", { class: "mono" }, r.id), r.text, h("span", { class: "sub mono" }, r.source ? `${r.source.artifact} ${r.source.locator ?? ""}` : "")]))),
+      card(t("Actors & boundaries"), table([t("Id"), t("Name"), t("Trust")], [...(m.actors ?? []).map((a: any) => [h("b", { class: "mono" }, a.id), a.name, badge(a.trust === "untrusted" ? "high" : a.trust === "partial" ? "medium" : "low")]), ...(m.boundaries ?? []).map((b: any) => [h("b", { class: "mono" }, b.id), b.name, h("span", { class: "sub" }, "boundary")])])),
     ),
   );
 }
 
 function specView(d: Detail, id: string): Node {
-  if (!d.model) return h("div", { class: "card empty" }, "The specification appears after the model phase.");
+  if (!d.model) return h("div", { class: "card empty" }, t("The specification appears after the model phase."));
   const wrap = h("div", { class: "grid" });
-  wrap.append(card("TLC runs", table(["Model", "Expect", "Result", ["States", "num"], ["Time", "num"]], (d.check?.runs ?? []).map((r) => [h("code", {}, r.config), `${r.expect}${r.property ? ` ${r.property}` : ""}`, h("span", {}, badge(tlcBadge(r.expect, r.result.outcome)), r.result.violated ? h("span", { class: "mono sub" }, ` ${r.result.violated}`) : ""), num(fmt(r.result.distinct_states)), num(ms(Math.round((r.result.seconds ?? 0) * 1000)))]))));
+  wrap.append(card(t("TLC runs"), table([t("Model"), t("Expect"), t("Result"), [t("States"), "num"], [t("Time"), "num"]], (d.check?.runs ?? []).map((r) => [h("code", {}, r.config), `${r.expect}${r.property ? ` ${r.property}` : ""}`, h("span", {}, badge(tlcBadge(r.expect, r.result.outcome)), r.result.violated ? h("span", { class: "mono sub" }, ` ${r.result.violated}`) : ""), num(fmt(r.result.distinct_states)), num(ms(Math.round((r.result.seconds ?? 0) * 1000)))]))));
   const files = new Set<string>();
   for (const s of d.model.specs ?? []) {
     files.add(s.module);
@@ -610,9 +790,9 @@ function tlcBadge(expect: string, outcome: string): string {
 
 function outputsView(id: string): Node {
   const files = ["report.md", "findings.sarif.json", "evaluation-log.yaml", "findings.json", "evaluation.json", "corpus.json"];
-  const pre = h("pre", {}, "Select an output.");
+  const pre = h("pre", {}, t("Select an output."));
   return card(
-    "Outputs",
+    t("Outputs"),
     h("div", { class: "card-b" }, h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" }, ...files.map((f) => h("button", { class: "btn outline sm", onclick: async () => {
       const r = await fetch(`/api/scans/${encodeURIComponent(id)}/files/${f}`);
       pre.textContent = r.ok ? await r.text() : `(${r.status})`;
@@ -620,20 +800,74 @@ function outputsView(id: string): Node {
   );
 }
 
+// ---- discovery ----------------------------------------------------------------
+
+type Draft = { id: string; title: string; inputs: string[]; source: string; score: number; signals: Record<string, string[]>; reason: string; status: string; scan: string | null; updated: string };
+
+async function discoveryPage() {
+  crumbs.replaceChildren(h("b", {}, t("Discovery")));
+  const drafts = await api<Draft[]>("/api/drafts").catch((x) => (fail(x), null));
+  if (!drafts) return;
+  const run = h("button", { class: "btn sm", onclick: async () => {
+    run.disabled = true;
+    run.textContent = t("Discovering…");
+    await api("/api/discover", { method: "POST" }).catch(() => {});
+    setTimeout(route, 8000);
+  } }, t("Run discovery"));
+  const act = (d: Draft) => {
+    if (d.status === "started" && d.scan) return h("a", { href: `/scans/${encodeURIComponent(d.scan)}` }, badge("started"));
+    if (d.status !== "draft") return badge(d.status);
+    return h(
+      "span",
+      { style: "display:flex;gap:6px" },
+      h("button", { class: "btn sm", onclick: async () => {
+        const r = await api<{ id: string }>(`/api/drafts/${d.id}/start`, { method: "POST" }).catch((x) => (alertErr(x), null));
+        if (r) setTimeout(() => navigate(`/scans/${encodeURIComponent(r.id)}`), 600);
+      } }, t("Start")),
+      h("button", { class: "btn outline sm", onclick: async () => {
+        await api(`/api/drafts/${d.id}/dismiss`, { method: "POST" }).catch(() => {});
+        route();
+      } }, t("Dismiss")),
+    );
+  };
+  const err = h("p", { class: "err-msg" });
+  const alertErr = (x: unknown) => (err.textContent = String((x as Error).message));
+  app.replaceChildren(
+    h("div", { style: "display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap" }, h("div", {}, h("h1", {}, t("Discovery")), h("div", { class: "sub" }, t("Scan candidates found from your local repositories and GitHub. Start the ones worth scanning."))), run),
+    err,
+    h("div", { style: "height:16px" }),
+    card(
+      `${drafts.filter((d) => d.status === "draft").length} ${t("Candidates")}`,
+      drafts.length
+        ? table(
+            [[t("Score"), "num"], t("Candidate"), t("Signals"), t("Status"), ""],
+            drafts.map((d) => [
+              num(h("b", {}, d.score)),
+              h("div", {}, h("b", {}, d.title), " ", h("span", { class: "badge plain" }, d.source), h("div", { class: "sub mono" }, d.inputs.join(" "))),
+              h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, ...Object.entries(d.signals).map(([k, v]) => h("span", { class: "badge plain", title: v.join("\n") }, `${k} ${v.length}`))),
+              h("span", { class: "sub" }, ago(d.updated)),
+              act(d),
+            ]),
+          )
+        : h("div", { class: "empty" }, t("No candidates yet. Run discovery, or let the launchd job find them.")),
+    ),
+  );
+}
+
 // ---- records ------------------------------------------------------------------
 
 async function recordsPage() {
-  crumbs.replaceChildren(h("b", {}, "Records"));
+  crumbs.replaceChildren(h("b", {}, t("Records")));
   const runs = await api<Run[]>("/api/runs").catch((x) => (fail(x), null));
   if (!runs) return;
   app.replaceChildren(
-    h("h1", {}, "Records"),
-    h("div", { class: "sub", style: "margin-bottom:16px" }, "Every harness run: model, latency, tokens, cost, outcome."),
+    h("h1", {}, t("Records")),
+    h("div", { class: "sub", style: "margin-bottom:16px" }, t("Every harness run: model, latency, tokens, cost, outcome.")),
     card(
       `${runs.length} runs`,
       runs.length
         ? table(
-            ["#", "When", "Scan", "Task", "Profile", "Model", "Status", ["Latency", "num"], ["In", "num"], ["Out", "num"], ["Cache", "num"], ["Cost", "num"]],
+            ["#", t("When"), t("Scan"), t("Task"), t("Profile"), t("Model"), t("Status"), [t("Latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"]],
             runs.map((r) => [
               h("span", { class: "mono sub" }, r.id),
               h("span", { class: "sub" }, ago(r.started)),
@@ -649,7 +883,7 @@ async function recordsPage() {
               num(usd(r.cost_usd)),
             ]),
           )
-        : h("div", { class: "empty" }, "No harness runs yet."),
+        : h("div", { class: "empty" }, t("No harness runs yet.")),
     ),
   );
 }
@@ -657,21 +891,21 @@ async function recordsPage() {
 // ---- harness ------------------------------------------------------------------
 
 async function harnessPage() {
-  crumbs.replaceChildren(h("b", {}, "Harness"));
+  crumbs.replaceChildren(h("b", {}, t("Harness")));
   const hs = await api<any>("/api/harness").catch((x) => (fail(x), null));
   if (!hs) return;
   const health = new Map<string, any>((hs.health ?? []).map((x: any) => [x.profile, x]));
   app.replaceChildren(
-    h("h1", {}, "Harness"),
+    h("h1", {}, t("Harness")),
     h("div", { class: "sub", style: "margin-bottom:16px" }, hs.configured ? `Profiles from ${hs.config}` : `Detected on PATH. Override with ${hs.config}`),
     h(
       "div",
       { class: "grid" },
       card(
-        "Profiles",
+        t("Profiles"),
         (hs.profiles ?? []).length
           ? table(
-              ["Profile", ["Priority", "num"], ["Max concurrent", "num"], "Health", "Command"],
+              [t("Profile"), [t("Priority"), "num"], [t("Max concurrent"), "num"], t("Health"), t("Command")],
               hs.profiles.map((p: any) => {
                 const x = health.get(p.name);
                 const tripped = x && x.open_until > hs.now;
@@ -684,20 +918,20 @@ async function harnessPage() {
                 ];
               }),
             )
-          : h("div", { class: "empty" }, "No harness found. Install Claude Code or Codex CLI."),
+          : h("div", { class: "empty" }, t("No harness found. Install Claude Code or Codex CLI.")),
       ),
       card(
-        "Usage by profile and model",
+        t("Usage by profile and model"),
         (hs.usage ?? []).length
           ? table(
-              ["Profile", "Model", ["Runs", "num"], ["OK", "num"], ["Failed", "num"], ["Avg latency", "num"], ["In", "num"], ["Out", "num"], ["Cache read", "num"], ["Cost", "num"]],
+              [t("Profile"), t("Model"), [t("Runs"), "num"], [t("OK"), "num"], ["Failed", "num"], [t("Avg latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache read"), "num"], [t("Cost"), "num"]],
               hs.usage.map((u: any) => [chip(u.profile), h("span", { class: "mono" }, u.model ?? "—"), num(u.runs), num(u.ok), num(u.failed), num(ms(Math.round(u.avg_latency_ms ?? 0))), num(fmt(u.input_tokens)), num(fmt(u.output_tokens)), num(fmt(u.cache_read)), num(usd(u.cost_usd))]),
             )
-          : h("div", { class: "empty" }, "No runs yet."),
+          : h("div", { class: "empty" }, t("No runs yet.")),
       ),
       card(
         "harness.yaml",
-        h("div", { class: "card-b" }, h("pre", {}, `profiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --full-auto -\n    priority: 1\n    max_concurrent: 2`), h("p", { class: "sub" }, "Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m.")),
+        h("div", { class: "card-b" }, h("pre", {}, `profiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --full-auto -\n    priority: 1\n    max_concurrent: 2`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
       ),
     ),
   );

@@ -73,6 +73,30 @@ CREATE TABLE IF NOT EXISTS activity (
   detail TEXT
 );
 CREATE INDEX IF NOT EXISTS activity_scan ON activity(scan, seq);
+CREATE TABLE IF NOT EXISTS drafts (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  inputs TEXT NOT NULL,
+  source TEXT NOT NULL,          -- local | github
+  score INTEGER NOT NULL,
+  signals TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL,          -- draft | started | dismissed
+  scan TEXT,
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scan TEXT NOT NULL,
+  finding TEXT NOT NULL,         -- finding fingerprint
+  rule TEXT NOT NULL,
+  title TEXT NOT NULL,
+  verdict TEXT NOT NULL,         -- confirmed | false_positive
+  note TEXT NOT NULL DEFAULT '',
+  created TEXT NOT NULL,
+  UNIQUE (scan, finding)
+);
 CREATE TABLE IF NOT EXISTS profile_health (
   profile TEXT PRIMARY KEY,
   fails INTEGER NOT NULL DEFAULT 0,
@@ -135,6 +159,11 @@ impl Store {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+        // Columns added after the first release of the schema.
+        let _ = conn.execute(
+            "ALTER TABLE scans ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'",
+            [],
+        );
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -146,6 +175,14 @@ impl Store {
 
     fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_lang(&self, id: &str, lang: &str) -> Result<()> {
+        self.c().execute(
+            "UPDATE scans SET lang = ?2 WHERE id = ?1",
+            params![id, lang],
+        )?;
+        Ok(())
     }
 
     pub fn upsert_scan(&self, id: &str, workdir: &Path, inputs: &[String]) -> Result<()> {
@@ -299,6 +336,65 @@ impl Store {
             params![scan, a.task, a.run, crate::scan::now_rfc3339(), a.kind, a.tool, a.tool_use_id, a.is_error as i64, a.summary, a.detail],
         )?;
         Ok(c.last_insert_rowid())
+    }
+
+    /// Insert or refresh a discovery draft. Returns true when it is new. A draft
+    /// someone started or dismissed keeps that status; its score and signals refresh.
+    pub fn upsert_draft(&self, id: &str, c: &crate::discover::Candidate) -> Result<bool> {
+        let now = crate::scan::now_rfc3339();
+        let c2 = self.c();
+        let existed: bool = c2.query_row(
+            "SELECT count(*) FROM drafts WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, i64>(0),
+        )? > 0;
+        let inputs = serde_json::to_string(&c.inputs)?;
+        // Already scanned these exact inputs: not a candidate any more.
+        let scanned: bool = c2.query_row(
+            "SELECT count(*) FROM scans WHERE inputs = ?1",
+            params![inputs],
+            |r| r.get::<_, i64>(0),
+        )? > 0;
+        c2.execute(
+            "INSERT INTO drafts (id, title, inputs, source, score, signals, reason, status, created, updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+             ON CONFLICT(id) DO UPDATE SET title = ?2, score = ?5, signals = ?6, reason = ?7, updated = ?9",
+            params![id, c.title, inputs, c.source, c.score, serde_json::to_string(&c.signals)?, c.reason, if scanned { "started" } else { "draft" }, now],
+        )?;
+        Ok(!existed)
+    }
+
+    /// Triage verdicts for a scan's findings: fingerprint -> (verdict, note).
+    pub fn verdicts(
+        &self,
+        scan: &str,
+    ) -> Result<std::collections::HashMap<String, (String, String)>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT finding, verdict, note FROM feedback WHERE scan = ?1")?;
+        let rows = st.query_map(params![scan], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                (r.get::<_, String>(1)?, r.get::<_, String>(2)?),
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Lessons for the next scan: this scan's triage first, then recent triage
+    /// from other scans (people's corrections generalise across systems).
+    pub fn lessons(
+        &self,
+        scan: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, String, String)>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT verdict, rule, title, note FROM feedback ORDER BY scan = ?1 DESC, created DESC LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![scan, limit as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Circuit breaker: whether a harness profile is currently tripped.

@@ -269,3 +269,32 @@ subagent reads its prompt file and writes the result file the prompt names.\n\n"
     );
     s
 }
+
+/// Appended to every prompt: the output language, and what people taught
+/// earlier scans. This is how the scanner improves itself over time.
+pub fn context(lang: &str, lessons: &[(String, String, String, String)]) -> String {
+    let mut s = String::new();
+    if !lessons.is_empty() {
+        s.push_str("\n## Lessons from people's triage of earlier findings\n\nApply these: do not repeat a false positive, and keep looking for what was confirmed.\n\n");
+        for (verdict, rule, title, note) in lessons {
+            let _ = writeln!(
+                s,
+                "- {} `{rule}` {title}{}",
+                if verdict == "false_positive" {
+                    "FALSE POSITIVE:"
+                } else {
+                    "CONFIRMED:"
+                },
+                if note.is_empty() {
+                    String::new()
+                } else {
+                    format!(" — {note}")
+                }
+            );
+        }
+    }
+    if lang == "ja" {
+        s.push_str("\n## Language\n\nWrite every human-readable text you produce (requirement text you paraphrase, threat titles and descriptions, summaries, finding titles and messages) in Japanese. Keep ids, property names, file paths and code in English.\n");
+    }
+    s
+}

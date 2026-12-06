@@ -27,6 +27,8 @@ pub struct Scan {
     pub inputs: Vec<String>,
     pub workdir: PathBuf,
     pub rerun: String,
+    /// `en` | `ja`: language of agent-written text and the report.
+    pub lang: String,
     pub fetch_tlc: bool,
     pub tlc_timeout: Duration,
     pub events: Events,
@@ -72,6 +74,16 @@ impl Scan {
     }
     fn model_dir(&self) -> PathBuf {
         self.p("model")
+    }
+
+    fn extra(&self) -> String {
+        let lessons = self
+            .events
+            .store
+            .as_ref()
+            .and_then(|s| s.lessons(&self.events.scan, 30).ok())
+            .unwrap_or_default();
+        prompt::context(&self.lang, &lessons)
     }
 
     pub fn step(&self) -> Result<Step> {
@@ -132,7 +144,7 @@ impl Scan {
                     errors: &errors,
                     previous: prev.is_file().then_some(prev.as_path()),
                     rerun: &self.rerun,
-                });
+                }) + &self.extra();
                 self.events.emit(
                     "phase",
                     serde_json::json!({ "phase": "model", "errors": errors }),
@@ -198,7 +210,8 @@ impl Scan {
                 ..check
             };
             std::fs::write(self.p("check.json"), serde_json::to_string_pretty(&c)?)?;
-            let text = prompt::fix(&self.model_dir(), &broken, attempt, &self.rerun);
+            let text =
+                prompt::fix(&self.model_dir(), &broken, attempt, &self.rerun) + &self.extra();
             self.events.emit(
                 "phase",
                 serde_json::json!({ "phase": "fix", "attempt": attempt }),
@@ -243,7 +256,8 @@ impl Scan {
                 reviews.push((t.id.clone(), serde_json::from_str(&read(&result).unwrap())?));
                 continue;
             }
-            let text = prompt::conformance(&model, t, &self.model_dir(), &result, &paths);
+            let text =
+                prompt::conformance(&model, t, &self.model_dir(), &result, &paths) + &self.extra();
             std::fs::write(dir.join("prompt.md"), &text)?;
             std::fs::write(dir.join("prompt.key"), &k)?;
             let _ = std::fs::remove_file(&result);
@@ -268,6 +282,21 @@ impl Scan {
         for (id, r) in &reviews {
             all.extend(findings::from_review(&model, id, r));
         }
+        // People's triage wins: a finding marked false positive no longer counts.
+        if let Some(store) = &self.events.store {
+            let verdicts = store.verdicts(&self.events.scan)?;
+            for f in &mut all {
+                if let Some((v, note)) = verdicts.get(&f.id)
+                    && v == "false_positive"
+                {
+                    f.level = "note".into();
+                    f.title = format!("[false positive] {}", f.title);
+                    if !note.is_empty() {
+                        f.message = format!("{}\n\nTriage: {note}", f.message);
+                    }
+                }
+            }
+        }
         let results = findings::evaluate(&model, &check.runs, &all);
         let version = env!("CARGO_PKG_VERSION");
         let now = now_rfc3339();
@@ -286,7 +315,7 @@ impl Scan {
             self.p("evaluation-log.yaml"),
             serde_yaml::to_string(&report::evaluation_log(&model, &results, version, &now))?,
         )?;
-        let md = report::markdown(&model, &results, &all, previous.as_deref());
+        let md = report::markdown(&model, &results, &all, previous.as_deref(), &self.lang);
         std::fs::write(self.p("report.md"), &md)?;
         for f in &all {
             self.events.emit("finding", serde_json::to_value(f)?);

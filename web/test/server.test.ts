@@ -121,3 +121,45 @@ test("rejects option-like inputs, CSRF and DNS rebinding", async () => {
 test("refuses a non-loopback bind", () => {
   expect(() => createServer({ host: "0.0.0.0", port: 0, home, bin })).toThrow(/local screen/);
 });
+
+test("triage marks a false positive and the report is regenerated", async () => {
+  const scans = await (await fetch(`${base}/api/scans`)).json();
+  const id = scans.find((s: any) => s.status === "complete").id;
+  const d = await (await fetch(`${base}/api/scans/${id}`)).json();
+  const f = d.findings.find((x: any) => x.rule === "impl/nonconformance");
+  const r = await fetch(`${base}/api/scans/${id}/feedback`, {
+    method: "POST",
+    headers: { ...H, "content-type": "application/json" },
+    body: JSON.stringify({ finding: f.id, rule: f.rule, title: f.title, verdict: "false_positive", note: "deploy job is gated elsewhere" }),
+  });
+  expect(r.status).toBe(200);
+  for (let i = 0; i < 100; i++) {
+    const md = await (await fetch(`${base}/api/scans/${id}/files/report.md`)).text();
+    if (md.includes("[false positive]")) return;
+    await Bun.sleep(100);
+  }
+  throw new Error("report not regenerated");
+});
+
+test("discovery drafts can be started", async () => {
+  const repos = mkdtempSync(join(tmpdir(), "parsentry-repos-"));
+  const repo = join(repos, "github.com/acme/pipeline");
+  Bun.spawnSync(["mkdir", "-p", repo]);
+  Bun.spawnSync(["cp", "-R", join(root, "examples/release-pipeline/."), repo]);
+  Bun.spawnSync(["git", "init", "-q", repo]);
+  Bun.spawnSync(["git", "-C", repo, "add", "."]);
+  Bun.spawnSync(["git", "-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+  const p = Bun.spawnSync([bin, "discover", "--no-github", "--root", repos, "--min-score", "1"], { env: { ...process.env, PARSENTRY_HOME: home } });
+  expect(p.exitCode).toBe(0);
+  const drafts = await (await fetch(`${base}/api/drafts`)).json();
+  const draft = drafts.find((x: any) => x.title.includes("acme/pipeline"));
+  expect(draft.status).toBe("draft");
+  expect(Object.keys(draft.signals)).toContain("controls");
+  const r = await fetch(`${base}/api/drafts/${draft.id}/start`, { method: "POST", headers: H });
+  expect(r.status).toBe(202);
+  const sd = await waitDone((await r.json()).id);
+  expect(sd.scan.status).toBe("complete");
+  const after = await (await fetch(`${base}/api/drafts`)).json();
+  expect(after.find((x: any) => x.id === draft.id).status).toBe("started");
+  rmSync(repos, { recursive: true, force: true });
+});
