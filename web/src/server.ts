@@ -204,7 +204,7 @@ export function createServer(cfg: Config) {
       readJson(join(wd, "evaluation.json")),
       readJson(join(wd, "check.json")),
       readJson(join(wd, "frameworks.json")),
-      readJson(join(wd, "assets.json")).then((a) => a ?? readJson(join(wd, "inventory.json")).then((i: any) => i?.assets?.map((asset: any) => ({ asset, result: "Not Run", verdicts: [], findings: [] })) ?? null)),
+      readJson(join(wd, "assets.json")).then((a) => a ?? readJson(join(wd, "inventory.json")).then((i: any) => i?.assets?.map((asset: any) => ({ asset: { ...asset, personal_data: { handles: false, categories: [], operations: [], ...(asset?.personal_data ?? {}) } }, result: "Not Run", verdicts: [], findings: [] })) ?? null)),
     ]);
     const tasks = all("SELECT * FROM tasks WHERE scan = $id ORDER BY phase, id", { id });
     const feedback = all("SELECT finding, verdict, note FROM feedback WHERE scan = $id", { id });
