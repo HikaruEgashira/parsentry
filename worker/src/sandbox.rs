@@ -1077,14 +1077,22 @@ pub fn denials_in(text: &str) -> Vec<FsEvent> {
         if !l.contains("Read-only file system") {
             continue;
         }
-        let path = l
-            .split(|c: char| c.is_whitespace() || c == '\'' || c == '"')
-            .map(|w| w.trim_end_matches([':', ',', '.']))
-            .find(|w| w.starts_with('/') && w.len() > 1);
+        // `sh: 1: cannot create /x: Read-only file system` names the path just before the
+        // error (the script before it is not the target); Python's `…: '/x'` names it after.
+        let (before, after) = l.split_once("Read-only file system").unwrap_or((l, ""));
+        let words = |s: &str| -> Vec<String> {
+            s.split(|c: char| c.is_whitespace() || c == '\'' || c == '"')
+                .map(|w| w.trim_end_matches([':', ',', '.']).to_string())
+                .filter(|w| w.starts_with('/') && w.len() > 1)
+                .collect()
+        };
+        let path = words(before)
+            .pop()
+            .or_else(|| words(after).into_iter().next());
         if let Some(p) = path {
             let e = FsEvent {
                 op: "write",
-                target: p.to_string(),
+                target: p,
                 source: "agent",
             };
             if !out.contains(&e) {
@@ -1535,7 +1543,7 @@ mod tests {
         assert_eq!(seatbelt_token("CMD64_eA==_END_"), None);
 
         let d = denials_in(
-            "sh: 1: cannot create /tmp/escape.txt: Read-only file system\nok\n[Errno 30] Read-only file system: '/etc/x'",
+            "/w/fake-agent.sh: 41: cannot create /tmp/escape.txt: Read-only file system\nok\n[Errno 30] Read-only file system: '/etc/x'",
         );
         assert_eq!(
             d.iter().map(FsEvent::summary).collect::<Vec<_>>(),
