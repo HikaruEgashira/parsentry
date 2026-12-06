@@ -182,6 +182,11 @@ enum Cmd {
         /// Exit non-zero when the evaluation is Failed (for CI gates).
         #[arg(long)]
         fail_on_error: bool,
+        /// Never stop for an agent (headless CI): skip inventory, model writing, fix,
+        /// conformance and translation, and decide every requirement from TLC and the
+        /// deterministic checks alone. Needs a model (`--model`). Fetches TLC if missing.
+        #[arg(long, conflicts_with_all = ["harness", "agent"])]
+        no_agent: bool,
     },
     /// Model-check one TLA+ module with one config and print the result as JSON.
     Check {
@@ -246,9 +251,14 @@ enum Cmd {
         /// Text language: en | ja (default: harness.yaml language, else en).
         #[arg(long, env = "PARSENTRY_LANG")]
         lang: Option<String>,
-        /// Print the findings as JSON (one array), for tools.
+        /// Print the results as one JSON object for tools: the requirements, the ones not
+        /// passing, the changes against the baseline, and the findings.
         #[arg(long)]
         json: bool,
+        /// With --json: compare against this earlier `results --json` output or evaluation.json
+        /// (default: the scan's previous evaluation, when there is one).
+        #[arg(long, requires = "json", value_name = "FILE")]
+        baseline: Option<PathBuf>,
     },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
@@ -533,6 +543,7 @@ fn real_main() -> Result<()> {
             lang,
             json,
             fail_on_error,
+            no_agent,
         } => {
             let lang = lang
                 .or_else(harness::configured_language)
@@ -581,7 +592,7 @@ fn real_main() -> Result<()> {
                 rerun,
                 lang,
                 frameworks: fws,
-                fetch_tlc: fetch_tlc || drive,
+                fetch_tlc: fetch_tlc || drive || no_agent,
                 tlc_timeout: Duration::from_secs(tlc_timeout),
                 fixed_model: model,
                 check_results: check_results
@@ -592,6 +603,7 @@ fn real_main() -> Result<()> {
                     })
                     .collect::<Result<_>>()?,
                 verified: Default::default(),
+                no_agent,
             };
             let pool = harness::Pool {
                 profiles,
@@ -959,11 +971,20 @@ fn real_main() -> Result<()> {
             rule,
             lang,
             json,
+            baseline,
         } => {
             let lang = lang
                 .or_else(harness::configured_language)
                 .unwrap_or_else(|| "en".into());
-            results(&scan, level.as_deref(), rule.as_deref(), &lang, json)
+            if json {
+                return results_json(
+                    &scan,
+                    level.as_deref(),
+                    rule.as_deref(),
+                    baseline.as_deref(),
+                );
+            }
+            results(&scan, level.as_deref(), rule.as_deref(), &lang)
         }
         Cmd::Report { workdir, lang, pdf } => {
             let langs: Vec<String> = match lang {
@@ -1020,22 +1041,12 @@ fn resolve_scan(scan: &str) -> Result<PathBuf> {
     }
 }
 
-fn results(
-    scan: &str,
+/// Findings at `level` or above, of `rule`.
+fn filtered_findings(
+    dir: &std::path::Path,
     level: Option<&str>,
     rule: Option<&str>,
-    lang: &str,
-    json: bool,
-) -> Result<()> {
-    use std::io::Write;
-    let mut o = std::io::stdout().lock();
-    let dir = resolve_scan(scan)?;
-    let read = |f: &str| -> serde_json::Value {
-        std::fs::read_to_string(dir.join(f))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
-    };
+) -> Result<Vec<serde_json::Value>> {
     let rank = |l: &str| match l {
         "error" => 0,
         "warning" => 1,
@@ -1046,23 +1057,129 @@ fn results(
         Some(l @ ("error" | "warning" | "note")) => rank(l),
         Some(l) => bail!("unknown level {l}: use error, warning or note"),
     };
-    let ja = lang == "ja";
-    let text = |f: &serde_json::Value, k: &str| -> String {
-        let local = if ja { f["ja"][k].as_str() } else { None };
-        local.or(f[k].as_str()).unwrap_or("").to_string()
-    };
-    let findings: Vec<serde_json::Value> = read("findings.json")
+    Ok(read_json(&dir.join("findings.json"))
         .as_array()
         .cloned()
         .unwrap_or_default()
         .into_iter()
         .filter(|f| rank(f["level"].as_str().unwrap_or("note")) <= max)
         .filter(|f| rule.is_none_or(|r| f["rule"] == r))
+        .collect())
+}
+
+fn read_json(p: &std::path::Path) -> serde_json::Value {
+    std::fs::read_to_string(p)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// requirement id → result, from `results --json` output or an evaluation.json.
+fn evaluation_of(v: &serde_json::Value) -> Option<std::collections::BTreeMap<String, String>> {
+    let rows = v["requirements"].as_array().or(v.as_array())?;
+    Some(
+        rows.iter()
+            .filter_map(|r| {
+                Some((
+                    r["requirement"].as_str()?.to_string(),
+                    r["result"].as_str()?.to_string(),
+                ))
+            })
+            .collect(),
+    )
+}
+
+/// The machine contract for CI: stable for the same state (no times, sorted by id), so a
+/// consumer can file, notify and record from it on its own side.
+fn results_json(
+    scan: &str,
+    level: Option<&str>,
+    rule: Option<&str>,
+    baseline: Option<&std::path::Path>,
+) -> Result<()> {
+    use serde_json::json;
+    let dir = resolve_scan(scan)?;
+    let mut reqs: Vec<serde_json::Value> = read_json(&dir.join("evaluation.json"))
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| {
+            json!({
+                "requirement": r["requirement"],
+                "text": r["text"],
+                "result": r["result"],
+                "reasons": r["reasons"],
+                "findings": r["findings"],
+            })
+        })
         .collect();
-    if json {
-        writeln!(o, "{}", serde_json::to_string(&findings)?)?;
-        return Ok(());
-    }
+    reqs.sort_by(|a, b| a["requirement"].as_str().cmp(&b["requirement"].as_str()));
+    let now: std::collections::BTreeMap<String, String> =
+        evaluation_of(&serde_json::Value::Array(reqs.clone())).unwrap_or_default();
+    let failing: Vec<&serde_json::Value> =
+        reqs.iter().filter(|r| r["result"] != "Passed").collect();
+    let (base_src, base) = match baseline {
+        Some(p) => {
+            let v = read_json(p);
+            let b = evaluation_of(&v).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "--baseline {}: neither results --json output nor an evaluation.json",
+                    p.display()
+                )
+            })?;
+            (Some(p.display().to_string()), Some(b))
+        }
+        None => {
+            let p = dir.join("evaluation.previous.json");
+            match evaluation_of(&read_json(&p)) {
+                Some(b) => (Some("evaluation.previous.json".to_string()), Some(b)),
+                None => (None, None),
+            }
+        }
+    };
+    let changes = base.map(|base| {
+        let bad = |r: Option<&String>| r.is_some_and(|r| r != "Passed");
+        let ids: std::collections::BTreeSet<&String> = now.keys().chain(base.keys()).collect();
+        let (mut new, mut resolved, mut changed) = (vec![], vec![], vec![]);
+        for id in ids {
+            let (was, is) = (base.get(id), now.get(id));
+            if bad(is) && !bad(was) {
+                new.push(id.clone());
+            }
+            if bad(was) && !bad(is) {
+                resolved.push(id.clone());
+            }
+            if was != is {
+                changed.push(json!({ "requirement": id, "from": was, "to": is }));
+            }
+        }
+        json!({ "new": new, "resolved": resolved, "changed": changed })
+    });
+    let out = json!({
+        "scan": scan::scan_id(&dir),
+        "result": report::worst_of(now.values().map(String::as_str)),
+        "requirements": reqs,
+        "failing": failing,
+        "baseline": base_src,
+        "changes": changes,
+        "findings": filtered_findings(&dir, level, rule)?,
+    });
+    println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
+}
+
+fn results(scan: &str, level: Option<&str>, rule: Option<&str>, lang: &str) -> Result<()> {
+    use std::io::Write;
+    let mut o = std::io::stdout().lock();
+    let dir = resolve_scan(scan)?;
+    let read = |f: &str| read_json(&dir.join(f));
+    let ja = lang == "ja";
+    let text = |f: &serde_json::Value, k: &str| -> String {
+        let local = if ja { f["ja"][k].as_str() } else { None };
+        local.or(f[k].as_str()).unwrap_or("").to_string()
+    };
+    let findings = filtered_findings(&dir, level, rule)?;
     let eval = read("evaluation.json");
     let reqs = eval.as_array().cloned().unwrap_or_default();
     writeln!(
@@ -1191,6 +1308,9 @@ fn drive_scan(
                     std::process::exit(1);
                 }
                 return Ok(());
+            }
+            scan::Step::Agent { phase, .. } if s.no_agent => {
+                bail!("phase {phase} needs an agent, and --no-agent is set");
             }
             scan::Step::Agent { phase, prompts } => {
                 if !drive {

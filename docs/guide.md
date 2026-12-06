@@ -193,6 +193,72 @@ The `verify` phase runs between ingest and check, once per `parsentry scan`, and
 cloud credentials for `terraform`). `--check-results <file>` (repeatable) also takes a JSON object
 `{ "<check id>": "pass" | "fail" }`, so CI can hand in any check's result.
 
+## Continuous evaluation in CI
+
+`--no-agent` runs a scan headless: no harness, no launchd, a temporary `PARSENTRY_HOME`. Phases that need
+an agent are skipped — inventory, model writing, fix, conformance and translation — and every requirement
+is decided by TLC and the deterministic checks alone. No LLM result, not even one cached from an earlier
+run, enters the verdict; a skipped conformance review is noted in the requirement's reasons. It needs a
+model (`--model`); without one it stops with exit 2.
+
+| Exit | Meaning |
+|---|---|
+| 0 | The scan completed (any result, unless `--fail-on-error`) |
+| 1 | `--fail-on-error` and the evaluation is Failed |
+| 2 | The scan could not run: an invalid model, no model, unreadable inputs or results |
+
+`parsentry results <workdir> --json` is the contract for what you build on top — issues, notifications,
+log retention stay on your side. The output is stable for the same state (no times, sorted by id):
+
+```json
+{ "scan": "…", "result": "Failed",
+  "requirements": [ { "requirement": "CC-01.02", "text": "…", "result": "Failed", "reasons": ["…"], "findings": ["99d9…"] } ],
+  "failing": [ /* the requirements that are not Passed */ ],
+  "baseline": "evaluation.previous.json",
+  "changes": { "new": [], "resolved": ["CC-01.02"], "changed": [ { "requirement": "CC-01.02", "from": "Failed", "to": "Passed" } ] },
+  "findings": [ /* --level / --rule apply here */ ] }
+```
+
+`changes` compares against `--baseline <file>` (an earlier `results --json` or `evaluation.json`, e.g. the
+last run's artifact), else the scan's previous evaluation in the same work directory; it is `null` when
+there is neither.
+
+```yaml
+# .github/workflows/controls.yml
+on:
+  schedule: [{ cron: "0 0 * * *" }]
+  push: { branches: [main] }
+permissions: { contents: read }
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - run: cargo install parsentry --locked
+      - name: Evaluate
+        env:
+          PARSENTRY_HOME: ${{ runner.temp }}/parsentry
+          GH_TOKEN: ${{ github.token }}          # only if a check reads workflow runs
+        run: |
+          parsentry scan --no-agent --fail-on-error --workdir "$RUNNER_TEMP/scan" \
+            --model controls/model --check-results tftest.json controls/catalog.yaml
+      - name: Results
+        if: always()
+        run: parsentry results "$RUNNER_TEMP/scan" --json > results.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: controls
+          path: |
+            results.json
+            ${{ runner.temp }}/scan/evaluation-log.yaml
+```
+
+The LLM conformance review is a separate, supplementary job (a normal scan with a harness); its findings
+are grounds for review, not part of this verdict.
+
 ## Usage
 
 ### As an agent skill (Claude Code, Codex, …)
@@ -214,7 +280,7 @@ parsentry setup                       # download + verify the pinned tla2tools.j
 parsentry harness                     # profiles in use: claude / codex on PATH, or ~/…/parsentry/harness.yaml
 parsentry scan --harness docs/controls.md ./infra owner/service
 parsentry scans                       # recorded scans, newest first
-parsentry results latest --level error  # evaluation and findings (--json, --rule, --lang ja)
+parsentry results latest --level error  # evaluation and findings (--json [--baseline f], --rule, --lang ja)
 parsentry broadcast --scan <id> --kind intent "…"   # agents: post a judgement to the live broadcast
 parsentry path add --scan <id> --id x --kind fact --label "…"   # agents: grow the exploration path
 parsentry report <workdir> --pdf      # audit report in English and Japanese (HTML + PDF)
@@ -224,7 +290,7 @@ Profiles are tried in priority order with a per-profile concurrency limit. A run
 first tool call fails over to the next profile; auth and quota failures trip the profile for 1m → 5m →
 30m. Every run is recorded with model, tokens, cost and latency, and its transcript (text, thinking,
 tool calls and results) is kept. `--agent CMD` runs an ad-hoc harness; `--fail-on-error` exits 1 on a
-Failed evaluation for CI gates.
+Failed evaluation for CI gates; `--no-agent` runs without any harness (see Continuous evaluation in CI).
 
 ```yaml
 # $PARSENTRY_HOME/harness.yaml

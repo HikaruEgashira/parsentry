@@ -161,7 +161,9 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let errs: Vec<serde_json::Value> = serde_json::from_slice(&o.stdout).unwrap();
+    let out: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(out["result"], "Failed");
+    let errs = out["findings"].as_array().unwrap();
     assert!(!errs.is_empty() && errs.iter().all(|f| f["level"] == "error"));
 
     // The exploration path: phases chain, tasks hang from their phase, and the agent's own
@@ -520,4 +522,137 @@ fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+#[test]
+fn headless_ci_run_decides_without_an_agent() {
+    if !tlc_available() {
+        if std::env::var("CI").is_ok() {
+            panic!("TLC must be available in CI");
+        }
+        return;
+    }
+    // CI: a fresh, temporary PARSENTRY_HOME and no harness.
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let ex = root().join("examples/change-control");
+    let copy = tempfile::tempdir().unwrap();
+    for e in walk(&ex) {
+        let dest = copy.path().join(e.strip_prefix(&ex).unwrap());
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(&e, &dest).unwrap();
+    }
+    let ci = |args: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_parsentry"));
+        c.env("PARSENTRY_HOME", home.path())
+            .env_remove("PARSENTRY_AGENT")
+            .args(args);
+        c
+    };
+    let scan = || {
+        ci(&["scan", "--no-agent", "--fail-on-error", "--workdir"])
+            .arg(work.path())
+            .arg("--model")
+            .arg(copy.path().join("model"))
+            .arg("--check-results")
+            .arg(copy.path().join("tftest.json"))
+            .arg(copy.path().join("catalog.yaml"))
+            .output()
+            .unwrap()
+    };
+    let results = |extra: &[&str]| -> serde_json::Value {
+        let o = ci(&["results", "--json"])
+            .arg(work.path())
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_slice(&o.stdout).unwrap()
+    };
+
+    // A threat with a location would get an LLM conformance review: it is skipped, and the
+    // verdict stays the deterministic one.
+    let mp = copy.path().join("model/threat-model.json");
+    let mut m: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&mp).unwrap()).unwrap();
+    let out = scan();
+    let corpus: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(work.path().join("corpus.json")).unwrap())
+            .unwrap();
+    m["threats"][0]["locations"] =
+        serde_json::json!([{ "artifact": corpus[0]["id"], "locator": "CC-01" }]);
+    std::fs::write(&mp, m.to_string()).unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "Failed exits 1 with --fail-on-error"
+    );
+
+    let out = scan();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{s}");
+    assert!(s.contains("PARSENTRY_SCAN_COMPLETE"), "{s}");
+    assert!(
+        !work.path().join("conformance").exists(),
+        "no review was prepared"
+    );
+    let r = results(&[]);
+    assert_eq!(r["result"], "Failed");
+    let failing: Vec<&str> = r["failing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["requirement"].as_str().unwrap())
+        .collect();
+    assert_eq!(failing, ["CC-01.02", "CC-02.02"], "stable, by id");
+    let cc0101 = r["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["requirement"] == "CC-01.01")
+        .unwrap();
+    assert_eq!(cc0101["result"], "Passed");
+    assert!(
+        cc0101["reasons"].as_array().unwrap().iter().any(|x| x
+            .as_str()
+            .unwrap()
+            .starts_with("conformance review not run")),
+        "{cc0101}"
+    );
+    // Same state, same output: the contract consumers file and notify from.
+    assert_eq!(results(&[]), r);
+    let first = work.path().join("first.json");
+    std::fs::write(&first, r.to_string()).unwrap();
+
+    // The emergency path is closed: CC-01.02 is resolved against the baseline.
+    let cfg = copy.path().join("model/spec/Emergency.cfg");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(
+        &cfg,
+        text.replace("AllowEmergency = TRUE", "AllowEmergency = FALSE"),
+    )
+    .unwrap();
+    let out = scan();
+    assert_eq!(out.status.code(), Some(0), "Needs Review is not a failure");
+    for r in [
+        results(&[]),
+        results(&["--baseline", first.to_str().unwrap()]),
+    ] {
+        assert_eq!(r["result"], "Needs Review");
+        assert_eq!(r["changes"]["resolved"], serde_json::json!(["CC-01.02"]));
+        assert_eq!(r["changes"]["new"], serde_json::json!([]));
+        assert_eq!(
+            r["changes"]["changed"][0],
+            serde_json::json!({ "requirement": "CC-01.02", "from": "Failed", "to": "Passed" })
+        );
+    }
+
+    // Without a model there is nothing to decide from: refused, not prompted.
+    let o = ci(&["scan", "--no-agent", "--workdir"])
+        .arg(tempfile::tempdir().unwrap().path())
+        .arg(root().join("examples/release-pipeline"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("--model"));
 }
