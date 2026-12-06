@@ -1,0 +1,111 @@
+{
+  "system": "example change control",
+  "summary": "Changes are approved by someone other than their author, tested and deployed. An emergency path deploys an approved change before its tests have run.",
+  "ja": {
+    "summary": "変更は作成者以外が承認し、テストしてからデプロイする。緊急経路では、承認済みの変更をテストの前にデプロイできる。"
+  },
+  "assets": [
+    { "id": "A1", "name": "production", "description": "the deploy target" }
+  ],
+  "actors": [
+    { "id": "U1", "name": "change author", "trust": "partial" },
+    { "id": "U2", "name": "approver", "trust": "trusted" }
+  ],
+  "boundaries": [
+    { "id": "B1", "name": "change → production", "description": "the deploy step" }
+  ],
+  "requirements": [
+    {
+      "id": "CC-01.01",
+      "text": "A change MUST be approved by someone other than its author before it is deployed.",
+      "ja": { "text": "変更は、デプロイの前に作成者以外の者が承認しなければならない。" },
+      "source": { "artifact": "change-control/catalog.yaml", "locator": "CC-01" },
+      "mappings": ["SOC2:CC8.1"]
+    },
+    {
+      "id": "CC-01.02",
+      "text": "Every deployed change MUST have passed its tests.",
+      "ja": { "text": "デプロイした変更は、すべてテストに合格していなければならない。" },
+      "source": { "artifact": "change-control/catalog.yaml", "locator": "CC-01" },
+      "mappings": ["SOC2:CC8.1"]
+    },
+    {
+      "id": "CC-02.01",
+      "text": "Production storage MUST be encrypted at rest.",
+      "ja": { "text": "本番のストレージは保存時に暗号化しなければならない。" },
+      "source": { "artifact": "change-control/catalog.yaml", "locator": "CC-02" },
+      "mappings": ["SOC2:C1"]
+    }
+  ],
+  "threats": [
+    {
+      "id": "T1",
+      "title": "A self-approved change reaches production",
+      "description": "The author approves their own change and deploys it.",
+      "ja": {
+        "title": "自己承認した変更が本番に届く",
+        "description": "作成者が自分の変更を承認し、デプロイする。"
+      },
+      "stride": ["Elevation of privilege"],
+      "severity": "high",
+      "assets": ["A1"],
+      "requirements": ["CC-01.01"],
+      "properties": ["IndependentlyApproved"],
+      "cwe": ["CWE-284"]
+    },
+    {
+      "id": "T2",
+      "title": "An untested change reaches production",
+      "description": "The emergency path deploys an approved change before its tests have run.",
+      "ja": {
+        "title": "テストしていない変更が本番に届く",
+        "description": "緊急経路が、承認済みの変更をテストの前にデプロイする。"
+      },
+      "stride": ["Tampering"],
+      "severity": "high",
+      "assets": ["A1"],
+      "requirements": ["CC-01.02"],
+      "properties": ["DeployedChangesTested"],
+      "cwe": ["CWE-693"]
+    }
+  ],
+  "specs": [
+    {
+      "module": "spec/ChangeControl.tla",
+      "level": "design",
+      "models": [
+        {
+          "config": "spec/ChangeControl.cfg",
+          "expect": "pass",
+          "description": "the process as designed: independent approval"
+        },
+        {
+          "config": "spec/Emergency.cfg",
+          "expect": "pass",
+          "description": "the process as designed: tests before deploy"
+        },
+        {
+          "config": "spec/SelfApproval.cfg",
+          "expect": "violation",
+          "property": "IndependentlyApproved",
+          "description": "without the independence guard"
+        },
+        {
+          "config": "spec/Reachable.cfg",
+          "expect": "violation",
+          "property": "NoDeploy",
+          "description": "deploying is reachable"
+        }
+      ]
+    }
+  ],
+  "traceability": [
+    { "requirement": "CC-01.01", "properties": ["IndependentlyApproved"] },
+    { "requirement": "CC-01.02", "properties": ["DeployedChangesTested"] },
+    {
+      "requirement": "CC-02.01",
+      "properties": [],
+      "reason": "A static configuration value of the storage; no behaviour to model."
+    }
+  ]
+}

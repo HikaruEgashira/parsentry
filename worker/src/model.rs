@@ -27,6 +27,9 @@ pub struct Ja {
     pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// A requirement's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -79,6 +82,9 @@ pub struct Requirement {
     /// `kind:<kind>` (e.g. `kind:table`), or `personal-data`.
     #[serde(default)]
     pub applies_to: Vec<String>,
+    /// Japanese rendering of the text (`ja.text`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ja: Option<Ja>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

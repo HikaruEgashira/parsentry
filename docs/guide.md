@@ -131,6 +131,32 @@ parsentry discover --keyword "pci" --dry-run --json   # search only: nothing is 
 Each requirement is evaluated as **Passed**, **Failed**, **Needs Review** or **Not Run** and written to a
 Gemara-shaped `evaluation-log.yaml`.
 
+## Hand-written models
+
+When the controls' authoritative form is a model you wrote — a Gemara ControlCatalog and TLA+ modules —
+give it as the fixed input with `--model`. The claim to an auditor is then "this hand-written
+specification holds in every state", and no agent reinterprets it.
+
+```bash
+parsentry scan --model examples/change-control/model examples/change-control/catalog.yaml
+```
+
+The directory holds `threat-model.json` (the same format the agent writes) and the modules and configs
+it names. Parsentry copies it into the work directory, validates it, model-checks every config and
+reports; there is no inventory, model, fix or translate phase.
+
+- The model key is a hash of every file in the directory. An unchanged model is not checked again; a
+  changed one is, and the report lists new and resolved findings against the previous run.
+- An invalid model stops the scan with every problem listed (exit 2). A module TLC cannot check is a
+  `spec/model-error` finding, not a repair round.
+- `expect: violation` sanity models, `spec/vacuous-property` and a requirement's `reason` work as for an
+  agent-written model. Japanese appears where the model gives `ja` (`ja.text` on a requirement).
+- Threats with `locations` that point into the inputs still get a conformance review by the agent.
+
+[`examples/change-control`](../examples/change-control) has a catalog and a model with a model that
+passes, a sanity model TLC must violate (the guard is not vacuous), and an emergency path that breaks a
+requirement.
+
 ## Usage
 
 ### As an agent skill (Claude Code, Codex, …)
