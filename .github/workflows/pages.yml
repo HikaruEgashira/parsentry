@@ -8,13 +8,17 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
-  deploy:
-    name: Deploy site
+  build:
+    name: Build site
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         timeout-minutes: 5
@@ -25,14 +29,28 @@ jobs:
         timeout-minutes: 2
         run: |
           mkdir -p _site/images
-          cp docs/site/index.html _site/
-          cp logo.svg _site/
+          cp docs/site/index.html logo.svg logo-dark.svg _site/
           cp docs/images/*.png _site/images/
           cp -R docs/demo _site/demo
-          touch _site/.nojekyll
-      - name: Deploy to GitHub Pages
+      - name: Upload
         timeout-minutes: 5
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: _site
+          path: _site
+
+  deploy:
+    name: Deploy site
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deploy
+        timeout-minutes: 5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
