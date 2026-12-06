@@ -148,6 +148,7 @@ impl ThreatModel {
 
     /// Structural validation. Returns every problem, not just the first, so the
     /// agent can fix the model in one pass.
+    #[cfg(test)]
     pub fn validate(&self, model_dir: &Path) -> Vec<String> {
         self.validate_with(model_dir, &[])
     }
