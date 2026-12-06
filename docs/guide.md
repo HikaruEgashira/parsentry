@@ -88,6 +88,7 @@ Failed evaluation for CI gates.
 
 ```yaml
 # $PARSENTRY_HOME/harness.yaml
+language: ja          # en | ja — agent-written text and reports (a scan's --lang overrides it)
 profiles:
   - name: claude
     command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits

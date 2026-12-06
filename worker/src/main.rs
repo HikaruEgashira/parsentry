@@ -61,9 +61,10 @@ enum Cmd {
         /// Per-model TLC timeout in seconds.
         #[arg(long, default_value_t = 300)]
         tlc_timeout: u64,
-        /// Language of agent-written text and the report: en | ja.
-        #[arg(long, env = "PARSENTRY_LANG", default_value = "en", value_parser = ["en", "ja"])]
-        lang: String,
+        /// Language of agent-written text and the report: en | ja
+        /// (default: `language` in harness.yaml, else en).
+        #[arg(long, env = "PARSENTRY_LANG", value_parser = ["en", "ja"])]
+        lang: Option<String>,
         /// Print NDJSON events on stdout (for the web UI).
         #[arg(long)]
         json: bool,
@@ -143,6 +144,9 @@ fn real_main() -> Result<()> {
             json,
             fail_on_error,
         } => {
+            let lang = lang
+                .or_else(harness::configured_language)
+                .unwrap_or_else(|| "en".into());
             let workdir = workdir.unwrap_or_else(|| scan::default_workdir(&inputs));
             // Frameworks are inputs too: `framework:<id>` or a catalog file.
             let (fws, inputs_for_corpus) = frameworks::from_inputs(&inputs)?;
@@ -299,7 +303,7 @@ fn real_main() -> Result<()> {
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({ "config": harness::config_path(), "configured": harness::config_path().is_file(), "profiles": profiles })
+                    serde_json::json!({ "config": harness::config_path(), "configured": harness::config_path().is_file(), "language": harness::configured_language().unwrap_or_else(|| "en".into()), "profiles": profiles })
                 );
                 return Ok(());
             }

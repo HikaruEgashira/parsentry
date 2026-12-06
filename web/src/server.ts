@@ -138,12 +138,12 @@ export function createServer(cfg: Config) {
 
   async function createScan(req: Request): Promise<Response> {
     let inputs: string[] = [];
-    let lang: "en" | "ja" = "en";
+    let lang: "en" | "ja" | null = null;
     const type = req.headers.get("content-type") ?? "";
     if (type.startsWith("multipart/form-data")) {
       const form = await req.formData();
       inputs = String(form.get("inputs") ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
-      lang = form.get("lang") === "ja" ? "ja" : "en";
+      lang = form.get("lang") === "ja" ? "ja" : form.get("lang") === "en" ? "en" : null;
       const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
       if (files.length) {
         const dir = join(cfg.home, "uploads", crypto.randomUUID());
@@ -157,7 +157,7 @@ export function createServer(cfg: Config) {
       }
     } else if (type.startsWith("application/json")) {
       const body = (await req.json().catch(() => null)) as { inputs?: unknown; lang?: unknown } | null;
-      lang = body?.lang === "ja" ? "ja" : "en";
+      lang = body?.lang === "ja" ? "ja" : body?.lang === "en" ? "en" : null;
       if (!body || !Array.isArray(body.inputs)) return json({ error: "expected {inputs: string[]}" }, 400);
       inputs = body.inputs.map(String).map((s) => s.trim()).filter(Boolean);
     } else {
@@ -166,9 +166,11 @@ export function createServer(cfg: Config) {
     return startScan(inputs, lang);
   }
 
-  function runWorker(workdir: string, inputs: string[], lang: string) {
+  /** `lang` null: the worker uses `language` from harness.yaml. */
+  function runWorker(workdir: string, inputs: string[], lang: string | null) {
     // Detached: the scan keeps running if this screen is closed.
-    const child = spawn(cfg.bin, ["scan", "--harness", "--lang", lang, "--workdir", workdir, "--", ...inputs], {
+    const args = ["scan", "--harness", ...(lang ? ["--lang", lang] : []), "--workdir", workdir, "--", ...inputs];
+    const child = spawn(cfg.bin, args, {
       detached: true,
       stdio: ["ignore", "ignore", "ignore"],
       env: { ...process.env, PARSENTRY_HOME: cfg.home },
@@ -177,7 +179,7 @@ export function createServer(cfg: Config) {
     child.unref();
   }
 
-  async function startScan(inputs: string[], lang: string = "en"): Promise<Response> {
+  async function startScan(inputs: string[], lang: string | null = null): Promise<Response> {
     if (!inputs.length) return json({ error: "no inputs" }, 400);
     if (inputs.some((i) => i.startsWith("-"))) return json({ error: "inputs must not start with '-'" }, 400);
     let workdir: string;
