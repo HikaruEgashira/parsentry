@@ -44,13 +44,29 @@ fn cue_available() -> bool {
     ok
 }
 
+/// Agents run inside sandbox-runtime; without it the scan refuses to start them.
+fn srt_available() -> bool {
+    std::env::var_os("PARSENTRY_SRT").is_some_and(|p| PathBuf::from(p).is_file())
+        || std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("srt").is_file()))
+}
+
+/// TLC and srt, which a harness scan needs: required in CI, else the test is skipped.
+fn harness_ready() -> bool {
+    let (tlc, srt) = (tlc_available(), srt_available());
+    if tlc && srt {
+        return true;
+    }
+    if std::env::var("CI").is_ok() {
+        panic!("TLC and srt must be available in CI (tlc: {tlc}, srt: {srt})");
+    }
+    eprintln!("skipping: TLC or srt unavailable");
+    false
+}
+
 #[test]
 fn release_pipeline_scan_finds_the_hotfix_bypass() {
-    if !tlc_available() {
-        if std::env::var("CI").is_ok() {
-            panic!("TLC must be available in CI");
-        }
-        eprintln!("skipping: TLC unavailable");
+    if !harness_ready() {
         return;
     }
     let work = tempfile::tempdir().unwrap();
@@ -344,10 +360,7 @@ fn agent_written_models_may_not_define_checks() {
 
 #[test]
 fn privacy_policy_is_evaluated_per_asset() {
-    if !tlc_available() {
-        if std::env::var("CI").is_ok() {
-            panic!("TLC must be available in CI");
-        }
+    if !harness_ready() {
         return;
     }
     let work = tempfile::tempdir().unwrap();
@@ -761,4 +774,108 @@ fn gemara_schema_is_enforced_on_catalogs() {
         err.contains("does not conform to Gemara 1.6.0 #ControlCatalog"),
         "{err}"
     );
+}
+
+#[test]
+fn scan_fails_closed_without_the_sandbox() {
+    let work = tempfile::tempdir().unwrap();
+    let r = root();
+    let out = bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg("--agent")
+        .arg(r.join("tests/fixtures/fake-agent.sh"))
+        .arg(r.join("examples/release-pipeline"))
+        .env("PATH", "/usr/bin:/bin")
+        .env_remove("PARSENTRY_SRT")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{err}");
+    assert!(
+        err.contains("npm install -g @anthropic-ai/sandbox-runtime"),
+        "{err}"
+    );
+    assert!(
+        !work.path().join("model").exists(),
+        "no agent may start without the sandbox"
+    );
+}
+
+#[test]
+fn sandbox_denies_and_logs_what_the_agent_may_not_do() {
+    if !harness_ready() {
+        return;
+    }
+    use std::io::{Read, Write};
+    // A destination the scan allows (egress: in harness.yaml), served here.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            let mut s = s;
+            let mut b = [0u8; 2048];
+            let _ = s.read(&mut b);
+            let _ = s.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nallowed",
+            );
+        }
+    });
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("harness.yaml"),
+        format!("egress:\n  - 127.0.0.1:{port}\n"),
+    )
+    .unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let r = root();
+    let out = bin()
+        .env("PARSENTRY_HOME", home.path())
+        .args(["scan", "--json", "--workdir"])
+        .arg(work.path())
+        .arg("--agent")
+        .arg(r.join("tests/fixtures/fake-agent.sh"))
+        .arg(r.join("examples/release-pipeline"))
+        .env(
+            "FIXTURE_MODEL",
+            r.join("tests/fixtures/release-pipeline-model"),
+        )
+        .env("PARSENTRY_EXE", env!("CARGO_BIN_EXE_parsentry"))
+        .env("GUARD_PROBE", outside.path())
+        .env("GUARD_PORT", port.to_string())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Refused: a write outside the task, a host not allowed.
+    assert!(!outside.path().join("escape.txt").exists());
+    // Allowed: the egress entry, through the logging proxy.
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("guard-allowed.txt")).unwrap_or_default(),
+        "allowed"
+    );
+    let guards: Vec<serde_json::Value> = stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|e| e["type"] == "guard")
+        .map(|e| e["data"].clone())
+        .collect();
+    let has = |f: &dyn Fn(&str) -> bool| guards.iter().any(|g| f(g["summary"].as_str().unwrap()));
+    assert!(has(&|s| s == "deny example.com:443"), "{guards:#?}");
+    assert!(
+        has(&|s| s == format!("allow 127.0.0.1:{port}")),
+        "{guards:#?}"
+    );
+    assert!(
+        has(&|s| s.starts_with("deny write ") && s.ends_with("escape.txt")),
+        "{guards:#?}"
+    );
+    assert!(guards.iter().all(|g| g["task"] == "model"), "{guards:#?}");
+    // The run still did its work and the scan completed.
+    assert!(work.path().join("model/threat-model.json").is_file());
 }

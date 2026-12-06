@@ -147,3 +147,12 @@ Scanning a candidate is active: confirm with the user which candidates to scan, 
 `parsentry scan --harness <inputs…>` drives the local harness pool (claude / codex on PATH, or
 `$PARSENTRY_HOME/harness.yaml`) without you. Use it when the user asks for a background scan;
 then watch progress with the web screen or `parsentry harness` instead of re-running `scan`.
+
+Every harness run executes inside Anthropic's sandbox-runtime (`srt`); there is no unsandboxed
+mode. If `srt` is missing the scan stops before any agent starts and says how to install it
+(`npm install -g @anthropic-ai/sandbox-runtime`; on Linux also bubblewrap, socat and ripgrep). An
+agent under the harness can write only its task directory, can not read credential stores
+(`~/.ssh`, `~/.aws`, `~/.config/gh`, …), and reaches the network only through parsentry's logging
+proxy: its model API, the scan's `url:` inputs and the `egress:` entries of harness.yaml. Every
+connection and every refused file access is a `guard` row on the scan and on the Sandbox page.
+In skill mode (you are the harness) your own sandbox applies instead.

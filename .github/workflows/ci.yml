@@ -48,6 +48,17 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           tar -xzf "$RUNNER_TEMP/cue.tgz" -C "$HOME/.local/bin" cue
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install the agent sandbox (srt)
+        timeout-minutes: 5
+        # Every agent run executes inside sandbox-runtime; the e2e scans run under it.
+        # Ubuntu 24.04 blocks unprivileged user namespaces by default, which bubblewrap needs.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap socat ripgrep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          npm install -g @anthropic-ai/sandbox-runtime@0.0.83
+          srt --version
+          srt -- sh -c 'echo ok > /dev/null'
       - name: Cache cargo
         timeout-minutes: 5
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -99,6 +110,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Install the agent sandbox (srt)
+        timeout-minutes: 5
+        # Every agent run executes inside sandbox-runtime; the e2e scans run under it.
+        # Ubuntu 24.04 blocks unprivileged user namespaces by default, which bubblewrap needs.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap socat ripgrep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          npm install -g @anthropic-ai/sandbox-runtime@0.0.83
+          srt --version
+          srt -- sh -c 'echo ok > /dev/null'
       - name: Download worker binary
         timeout-minutes: 3
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

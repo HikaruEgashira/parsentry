@@ -9,14 +9,17 @@
 //! * **Recording**: every run is a row in `runs` (model, tokens, cost, latency,
 //!   status) and its stream becomes `activity` rows (text, thinking, tool_use,
 //!   tool_result, result). The raw stream is kept in `<workdir>/runs/<id>.jsonl`.
+//! * **Sandbox**: every run executes inside sandbox-runtime (`srt`, see
+//!   [`crate::sandbox`]); without a working `srt` no agent starts.
 
 use crate::events::Events;
+use crate::sandbox::{self, Allowlist, Monitor, Proxy, Recorder, Sandbox};
 use crate::scan::Task;
 use crate::store::{Activity, Usage};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -47,6 +50,19 @@ pub struct HarnessConfig {
     pub language: Option<String>,
     #[serde(default)]
     pub profiles: Vec<Profile>,
+    /// Extra destinations agents may reach (`host`, `*.domain`, IP, each with an optional
+    /// `:port`), beyond their model API and the scan's `url:` inputs.
+    #[serde(default)]
+    pub egress: Vec<String>,
+}
+
+/// `egress:` of harness.yaml (none without the file).
+pub fn configured_egress() -> Result<Vec<String>> {
+    let path = config_path();
+    if !path.is_file() {
+        return Ok(vec![]);
+    }
+    Ok(serde_yaml::from_str::<HarnessConfig>(&std::fs::read_to_string(&path)?)?.egress)
 }
 
 /// The configured default language (`language:` in harness.yaml), if any.
@@ -86,6 +102,11 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
     Ok(ps)
 }
 
+/// The detected harnesses run inside srt, which cannot nest a sandbox of their own
+/// (macOS refuses a second seatbelt profile): their built-in sandbox is off, srt is the boundary.
+pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode acceptEdits --settings '{"sandbox":{"enabled":false}}'"#;
+pub const CODEX_COMMAND: &str = "codex exec --json --sandbox danger-full-access -";
+
 pub fn detected() -> Vec<Profile> {
     let on_path = |bin: &str| {
         std::env::var_os("PATH")
@@ -95,9 +116,7 @@ pub fn detected() -> Vec<Profile> {
     if on_path("claude") {
         v.push(Profile {
             name: "claude".into(),
-            command:
-                "claude -p --output-format stream-json --verbose --permission-mode acceptEdits"
-                    .into(),
+            command: CLAUDE_COMMAND.into(),
             priority: 0,
             max_concurrent: 4,
         });
@@ -105,7 +124,7 @@ pub fn detected() -> Vec<Profile> {
     if on_path("codex") {
         v.push(Profile {
             name: "codex".into(),
-            command: "codex exec --json --full-auto -".into(),
+            command: CODEX_COMMAND.into(),
             priority: 1,
             max_concurrent: 4,
         });
@@ -150,6 +169,8 @@ pub struct Pool<'a> {
     pub events: &'a Events,
     pub workdir: PathBuf,
     pub jobs: usize,
+    /// Required to run an agent: a run without it fails before it starts.
+    pub sandbox: Option<Sandbox>,
 }
 
 impl Pool<'_> {
@@ -168,18 +189,24 @@ impl Pool<'_> {
         let queue = Arc::new(Mutex::new(tasks.to_vec()));
         let failures = Arc::new(Mutex::new(Vec::new()));
         let slots = Slots::default();
+        // macOS: the kernel's sandbox reports, attributed to runs by their token.
+        let monitor = self.sandbox.as_ref().and_then(|_| Monitor::start());
         std::thread::scope(|s| {
             for _ in 0..self.jobs.max(1).min(tasks.len().max(1)) {
-                let (queue, failures, slots) = (queue.clone(), failures.clone(), &slots);
+                let (queue, failures, slots, monitor) =
+                    (queue.clone(), failures.clone(), &slots, monitor.as_ref());
                 s.spawn(move || {
                     while let Some(t) = queue.lock().unwrap().pop() {
-                        if let Err(e) = self.run_task(phase, &t, slots) {
+                        if let Err(e) = self.run_task(phase, &t, slots, monitor) {
                             failures.lock().unwrap().push(format!("{}: {e}", t.id));
                         }
                     }
                 });
             }
         });
+        if let Some(m) = monitor {
+            m.stop();
+        }
         let f = failures.lock().unwrap();
         if !f.is_empty() {
             bail!("agent failed — {}", f.join("; "));
@@ -187,7 +214,13 @@ impl Pool<'_> {
         Ok(())
     }
 
-    fn run_task(&self, phase: &str, t: &Task, slots: &Slots) -> Result<()> {
+    fn run_task(
+        &self,
+        phase: &str,
+        t: &Task,
+        slots: &Slots,
+        monitor: Option<&Monitor>,
+    ) -> Result<()> {
         let store = self.events.store.clone();
         let scan = self.events.scan.clone();
         let mut last_err = String::from("no harness profile available");
@@ -228,7 +261,7 @@ impl Pool<'_> {
             if let Some(s) = &store {
                 let _ = s.claim(&scan, &t.id, &p.name);
             }
-            let outcome = self.attempt(phase, t, p);
+            let outcome = self.attempt(phase, t, p, monitor);
             slots.release(p);
             tried.push(p.name.clone());
             match outcome {
@@ -261,7 +294,7 @@ impl Pool<'_> {
         }
     }
 
-    fn attempt(&self, phase: &str, t: &Task, p: &Profile) -> Attempt {
+    fn attempt(&self, phase: &str, t: &Task, p: &Profile, monitor: Option<&Monitor>) -> Attempt {
         let argv = shell_words(&p.command);
         if argv.is_empty() {
             return Attempt::Failover {
@@ -269,6 +302,14 @@ impl Pool<'_> {
                 hard: true,
             };
         }
+        // Fail closed: no sandbox, no agent.
+        let Some(sb) = &self.sandbox else {
+            return Attempt::Failed(format!(
+                "{}: the agent sandbox is required: {}",
+                p.name,
+                sandbox::INSTALL_HINT
+            ));
+        };
         let runs_dir = self.workdir.join("runs");
         let _ = std::fs::create_dir_all(&runs_dir);
         self.events.path_task(&t.id, phase);
@@ -288,14 +329,65 @@ impl Pool<'_> {
             run.unwrap_or(0),
             crate::scan::sanitize(&t.id)
         ));
+        let fail = |err: String| {
+            if let (Some(s), Some(r)) = (&store, run) {
+                let _ = s.end_run(r, "error", None, 0, &Usage::default(), Some(&err));
+            }
+            Attempt::Failed(err)
+        };
+        let guard = Recorder {
+            events: self.events.clone(),
+            task: t.id.clone(),
+            run,
+        };
+        let agent = sandbox::agent_of(&argv[0]);
+        let tmp = sandbox::tmp_dir(&t.id, &t.file);
+        let settings_file = sandbox::settings_path(&t.id, &t.file);
+        let _ = std::fs::create_dir_all(&tmp);
+        let policy = sb.policy(&t.id, &t.file, agent);
+        let allow = match Allowlist::new(&policy.egress) {
+            Ok(a) => a,
+            Err(e) => return fail(format!("{}: sandbox: {e:#}", p.name)),
+        };
+        let g = guard.clone();
+        let proxy = match Proxy::start(allow, Arc::new(move |e| g.net(&e))) {
+            Ok(px) => px,
+            Err(e) => return fail(format!("{}: sandbox proxy: {e}", p.name)),
+        };
+        let written = serde_json::to_vec_pretty(&sandbox::settings(
+            &policy,
+            proxy.http_port,
+            proxy.socks_port,
+        ))
+        .map_err(anyhow::Error::from)
+        .and_then(|b| Ok(std::fs::write(&settings_file, b)?));
+        if let Err(e) = written {
+            proxy.stop();
+            return fail(format!(
+                "{}: cannot write the sandbox settings {}: {e:#}",
+                p.name,
+                settings_file.display()
+            ));
+        }
+        let token = sandbox::token();
+        if let Some(m) = monitor {
+            m.register(&token, guard.clone());
+        }
+        let cmd = sb.wrap(&settings_file, &token, &tmp, &argv);
         let started = Instant::now();
-        let child = Command::new(&argv[0])
-            .args(&argv[1..])
+        let child = Command::new(&cmd[0])
+            .args(&cmd[1..])
             .current_dir(&self.workdir)
             .env("PARSENTRY_TASK", &t.id)
             .env("PARSENTRY_PROMPT_FILE", &t.file)
             .env("PARSENTRY_WORKDIR", &self.workdir)
             .env("PARSENTRY_SCAN", &self.events.scan)
+            .env("TMPDIR", &tmp)
+            // srt's own name for the temp directory it hands the command (Claude Code reads it too).
+            .env("CLAUDE_CODE_TMPDIR", &tmp)
+            // Telemetry and update checks are not the agent's work; inside the sandbox
+            // they would only be denials.
+            .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -303,14 +395,13 @@ impl Pool<'_> {
         let mut child = match child {
             Ok(c) => c,
             Err(e) => {
-                let err = format!("{}: cannot start {}: {e}", p.name, argv[0]);
-                if let (Some(s), Some(r)) = (&store, run) {
-                    let _ = s.end_run(r, "failover", None, 0, &Usage::default(), Some(&err));
-                }
-                return Attempt::Failover {
-                    error: err,
-                    hard: true,
-                };
+                proxy.stop();
+                return fail(format!(
+                    "{}: cannot start the sandbox {}: {e}; {}",
+                    p.name,
+                    sb.srt.display(),
+                    sandbox::INSTALL_HINT
+                ));
             }
         };
         if let Some(mut stdin) = child.stdin.take() {
@@ -322,18 +413,35 @@ impl Pool<'_> {
         let stderr = child.stderr.take().unwrap();
         let err_t = std::thread::spawn(move || {
             let mut tail = String::new();
+            let mut refused = String::new();
             for l in std::io::BufReader::new(stderr)
                 .lines()
                 .map_while(Result::ok)
             {
+                if l.contains("Read-only file system") && refused.len() < 20_000 {
+                    refused.push_str(&l);
+                    refused.push('\n');
+                }
                 tail.push_str(&l);
                 tail.push('\n');
                 if tail.len() > 8000 {
                     tail.drain(..tail.len() - 4000);
                 }
             }
-            tail
+            (tail, refused)
         });
+        // Linux: srt's CLI keeps no violation log; a refused write shows in the agent's output.
+        let mut refused = HashSet::new();
+        let report_refused = |text: &str, seen: &mut HashSet<String>| {
+            if cfg!(target_os = "macos") {
+                return;
+            }
+            for e in sandbox::denials_in(text) {
+                if seen.insert(e.summary()) {
+                    guard.fs(&e);
+                }
+            }
+        };
         let mut parser = StreamParser::default();
         let mut raw = std::fs::File::create(&transcript).ok();
         for line in std::io::BufReader::new(child.stdout.take().unwrap())
@@ -344,6 +452,9 @@ impl Pool<'_> {
                 let _ = writeln!(f, "{line}");
             }
             for b in parser.feed(&line) {
+                if b.kind == "tool_result" && b.is_error {
+                    report_refused(b.detail.as_deref().unwrap_or(""), &mut refused);
+                }
                 self.events.transcript(Activity {
                     task: Some(&t.id),
                     run,
@@ -357,7 +468,10 @@ impl Pool<'_> {
             }
         }
         let status = child.wait();
-        let stderr_tail = err_t.join().unwrap_or_default();
+        let (stderr_tail, stderr_refused) = err_t.join().unwrap_or_default();
+        report_refused(&stderr_refused, &mut refused);
+        proxy.stop();
+        let _ = std::fs::remove_dir_all(&tmp);
         let code = status.as_ref().ok().and_then(|s| s.code());
         let ok = status.map(|s| s.success()).unwrap_or(false) && !parser.result_error;
         let latency = started.elapsed().as_millis();

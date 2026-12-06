@@ -42,7 +42,7 @@ async function waitDone(id: string) {
 }
 
 test("serves the screen", async () => {
-  for (const p of ["/", "/records", "/harness"]) {
+  for (const p of ["/", "/records", "/sandbox", "/harness"]) {
     const r = await fetch(`${base}${p}`);
     expect(r.status).toBe(200);
     expect(await r.text()).toContain("parsentry");
@@ -93,6 +93,54 @@ test("a scan runs with the local harness and is rendered from the shared store",
   expect(hs.usage[0]).toMatchObject({ profile: "agent", model: "fake-model" });
   const sum = await (await fetch(`${base}/api/summary`)).json();
   expect(sum.runs.n).toBeGreaterThanOrEqual(3);
+});
+
+test("the sandbox page streams every scan's guard rows with bytes", async () => {
+  // A destination the scan allows (egress: in harness.yaml), and a fake agent that probes the sandbox.
+  const allowed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("allowed") });
+  const outside = mkdtempSync(join(tmpdir(), "parsentry-outside-"));
+  const input = mkdtempSync(join(tmpdir(), "parsentry-guard-"));
+  Bun.spawnSync(["cp", "-R", join(root, "examples/release-pipeline/."), input]);
+  await Bun.write(join(home, "harness.yaml"), `egress:\n  - 127.0.0.1:${allowed.port}\n`);
+  process.env.GUARD_PROBE = outside;
+  process.env.GUARD_PORT = String(allowed.port);
+  try {
+    const r = await fetch(`${base}/api/scans`, {
+      method: "POST",
+      headers: { ...H, "content-type": "application/json" },
+      body: JSON.stringify({ inputs: [input] }),
+    });
+    const { id } = await r.json();
+    const d = await waitDone(id);
+    expect(d.scan.status).toBe("complete");
+    const rows = (await (await fetch(`${base}/api/sandbox`)).json()) as any[];
+    const mine = rows.filter((g) => g.scan === id);
+    expect(mine.every((g) => g.task === "model")).toBe(true);
+    expect(mine.find((g) => g.target === "example.com:443")).toMatchObject({ guard: "net", decision: "deny", bytes_up: null, bytes_down: null });
+    const ok = mine.find((g) => g.target === `127.0.0.1:${allowed.port}`);
+    expect(ok).toMatchObject({ guard: "net", decision: "allow" });
+    expect(ok.bytes_up).toBeGreaterThan(0);
+    expect(ok.bytes_down).toBeGreaterThan(0);
+    expect(mine.some((g) => g.guard === "fs" && g.decision === "deny" && g.op === "write" && g.target.endsWith("escape.txt"))).toBe(true);
+    // Newest first.
+    expect(rows.map((g) => g.seq)).toEqual([...rows.map((g) => g.seq)].sort((a, b) => b - a));
+    // The stream replays from ?since and tails.
+    const ev = await fetch(`${base}/api/sandbox/stream?since=${Math.min(...mine.map((g) => g.seq)) - 1}`);
+    const reader = ev.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    while (!text.includes("event: ready")) text += (await reader.read()).value ?? "";
+    await reader.cancel();
+    expect(text).toContain('"target":"example.com:443"');
+    // The session transcript has them too.
+    const act = (await (await fetch(`${base}/api/scans/${id}/activity`)).json()) as any[];
+    expect(act.some((a) => a.kind === "guard" && a.summary === "deny example.com:443")).toBe(true);
+  } finally {
+    delete process.env.GUARD_PROBE;
+    delete process.env.GUARD_PORT;
+    rmSync(join(home, "harness.yaml"), { force: true });
+    rmSync(outside, { recursive: true, force: true });
+    allowed.stop(true);
+  }
 });
 
 test("uploaded files are scanned", async () => {

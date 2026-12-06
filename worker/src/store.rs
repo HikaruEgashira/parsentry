@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS activity (
   task TEXT,
   run INTEGER,
   ts TEXT NOT NULL,
-  kind TEXT NOT NULL,            -- phase | ingest | check | finding | complete | text | thinking | tool_use | tool_result | result | log
+  kind TEXT NOT NULL,            -- phase | ingest | check | finding | complete | text | thinking | tool_use | tool_result | result | log | guard
   tool TEXT,
   tool_use_id TEXT,
   is_error INTEGER NOT NULL DEFAULT 0,
@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS activity (
   detail TEXT
 );
 CREATE INDEX IF NOT EXISTS activity_scan ON activity(scan, seq);
+-- The sandbox page reads guard rows across scans.
+CREATE INDEX IF NOT EXISTS activity_kind ON activity(kind, seq);
 -- Exploration path: what the scan set out to look at and what it found, as a graph.
 -- The worker adds a node per phase and per agent task; agents add the rest with `parsentry path`.
 CREATE TABLE IF NOT EXISTS path_nodes (

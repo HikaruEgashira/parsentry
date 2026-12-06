@@ -241,18 +241,46 @@ export function createServer(cfg: Config) {
 
   const ACTIVITY_COLS = "seq, task, run, ts, kind, tool, tool_use_id, is_error, summary";
 
+  /** A sandbox guard row as the screen shows it: decision, target and bytes from its detail. */
+  type GuardRow = { seq: number; scan: string; task: string | null; run: number | null; ts: string; tool: string | null; is_error: number; summary: string; detail: string | null };
+  const guardView = (r: GuardRow) => {
+    let d: Record<string, unknown> = {};
+    try {
+      d = JSON.parse(r.detail ?? "{}");
+    } catch {}
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const [decision, ...rest] = r.summary.split(" ");
+    return {
+      seq: r.seq,
+      scan: r.scan,
+      task: r.task,
+      run: r.run,
+      ts: r.ts,
+      guard: r.tool === "fs" ? "fs" : "net",
+      decision: d.decision === "allow" || decision === "allow" ? "allow" : "deny",
+      op: typeof d.op === "string" ? d.op : null,
+      target: typeof d.target === "string" ? d.target : rest.slice(r.tool === "fs" ? 1 : 0).join(" "),
+      via: typeof d.via === "string" ? d.via : null,
+      reason: typeof d.reason === "string" ? d.reason : null,
+      bytes_up: num(d.bytes_up),
+      bytes_down: num(d.bytes_down),
+    };
+  };
+  const GUARD_COLS = "seq, scan, task, run, ts, tool, is_error, summary, detail";
+
   /** SSE: replay from Last-Event-ID / ?since, then tail the table (the worker is another process). */
-  function stream(req: Request, id: string): Response {
+  function stream(req: Request, id: string | null): Response {
     const url = new URL(req.url);
     let since = Number(req.headers.get("last-event-id") ?? url.searchParams.get("since") ?? 0) || 0;
     let timer: ReturnType<typeof setInterval> | null = null;
     const body = new ReadableStream<string>({
       start(ctl) {
         const pump = () => {
-          const rows = all<{ seq: number }>(
-            `SELECT ${ACTIVITY_COLS} FROM activity WHERE scan = $id AND seq > $since ORDER BY seq LIMIT 500`,
-            { id, since },
-          );
+          // One scan's activity, or (id null) every scan's sandbox guard rows.
+          const rows =
+            id === null
+              ? all<GuardRow>(`SELECT ${GUARD_COLS} FROM activity WHERE kind = 'guard' AND seq > $since ORDER BY seq LIMIT 500`, { since }).map(guardView)
+              : all<{ seq: number }>(`SELECT ${ACTIVITY_COLS} FROM activity WHERE scan = $id AND seq > $since ORDER BY seq LIMIT 500`, { id, since });
           for (const r of rows) {
             ctl.enqueue(`id: ${r.seq}\nevent: activity\ndata: ${JSON.stringify(r)}\n\n`);
             since = r.seq;
@@ -415,6 +443,7 @@ export function createServer(cfg: Config) {
       "/scans/*": index,
       "/records": index,
       "/harness": index,
+      "/sandbox": index,
       "/discovery": index,
       "/api/health": () => json({ ok: true }),
       "/monaco/:file": (req) => monacoAsset(req.params.file),
@@ -525,6 +554,12 @@ export function createServer(cfg: Config) {
         );
       }),
       "/api/harness": guard(harness),
+      "/api/sandbox": guard((req) => {
+        // Every scan's sandbox guard rows, newest first.
+        const limit = Math.min(Math.max(Number(new URL(req.url).searchParams.get("limit")) || 1000, 1), 5000);
+        return json(all<GuardRow>(`SELECT ${GUARD_COLS} FROM activity WHERE kind = 'guard' ORDER BY seq DESC LIMIT $limit`, { limit }).map(guardView));
+      }),
+      "/api/sandbox/stream": guard((req) => stream(req, null)),
       "/api/frameworks": guard(async () => {
         const p = Bun.spawn([cfg.bin, "frameworks", "--json"], { stdout: "pipe", stderr: "ignore" });
         const out = await new Response(p.stdout).text();

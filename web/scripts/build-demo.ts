@@ -56,6 +56,7 @@ write("index.html", html);
 
 const scans = await json("/api/scans", "data/scans.json");
 for (const p of ["summary", "drafts", "scopes", "harness", "frameworks", "runs"]) await json(`/api/${p}`, `data/${p}.json`);
+await json("/api/sandbox?limit=5000", "data/sandbox.json");
 const FILES = ["report.md", "assets.json", "frameworks.json", "findings.json", "findings.sarif.json", "evaluation.json", "evaluation-log.yaml", "corpus.json"];
 for (const s of scans) {
   const id = encodeURIComponent(s.id);
