@@ -310,12 +310,21 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 /* Usage charts: plain bars on the page, no frames */
 .charts { margin: 8px 0 20px; }
 .charts-bar { display: flex; justify-content: flex-end; margin-bottom: 6px; }
-.charts-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+.charts-row { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; }
+@media (max-width: 900px) { .charts-row { grid-template-columns: 1fr; } }
 .chart { margin: 0; }
 .chart figcaption { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin-bottom: 6px; }
 .chart figcaption b { font-variant-numeric: tabular-nums; }
 .bars { width: 100%; height: auto; display: block; }
-.bars rect { fill: var(--brand); opacity: .85; }
-.bars rect:hover { opacity: 1; }
+.bars rect { fill: var(--brand); }
+.bars rect.s1 { fill: var(--brand); }
+.bars rect.s2 { fill: color-mix(in oklab, var(--brand) 60%, var(--background)); }
+.bars rect.s3 { fill: color-mix(in oklab, var(--brand) 32%, var(--background)); }
+.bars rect.s4 { fill: color-mix(in oklab, var(--brand) 16%, var(--background)); }
+.chart .key { margin-left: 10px; font-size: 11px; }
+.chart .key::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; background: var(--brand); }
+.chart .key.s2::before { background: color-mix(in oklab, var(--brand) 60%, var(--background)); }
+.chart .key.s3::before { background: color-mix(in oklab, var(--brand) 32%, var(--background)); }
+.chart .key.s4::before { background: color-mix(in oklab, var(--brand) 16%, var(--background)); }
 .bars .axis { stroke: var(--border); }
 .bars text { font: 10px var(--font-sans); fill: var(--muted-foreground); }
