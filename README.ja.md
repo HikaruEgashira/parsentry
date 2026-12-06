@@ -1,6 +1,9 @@
 <div align="center">
 
-<img width="200" src="./logo.svg" alt="Parsentry">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./logo-dark.svg">
+  <img width="200" src="./logo.svg" alt="Parsentry">
+</picture>
 
 # Parsentry
 
