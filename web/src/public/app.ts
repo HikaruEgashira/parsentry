@@ -695,7 +695,7 @@ function barChart(title: string, series: { name: string; cls: string }[], bucket
 
 let chartRange: "24h" | "7d" | "30d" = "24h";
 /** Token and cost use per hour (24h) or per day (7d, 30d), from the harness runs. */
-function usageCharts(runs: Run[]): Node {
+function usageCharts(runs: Run[], net: { ts: string; up: number; down: number }[]): Node {
   const wrap = h("div", { class: "charts" });
   const draw = () => {
     const hour = 36e5;
@@ -703,6 +703,14 @@ function usageCharts(runs: Run[]): Node {
     const n = chartRange === "24h" ? 24 : chartRange === "7d" ? 7 : 30;
     const end = Math.floor(Date.now() / step) * step;
     const at = Array.from({ length: n }, (_, i) => end - (n - 1 - i) * step);
+    const netBucket = () => {
+      const out = at.map((a) => ({ at: a, v: [0, 0] }));
+      for (const r of net) {
+        const i = Math.floor((Math.floor(Date.parse(r.ts) / step) * step - at[0]) / step);
+        if (i >= 0 && i < n) (out[i].v[0] += r.up), (out[i].v[1] += r.down);
+      }
+      return out;
+    };
     const bucket = (vs: ((r: Run) => number)[]) => {
       const out = at.map((a) => ({ at: a, v: vs.map(() => 0) }));
       for (const r of runs) {
@@ -735,6 +743,7 @@ function usageCharts(runs: Run[]): Node {
           lab,
         ),
         barChart(t("Cost"), [{ name: t("Cost"), cls: "s1" }], bucket([(r) => r.cost_usd ?? 0]), 480, usd, lab),
+        barChart(t("Network"), [{ name: t("Sent"), cls: "s1" }, { name: t("Received"), cls: "s2" }], netBucket(), 480, (n) => bytes(n) || "0 B", lab),
       ),
     );
   };
@@ -751,10 +760,13 @@ async function dashboard() {
   ]).catch((x) => (fail(x), [null, null, null] as const));
   if (!scans || !sum || !sc) return;
   const kpi = (l: string, v: Child) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v));
-  const runs = await api<Run[]>("/api/runs").catch(() => [] as Run[]);
+  const [runs, net] = await Promise.all([
+    api<Run[]>("/api/runs").catch(() => [] as Run[]),
+    STATIC ? Promise.resolve([]) : api<{ ts: string; up: number; down: number }[]>("/api/bandwidth").catch(() => []),
+  ]);
   app.replaceChildren(
     h("h1", {}, t("Dashboard")),
-    usageCharts(runs),
+    usageCharts(runs, net),
     h(
       "div",
       { class: "kpis" },
