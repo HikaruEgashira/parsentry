@@ -34,7 +34,7 @@ pub struct Skip {
     pub title: String,
     pub input: String,
     pub source: String,
-    /// `below-score` | `stale` | `unreadable` | `budget` | `truncated`
+    /// `below-score` | `stale` | `unreadable` | `budget` | `truncated` | `duplicate`
     pub reason: String,
     pub detail: String,
     pub score: u32,
@@ -57,6 +57,9 @@ impl Report {
         self.skipped.iter().filter(|s| s.reason == reason).count()
     }
 }
+
+/// Bump when RULES change so cached GitHub scores are recomputed.
+const RULES_VERSION: u32 = 2;
 
 /// Signal name, weight, and a predicate over a lowercase repository path.
 type Rule = (&'static str, u32, fn(&str) -> bool);
@@ -218,10 +221,35 @@ fn reason(signals: &BTreeMap<String, Vec<String>>) -> String {
         .join(" · ")
 }
 
+/// Where local clones live, without needing the ghq binary: $GHQ_ROOT, then
+/// `git config ghq.root` (what ghq itself reads), then `ghq root`, then ~/ghq.
 pub fn ghq_root() -> Option<PathBuf> {
-    let o = Command::new("ghq").arg("root").output().ok()?;
-    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-    (o.status.success() && !s.is_empty()).then(|| PathBuf::from(s))
+    let expand = |s: &str| match s.strip_prefix("~/") {
+        Some(r) => dirs::home_dir().map(|h| h.join(r)),
+        None => Some(PathBuf::from(s)),
+    };
+    let run = |cmd: &str, args: &[&str]| {
+        let o = Command::new(cmd)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        let s = String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        (o.status.success() && !s.is_empty()).then_some(s)
+    };
+    std::env::var("GHQ_ROOT")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| run("git", &["config", "--global", "--get-all", "ghq.root"]))
+        .or_else(|| run("ghq", &["root"]))
+        .and_then(|s| expand(&s))
+        .or_else(|| dirs::home_dir().map(|h| h.join("ghq")))
+        .filter(|p| p.is_dir())
 }
 
 /// Git repositories under `root`, up to four levels deep (host/owner/repo).
@@ -285,6 +313,9 @@ fn gh_json(args: &[&str]) -> Option<serde_json::Value> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Cached {
+    /// Scores from older rules are recomputed.
+    #[serde(default)]
+    rules: u32,
     pushed_at: String,
     score: u32,
     signals: BTreeMap<String, Vec<String>>,
@@ -334,8 +365,64 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Report {
             repos.len(),
             root.display()
         ));
+        // Several checkouts of one remote (worktrees, fix branches) are one candidate:
+        // keep the checkout named after the repository, or the first one.
+        let origin = |r: &Path| {
+            Command::new("git")
+                .arg("-C")
+                .arg(r)
+                .args(["remote", "get-url", "origin"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .trim()
+                        .trim_end_matches(".git")
+                        .to_lowercase()
+                })
+        };
+        let mut primary: BTreeMap<String, PathBuf> = BTreeMap::new();
+        for r in &repos {
+            if let Some(u) = origin(r) {
+                let named = |p: &Path| {
+                    u.ends_with(&format!(
+                        "/{}",
+                        p.file_name()
+                            .map(|n| n.to_string_lossy().to_lowercase())
+                            .unwrap_or_default()
+                    ))
+                };
+                match primary.get(&u) {
+                    Some(cur) if named(cur) || !named(r) => {}
+                    _ => {
+                        primary.insert(u, r.clone());
+                    }
+                }
+            }
+        }
         for repo in repos {
             examined += 1;
+            if let Some(u) = origin(&repo)
+                && let Some(p) = primary.get(&u)
+                && p != &repo
+            {
+                let title = repo
+                    .strip_prefix(root)
+                    .unwrap_or(&repo)
+                    .display()
+                    .to_string();
+                skipped.push(skip(
+                    &title,
+                    &repo.display().to_string(),
+                    "local",
+                    "duplicate",
+                    format!("another checkout of {u}: {}", p.display()),
+                    0,
+                    BTreeMap::new(),
+                ));
+                continue;
+            }
             let title = repo
                 .strip_prefix(root)
                 .unwrap_or(&repo)
@@ -476,7 +563,10 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Report {
                 // last scoring while the repository has not been pushed, and stop
                 // fetching trees once the budget or the remaining quota runs low.
                 let pushed = r["pushedAt"].as_str().unwrap_or("").to_string();
-                let (score, signals) = match cache.get(full).filter(|c| c.pushed_at == pushed) {
+                let (score, signals) = match cache
+                    .get(full)
+                    .filter(|c| c.pushed_at == pushed && c.rules == RULES_VERSION)
+                {
                     Some(c) => (c.score, c.signals.clone()),
                     None => {
                         if fetched >= opts.max_api_calls || remaining().is_some_and(|n| n < 1500) {
@@ -520,6 +610,7 @@ pub fn discover(opts: &Options, log: &mut dyn FnMut(&str)) -> Report {
                         cache.insert(
                             full.to_string(),
                             Cached {
+                                rules: RULES_VERSION,
                                 pushed_at: pushed,
                                 score: sc.0,
                                 signals: sc.1.clone(),

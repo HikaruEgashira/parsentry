@@ -397,6 +397,21 @@ impl Store {
         Ok(!existed)
     }
 
+    /// Withdraw open drafts for these inputs (e.g. a duplicate checkout); started
+    /// and dismissed drafts keep their status.
+    pub fn withdraw_drafts(&self, inputs: &[Vec<String>]) -> Result<usize> {
+        let c = self.c();
+        let now = crate::scan::now_rfc3339();
+        let mut n = 0;
+        for i in inputs {
+            n += c.execute(
+                "UPDATE drafts SET status = 'dismissed', updated = ?2 WHERE inputs = ?1 AND status = 'draft'",
+                params![serde_json::to_string(i)?, now],
+            )?;
+        }
+        Ok(n)
+    }
+
     /// Triage verdicts for a scan's findings: fingerprint -> (verdict, note).
     pub fn verdicts(
         &self,

@@ -90,6 +90,7 @@ const JA: Record<string, string> = {
   unreadable: "読めない",
   "beyond limit": "上限超過",
   "API budget": "API 予算待ち",
+  "duplicate checkout": "重複した checkout",
   "Filter by name": "名前で絞り込み",
   Repository: "リポジトリ",
   examined: "件を調査",
@@ -1106,7 +1107,7 @@ type DiscoverReport = {
 /** Feedback from the last discovery run: how much it looked at, and what it passed over and why. */
 function lastRun(r: DiscoverReport) {
   const n = (k: string) => r.skipped.filter((s) => s.reason === k).length;
-  const REASON: Record<string, string> = { "below-score": t("below score"), stale: t("stale"), unreadable: t("unreadable"), truncated: t("beyond limit"), budget: t("API budget") };
+  const REASON: Record<string, string> = { "below-score": t("below score"), stale: t("stale"), unreadable: t("unreadable"), truncated: t("beyond limit"), budget: t("API budget"), duplicate: t("duplicate checkout") };
   const [q, setQ] = [h("input", { placeholder: t("Filter by name"), style: "max-width:260px" }), null];
   void setQ;
   const rows = h("div");
@@ -1140,7 +1141,7 @@ function lastRun(r: DiscoverReport) {
         h(
           "p",
           { class: "sub", style: "margin:0 0 10px" },
-          `${r.examined} ${t("examined")} · ${r.candidates.length} ${t("candidates")} · ${n("below-score")} ${t("below score")} ${r.min_score} · ${n("stale")} ${t("stale")} (> ${r.max_age_days}d) · ${n("unreadable")} ${t("unreadable")} · ${n("truncated")} ${t("beyond limit")} · ${n("budget")} ${t("API budget")}`,
+          `${r.examined} ${t("examined")} · ${r.candidates.length} ${t("candidates")} · ${n("below-score")} ${t("below score")} ${r.min_score} · ${n("stale")} ${t("stale")} (> ${r.max_age_days}d) · ${n("unreadable")} ${t("unreadable")} · ${n("truncated")} ${t("beyond limit")} · ${n("budget")} ${t("API budget")} · ${n("duplicate")} ${t("duplicate checkout")}`,
         ),
         h("div", { style: "display:flex;gap:8px;align-items:center;margin-bottom:8px" }, h("b", {}, t("Passed over")), q),
         rows,
