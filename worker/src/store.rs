@@ -37,6 +37,14 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated TEXT NOT NULL,
   PRIMARY KEY (scan, id)
 );
+-- Honeytokens planted for a scan: the values never leave this table (no API, no report).
+CREATE TABLE IF NOT EXISTS honeytokens (
+  scan TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  location TEXT NOT NULL,
+  value TEXT NOT NULL,
+  created TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   scan TEXT NOT NULL,
@@ -424,6 +432,22 @@ impl Store {
             "UPDATE tasks SET state = 'open', updated = ?3 WHERE scan = ?1 AND id = ?2",
             params![scan, task, crate::scan::now_rfc3339()],
         )?;
+        Ok(())
+    }
+
+    /// Replace a scan's honeytokens with a fresh set (rotated every scan run).
+    pub fn set_honeytokens(&self, scan: &str, tokens: &[crate::honeytoken::Token]) -> Result<()> {
+        let mut c = self.c();
+        let tx = c.transaction()?;
+        tx.execute("DELETE FROM honeytokens WHERE scan = ?1", params![scan])?;
+        let now = crate::scan::now_rfc3339();
+        for t in tokens {
+            tx.execute(
+                "INSERT INTO honeytokens (scan, kind, location, value, created) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![scan, t.kind, t.location, t.value, now],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

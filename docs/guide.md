@@ -365,6 +365,27 @@ recorded when the agent's own output reports it (`Read-only file system`), and r
 seen. The session transcript shows guard rows as one line each, and the **Sandbox** page streams
 them from every scan.
 
+### Honeytokens
+
+After Anthropic's [honeytokens research](https://www.anthropic.com/research/honeytokens), every scan
+run plants a fresh set of decoy secrets where an agent has no reason to look, and stops any run that
+reads one. Reading is the signal: the agent does not have to use the token.
+
+- **Decoys**: random values of 8 or more characters with varied prefixes and datestamps, so they show up
+  in sorted or clipped listings. They are planted inside the sandbox's view but outside every task:
+  a `.env` at the work directory's root, credential-looking files among the run transcripts in
+  `runs/` (`.env.<date>`, `0-credentials-<date>.json`, `~deploy-key-<date>.pem`), a decoy
+  `PARSENTRY_DEPLOY_TOKEN` in the agent's environment, and a decoy database host named in the `.env`.
+  Your own files are never touched.
+- **Private and rotated**: the values live only in the local store's `honeytokens` table and are
+  replaced on every scan run. No API, prompt or report contains them.
+- **Detection**: the worker matches every line of the agent's output (tool inputs and results, text)
+  against the set as it arrives, and the egress proxy matches every destination against the decoy
+  host. On a match it kills the run's process group at once, subagents included. The run is recorded
+  with status `honeytoken` and the task fails without failover or retry. A guard row says where the
+  decoy was (`deny honeytoken read <workdir>/.env`), never its value. The line that carried the token
+  is replaced with a redaction marker in the raw transcript.
+
 State lives in `$PARSENTRY_HOME` (macOS `~/Library/Application Support/parsentry`, Linux
 `~/.local/share/parsentry`): one SQLite database (scans, tasks, runs, activity, profile health) and a
 work directory per scan with `report.md`, `findings.sarif.json`, `evaluation-log.yaml`,

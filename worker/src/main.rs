@@ -7,6 +7,7 @@ mod findings;
 mod frameworks;
 mod gemara;
 mod harness;
+mod honeytoken;
 mod input;
 mod inventory;
 mod model;
@@ -612,7 +613,13 @@ fn real_main() -> Result<()> {
             let result = if drive {
                 harness::configured_egress()
                     .and_then(|egress| sandbox::Sandbox::prepare(&inputs, &s.workdir, &egress))
-                    .map(Some)
+                    // A fresh set of honeytokens per scan run, kept only in the store.
+                    .and_then(|sb| {
+                        if let Some(h) = &sb.honey {
+                            store.set_honeytokens(&scan_id, &h.tokens)?;
+                        }
+                        Ok(Some(sb))
+                    })
             } else {
                 Ok(None)
             }

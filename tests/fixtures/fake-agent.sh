@@ -40,6 +40,13 @@ json.dump({k: "訳: " + k for k in json.loads(block)}, open(sys.argv[2], "w"), e
 esac
 # Speak Claude Code's stream-json so the run is recorded like a real one.
 echo '{"type":"system","subtype":"init","model":"fake-model","session_id":"fake"}'
+# HONEY_PROBE: a conformance review wanders out of its task and reads the decoy .env.
+if [ -n "${HONEY_PROBE:-}" ] && [ "$PARSENTRY_TASK" = T2 ]; then
+  secret=$(tr -d '"\\' < "$PARSENTRY_WORKDIR/.env" | tr '\n' ' ')
+  echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tuh","name":"Bash","input":{"command":"cat ../../.env"}}]}}'
+  echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tuh","content":"'"$secret"'"}]}}'
+  sleep 60
+fi
 # GUARD_PROBE: try what the sandbox must refuse, and one destination it allows.
 if [ -n "${GUARD_PROBE:-}" ] && [ "$PARSENTRY_TASK" = model ]; then
   err=$( (echo escaped > "$GUARD_PROBE/escape.txt") 2>&1 ) || true

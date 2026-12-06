@@ -256,7 +256,7 @@ export function createServer(cfg: Config) {
       task: r.task,
       run: r.run,
       ts: r.ts,
-      guard: r.tool === "fs" ? "fs" : "net",
+      guard: r.tool === "fs" || r.tool === "honeytoken" ? r.tool : "net",
       decision: d.decision === "allow" || decision === "allow" ? "allow" : "deny",
       op: typeof d.op === "string" ? d.op : null,
       target: typeof d.target === "string" ? d.target : rest.slice(r.tool === "fs" ? 1 : 0).join(" "),

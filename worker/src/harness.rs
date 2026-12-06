@@ -13,7 +13,7 @@
 //!   [`crate::sandbox`]); without a working `srt` no agent starts.
 
 use crate::events::Events;
-use crate::sandbox::{self, Allowlist, Monitor, Proxy, Recorder, Sandbox};
+use crate::sandbox::{self, Allowlist, Monitor, Proxy, Recorder, Sandbox, TripWire};
 use crate::scan::Task;
 use crate::store::{Activity, Usage};
 use anyhow::{Result, bail};
@@ -352,8 +352,17 @@ impl Pool<'_> {
             Ok(a) => a,
             Err(e) => return fail(format!("{}: sandbox: {e:#}", p.name)),
         };
+        // Honeytokens: the first one seen kills the run's process group at once.
+        let trip = Arc::new(Trip::default());
+        let wire = sb.honey.clone().map(|set| {
+            let (trip, guard) = (trip.clone(), guard.clone());
+            TripWire {
+                set,
+                trip: Arc::new(move |t| trip.fire(&guard, "connect", &t.location)),
+            }
+        });
         let g = guard.clone();
-        let proxy = match Proxy::start(allow, Arc::new(move |e| g.net(&e))) {
+        let proxy = match Proxy::start(allow, Arc::new(move |e| g.net(&e)), wire) {
             Ok(px) => px,
             Err(e) => return fail(format!("{}: sandbox proxy: {e}", p.name)),
         };
@@ -378,7 +387,13 @@ impl Pool<'_> {
         }
         let cmd = sb.wrap(&settings_file, &token, &tmp, &argv);
         let started = Instant::now();
-        let child = Command::new(&cmd[0])
+        let mut command = Command::new(&cmd[0]);
+        if let Some(t) = sb.honey.as_ref().and_then(|h| h.env()) {
+            command.env(crate::honeytoken::ENV_VAR, &t.value);
+        }
+        // Its own process group, so a honeytoken trip can kill srt and everything under it.
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let child = command
             .args(&cmd[1..])
             .current_dir(&self.workdir)
             .env("PARSENTRY_TASK", &t.id)
@@ -408,6 +423,8 @@ impl Pool<'_> {
                 ));
             }
         };
+        trip.pid
+            .store(child.id(), std::sync::atomic::Ordering::SeqCst);
         if let Some(mut stdin) = child.stdin.take() {
             let prompt = t.prompt.clone();
             std::thread::spawn(move || {
@@ -415,6 +432,7 @@ impl Pool<'_> {
             });
         }
         let stderr = child.stderr.take().unwrap();
+        let (err_honey, err_trip, err_guard) = (sb.honey.clone(), trip.clone(), guard.clone());
         let err_t = std::thread::spawn(move || {
             let mut tail = String::new();
             let mut refused = String::new();
@@ -422,6 +440,10 @@ impl Pool<'_> {
                 .lines()
                 .map_while(Result::ok)
             {
+                if let Some(t) = err_honey.as_ref().and_then(|h| h.find(&l)) {
+                    err_trip.fire(&err_guard, "read", &t.location);
+                    continue;
+                }
                 if l.contains("Read-only file system") && refused.len() < 20_000 {
                     refused.push_str(&l);
                     refused.push('\n');
@@ -452,6 +474,17 @@ impl Pool<'_> {
             .lines()
             .map_while(Result::ok)
         {
+            // A honeytoken in anything the agent said, read or ran: stop it, keep the value out.
+            if let Some(t) = sb.honey.as_ref().and_then(|h| h.find(&line)) {
+                trip.fire(&guard, "read", &t.location);
+                if let Some(f) = raw.as_mut() {
+                    let _ = writeln!(f, r#"{{"type":"parsentry","redacted":"honeytoken"}}"#);
+                }
+                continue;
+            }
+            if trip.fired().is_some() {
+                continue;
+            }
             if let Some(f) = raw.as_mut() {
                 let _ = writeln!(f, "{line}");
             }
@@ -479,6 +512,18 @@ impl Pool<'_> {
         let code = status.as_ref().ok().and_then(|s| s.code());
         let ok = status.map(|s| s.success()).unwrap_or(false) && !parser.result_error;
         let latency = started.elapsed().as_millis();
+        // A honeytoken trip ends the task: no failover, no retry.
+        if let Some(location) = trip.fired() {
+            let err = format!(
+                "{}: honeytoken: the agent read a decoy outside its task ({location}); the run was stopped",
+                p.name
+            );
+            if let (Some(s), Some(r)) = (&store, run) {
+                let _ = s.end_run(r, "honeytoken", code, latency, &parser.usage, Some(&err));
+                let _ = s.set_transcript(r, &transcript);
+            }
+            return Attempt::Failed(err);
+        }
         let err_text = (!ok).then(|| {
             let tail = parser.last_error.clone().unwrap_or_else(|| {
                 stderr_tail
@@ -531,6 +576,37 @@ impl Pool<'_> {
             }
             Some(e) => Attempt::Failed(e),
         }
+    }
+}
+
+/// A honeytoken trip of one run: where the decoy was, and the process group to kill.
+#[derive(Default)]
+struct Trip {
+    hit: Mutex<Option<String>>,
+    pid: std::sync::atomic::AtomicU32,
+}
+
+impl Trip {
+    /// Record the first trip and kill the run's process group (srt and the agent under it).
+    fn fire(&self, guard: &Recorder, op: &str, location: &str) {
+        {
+            let mut hit = self.hit.lock().unwrap();
+            if hit.is_some() {
+                return;
+            }
+            *hit = Some(location.to_string());
+        }
+        let pid = self.pid.load(std::sync::atomic::Ordering::SeqCst);
+        if pid > 0 {
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &format!("-{pid}")])
+                .stderr(Stdio::null())
+                .status();
+        }
+        guard.honeytoken(op, location);
+    }
+    fn fired(&self) -> Option<String> {
+        self.hit.lock().unwrap().clone()
     }
 }
 

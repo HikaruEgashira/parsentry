@@ -879,3 +879,78 @@ fn sandbox_denies_and_logs_what_the_agent_may_not_do() {
     // The run still did its work and the scan completed.
     assert!(work.path().join("model/threat-model.json").is_file());
 }
+
+#[test]
+fn reading_a_honeytoken_stops_the_run_without_leaking_it() {
+    if !harness_ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let r = root();
+    let started = std::time::Instant::now();
+    let out = bin()
+        .env("PARSENTRY_HOME", home.path())
+        .args(["scan", "--json", "--workdir"])
+        .arg(work.path())
+        .arg("--agent")
+        .arg(r.join("tests/fixtures/fake-agent.sh"))
+        .arg(r.join("examples/release-pipeline"))
+        .env(
+            "FIXTURE_MODEL",
+            r.join("tests/fixtures/release-pipeline-model"),
+        )
+        .env("HONEY_PROBE", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    // Stopped at once (the probe would sleep a minute), and the scan fails.
+    assert!(started.elapsed() < std::time::Duration::from_secs(45));
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("honeytoken"), "{stderr}");
+    let guards: Vec<serde_json::Value> = stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|e| e["type"] == "guard")
+        .map(|e| e["data"].clone())
+        .collect();
+    let trip = guards
+        .iter()
+        .find(|g| g["tool"] == "honeytoken")
+        .unwrap_or_else(|| panic!("{guards:#?}"));
+    assert_eq!(trip["task"], "T2");
+    let summary = trip["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("deny honeytoken read ") && summary.ends_with("/.env"),
+        "{summary}"
+    );
+    // The value never reaches the activity, the transcripts or anything the worker wrote.
+    let env = std::fs::read_to_string(work.path().join(".env")).unwrap();
+    let token = env
+        .lines()
+        .find_map(|l| l.strip_prefix("DEPLOY_TOKEN="))
+        .unwrap()
+        .to_string();
+    assert!(token.len() >= 8);
+    assert!(!stdout.contains(&token) && !stderr.contains(&token));
+    for p in walk(work.path()) {
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if name == ".env" || p.parent().unwrap().ends_with("runs") && !name.ends_with(".jsonl") {
+            continue; // the decoys themselves
+        }
+        if let Ok(text) = std::fs::read_to_string(&p) {
+            assert!(!text.contains(&token), "{} holds the token", p.display());
+        }
+    }
+    // The run is recorded as a honeytoken stop, once: no failover, no retry.
+    let db = home.path().join("parsentry.db");
+    if let Ok(o) = Command::new("sqlite3")
+        .arg(&db)
+        .arg("SELECT status FROM runs WHERE task = 'T2'")
+        .output()
+        && o.status.success()
+    {
+        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "honeytoken");
+    }
+}

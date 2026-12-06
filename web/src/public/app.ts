@@ -149,6 +149,7 @@ const JA: Record<string, string> = {
 "Records": "実行記録",
 "Sandbox": "サンドボックス",
 "Network": "ネットワーク",
+"Honeytoken": "ハニートークン",
 "allow": "許可",
 "deny": "拒否",
 "Decision": "判定",
@@ -157,6 +158,7 @@ const JA: Record<string, string> = {
 "Received": "受信",
 "No sandbox events yet.": "サンドボックスの記録はまだありません。",
 "Every agent run executes inside sandbox-runtime. Each connection it opens and each file access the sandbox refuses is listed here as it happens, newest first; bytes are counted when a connection closes.": "エージェントの実行はすべて sandbox-runtime の中で動きます。開いた接続と、サンドボックスが拒否したファイル操作を新しい順に流します。バイト数は接続が閉じた時点で数えます。",
+"A honeytoken row means an agent read a decoy secret planted outside its task. Its run was stopped at once and the task failed.": "ハニートークンの行は、エージェントがタスクの外に置いた偽の秘密を読んだことを表します。その実行はすぐに止め、タスクは失敗にしました。",
 "Requirement": "要件",
 "Requirements": "要件",
 "Result": "結果",
@@ -433,7 +435,7 @@ function h<K extends keyof HTMLElementTagNameMap>(
 const TONE: Record<string, string> = {
   Failed: "t-err", error: "t-err", failed: "t-err", critical: "t-err", high: "t-err", violation: "t-err",
   "Needs Review": "t-warn", warning: "t-warn", medium: "t-warn", waiting: "t-warn", failover: "t-warn", stopped: "t-warn", canceled: "t-muted",
-  allow: "t-ok", deny: "t-err",
+  allow: "t-ok", deny: "t-err", honeytoken: "t-err",
   Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
   running: "t-info", "Not Addressed": "t-warn", violates: "t-err", complies: "t-ok", unknown: "t-warn", "Not Applicable": "t-muted", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
 };
@@ -1810,7 +1812,7 @@ type DiscoverReport = { at: string };
 // ---- sandbox -----------------------------------------------------------------
 
 /** A sandbox guard row from /api/sandbox. Bytes are null when they were not measured. */
-type Guard = { seq: number; scan: string; task: string | null; run: number | null; ts: string; guard: "net" | "fs"; decision: "allow" | "deny"; op: string | null; target: string; via: string | null; reason: string | null; bytes_up: number | null; bytes_down: number | null };
+type Guard = { seq: number; scan: string; task: string | null; run: number | null; ts: string; guard: "net" | "fs" | "honeytoken"; decision: "allow" | "deny"; op: string | null; target: string; via: string | null; reason: string | null; bytes_up: number | null; bytes_down: number | null };
 const bytes = (n: number | null) => (n === null ? "" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 /** One guard row in a session transcript: `allow api.anthropic.com:443`, `deny write /etc/x`. */
 function guardLine(summary: string): Node {
@@ -1830,7 +1832,7 @@ async function sandboxPage() {
       h("td", { class: "mono" }, g.ts.slice(0, 19).replace("T", " ")),
       h("td", {}, h("a", { href: `/scans/${encodeURIComponent(g.scan)}?tab=sessions` }, g.scan)),
       h("td", {}, g.task ? chip(g.task) : ""),
-      h("td", {}, t(g.guard === "fs" ? "File" : "Network")),
+      h("td", {}, t(g.guard === "fs" ? "File" : g.guard === "honeytoken" ? "Honeytoken" : "Network")),
       h("td", {}, badge(g.decision)),
       h("td", { class: "mono" }, g.op ? `${g.op} ${g.target}` : g.target),
       num(bytes(g.bytes_up)),
@@ -1840,7 +1842,7 @@ async function sandboxPage() {
   const empty = h("div", { class: "empty" }, t("No sandbox events yet."));
   empty.hidden = rows.length > 0;
   app.replaceChildren(
-    h("h1", {}, t("Sandbox"), " ", hint(t("Every agent run executes inside sandbox-runtime. Each connection it opens and each file access the sandbox refuses is listed here as it happens, newest first; bytes are counted when a connection closes."))),
+    h("h1", {}, t("Sandbox"), " ", hint(`${t("Every agent run executes inside sandbox-runtime. Each connection it opens and each file access the sandbox refuses is listed here as it happens, newest first; bytes are counted when a connection closes.")} ${t("A honeytoken row means an agent read a decoy secret planted outside its task. Its run was stopped at once and the task failed.")}`)),
     h(
       "div",
       { class: "tbl-wrap" },
