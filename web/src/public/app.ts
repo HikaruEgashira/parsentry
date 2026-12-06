@@ -235,6 +235,10 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"status": "状態",
+"Logs": "ログ",
+"Searching…": "検索中…",
+"source": "ソース",
 "Total": "合計",
 "Cache write": "キャッシュ書き込み",
 "Tokens": "トークン",
@@ -577,7 +581,7 @@ const ICONS: Record<string, string> = {
   sandbox: '<svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/></svg>',
 };
 function nav(active: string) {
-  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/discovery", t("Discovery"), "discovery"], ["/records", t("Records"), "records"], ["/sandbox", t("Sandbox"), "sandbox"], ["/harness", t("Harness"), "harness"]];
+  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/discovery", t("Discovery"), "discovery"], ["/records", t("Records"), "records"], ["/harness", t("Harness"), "harness"]];
   const n = document.getElementById("nav")!;
   n.replaceChildren(
     ...items.map(([href, label, icon]) => {
@@ -642,8 +646,7 @@ function route() {
     nav("discovery");
     void discoveryPage();
   } else if (p === "/sandbox") {
-    nav("sandbox");
-    void sandboxPage();
+    navigate("/harness#logs");
   } else if (p === "/harness") {
     nav("harness");
     void harnessPage();
@@ -1693,12 +1696,11 @@ async function discoveryPage() {
     row.replaceChildren(
       h(
         "td",
-        { colspan: "5" },
+        { colspan: "7" },
         h(
           "div",
           { style: "display:grid;gap:8px" },
-          h("b", {}, title),
-          h("span", { class: "sub" }, t("Inputs, one per line: paths, owner/repo, url:<URL>. ⌘Enter starts the scan.")),
+          h("b", {}, title, " ", hint(t("Inputs, one per line: paths, owner/repo, url:<URL>. ⌘Enter starts the scan."))),
           paths.el,
           chips,
           h("div", { style: "display:flex;gap:6px" }, go, h("button", { class: "btn outline sm", onclick: () => route() }, t("Cancel"))),
@@ -1722,100 +1724,157 @@ async function discoveryPage() {
         : "",
     );
   };
-  const act = (d: Draft) => {
-    if (d.status === "started" && d.scan) return h("a", { href: `/scans/${encodeURIComponent(d.scan)}` }, badge("started"));
-    if (d.status !== "draft" || STATIC) return badge(d.status);
-    return actions(d.title, d.inputs, d.id);
-  };
+
   const signals = (s: Record<string, string[]>) => h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, ...Object.entries(s).map(([k, v]) => h("span", { class: "badge plain", title: v.join("\n") }, `${k} ${v.length}`)));
 
-  // Candidates, filtered by the search box.
-  const matches = (d: Draft, q: string) => {
+  // One table like the records page: filters on top, group rows carrying their totals.
+  const q0 = currentQuery();
+  const f = { source: q0.get("source") ?? "", status: q0.get("status") ?? "draft", signal: q0.get("signal") ?? "", by: q0.get("by") ?? "scope" };
+  const sync = () => {
+    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "scope") && !(k === "status" && v === "draft")));
+    if (discoveryQuery) u.set("q", discoveryQuery);
+    history.replaceState(null, "", `/discovery${u.size ? `?${u}` : ""}`);
+  };
+  if (q0.get("q")) discoveryQuery = q0.get("q")!;
+  const matches = (d: { title: string; source: string; reason: string; inputs: string[]; signals: Record<string, string[]>; scope?: string | null }, q: string) => {
     const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
     const scope = d.scope ? scopeById.get(d.scope) : undefined;
     const hay = [d.title, d.source, d.reason, ...d.inputs, ...d.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")), ...Object.keys(d.signals), ...Object.values(d.signals).flat(), scope ? scopeText(scope) : ""].join(" ").toLowerCase();
     return terms.every((x) => hay.includes(x));
   };
-  const candidates = h("div");
-  const candTitle = h("span");
-  const drawCandidates = () => {
-    const list = drafts.filter((d) => !discoveryQuery || matches(d, discoveryQuery));
-    candTitle.textContent = `${list.filter((d) => d.status === "draft").length} ${t("Candidates")}${discoveryQuery ? ` · “${discoveryQuery}”` : ""}`;
-    candidates.replaceChildren(
-      list.length
-        ? table(
-            [[t("Score"), "num"], t("Candidate"), t("Signals"), t("Status"), ""],
-            list.map((d) => {
-              const scope = d.scope ? scopeById.get(d.scope) : undefined;
-              return [
-                num(h("b", {}, d.score)),
-                h("div", {}, h("b", {}, d.title), " ", h("span", { class: "badge plain" }, t(d.source)), h("div", { class: "sub mono" }, d.inputs.join(" ")), scope ? h("div", { class: "sub" }, `${t("scope")}: ${scopeText(scope)}`) : ""),
-                signals(d.signals),
-                h("span", { class: "sub" }, ago(d.updated)),
-                act(d),
-              ];
-            }),
-          )
+  const select = (key: "source" | "status" | "signal", label: string, values: [string, string][]) => {
+    const el = h("select", { onchange: () => ((f[key] = (el as HTMLSelectElement).value), draw()) }, h("option", { value: "" }, `${label}: ${t("all")}`), ...values.map(([v, l]) => h("option", { value: v }, l))) as HTMLSelectElement;
+    el.value = f[key];
+    return el;
+  };
+  // Signals as one quiet line; each name shows its evidence on hover.
+  const sigText = (sg: Record<string, string[]>) =>
+    h("span", {}, ...Object.entries(sg).flatMap(([k, v], i) => [i ? " · " : "", h("span", { title: v.join("\n") }, `${k} ${v.length}`)]));
+  const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
+  const cols = [t("Candidate"), t("Source"), t("Signals"), [t("Score"), "num"], t("Status"), t("Updated"), ""] as (string | [string, string])[];
+  const candRow = (d: Draft) => {
+    const scope = d.scope ? scopeById.get(d.scope) : undefined;
+    return h(
+      "tr",
+      {},
+      h("td", {}, h("b", {}, d.title), h("div", { class: "mono", style: "font-size:12px" }, d.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")).join(" ")), scope && f.by !== "scope" ? h("div", { style: "font-size:12px" }, scopeText(scope)) : ""),
+      h("td", {}, h("span", { class: "badge plain" }, t(d.source))),
+      h("td", { class: "signals" }, sigText(d.signals)),
+      num(h("b", {}, d.score)),
+      h("td", {}, d.status === "started" && d.scan ? h("a", { href: `/scans/${encodeURIComponent(d.scan)}` }, badge("started")) : badge(d.status)),
+      h("td", { class: "nowrap", title: d.updated }, ago(d.updated)),
+      h("td", { class: "nowrap" }, d.status === "draft" && !STATIC ? actions(d.title, d.inputs, d.id) : ""),
+    );
+  };
+  const hitRow = (c: Hit) =>
+    h(
+      "tr",
+      {},
+      h("td", {}, h("b", {}, c.title), h("div", { class: "mono", style: "font-size:12px" }, c.inputs.join(" "))),
+      h("td", {}, h("span", { class: "badge plain" }, t(c.source))),
+      h("td", { class: "signals" }, sigText(c.signals)),
+      num(h("b", {}, c.score)),
+      h("td", {}, badge("not saved")),
+      h("td", {}, ""),
+      h("td", { class: "nowrap" }, actions(c.title, c.inputs)),
+    );
+  let hits: Hit[] | null = null;
+  let hitsFor = "";
+  let searching = false;
+  const open = new Set<string>();
+  const wrap = h("div");
+  const draw = () => {
+    sync();
+    const list = drafts.filter(
+      (d) => (!f.source || d.source === f.source) && (!f.status || d.status === f.status) && (!f.signal || f.signal in d.signals) && (!discoveryQuery || matches(d, discoveryQuery)),
+    );
+    const body = h("tbody");
+    const groupRow = (k: string, label: Child, xs: { score: number; status?: string }[], extra?: Child) => {
+      const isOpen = !open.has(k);
+      const started = xs.filter((x) => x.status === "started").length;
+      body.append(
+        h(
+          "tr",
+          { class: "grow", onclick: () => (open.has(k) ? open.delete(k) : open.add(k), draw()) },
+          h("td", { colspan: "3" }, h("span", { class: "caret" }, isOpen ? "▾" : "▸"), " ", h("b", {}, label), extra ? h("span", {}, " ", extra) : ""),
+          num(xs.length ? Math.max(...xs.map((x) => x.score)) : "—"),
+          h("td", {}, h("span", { class: "badge t-muted" }, started ? `${started}/${xs.length}` : `${xs.length}`)),
+          h("td", {}, ""),
+          h("td", {}, ""),
+        ),
+      );
+      return isOpen;
+    };
+    // Search hits first: found now, kept nowhere.
+    if (searching || hits) {
+      const shown = (hits ?? []).filter((c) => !c.inputs.every((i) => drafts.some((d) => d.inputs.includes(i))));
+      if (groupRow("__search", `${t("Search")} “${hitsFor}”`, shown, searching ? t("Searching…") : undefined)) body.append(...shown.map(hitRow));
+    }
+    const key = (d: Draft) => (f.by === "scope" ? (d.scope ?? "") : f.by === "source" ? d.source : f.by === "status" ? d.status : "");
+    const label = (k: string): Child => (f.by === "scope" ? (scopeById.get(k) ? scopeText(scopeById.get(k)!) : t("Not linked")) : t(k));
+    if (f.by === "none") body.append(...list.map(candRow));
+    else {
+      const groups = new Map<string, Draft[]>();
+      for (const d of list) groups.set(key(d), [...(groups.get(key(d)) ?? []), d]);
+      for (const [k, xs] of [...groups.entries()].sort((a, b) => Math.max(...b[1].map((x) => x.score)) - Math.max(...a[1].map((x) => x.score))))
+        if (groupRow(k, label(k), xs)) body.append(...xs.map(candRow));
+    }
+    const grouping = h("div", { class: "seg" }, ...["scope", "source", "status", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
+    wrap.replaceChildren(
+      h("div", { class: "records-bar" }, grouping),
+      body.childElementCount
+        ? h("div", { class: "tbl-wrap" }, h("table", { class: "records discovery" }, h("thead", {}, h("tr", {}, ...cols.map((c) => (Array.isArray(c) ? h("th", { class: c[1] }, c[0]) : h("th", {}, c))))), body, h("tfoot", {}, h("tr", {}, h("td", { colspan: "3" }, h("b", {}, t("Total"))), num(""), h("td", {}, h("b", {}, `${list.length}`)), h("td", {}, ""), h("td", {}, "")))))
         : h("div", { class: "empty" }, discoveryQuery ? t("No candidate matches.") : t("No candidates yet. Add scopes to scopes.yaml, or wait for the launchd job.")),
     );
   };
 
-  // Search results: found now, kept nowhere (no drafts, no scopes).
-  const results = h("div");
   let searchSeq = 0;
   const dig = async (q: string) => {
     const mine = ++searchSeq;
-    results.replaceChildren(card(`${t("Search")} · “${q}”`, h("div", { class: "empty" }, t("Searching local clones and GitHub…"))));
+    searching = true;
+    hitsFor = q;
+    hits = [];
+    draw();
     const r = await api<{ candidates: Hit[]; skipped: unknown[] }>("/api/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }) }).catch((x) => (alertErr(x), null));
     if (mine !== searchSeq) return;
-    if (!r) return results.replaceChildren();
-    const known = new Set(drafts.flatMap((d) => d.inputs));
-    const hits = r.candidates.filter((c) => !c.inputs.every((i) => known.has(i)));
-    results.replaceChildren(
-      card(
-        `${t("Search")} · “${q}” · ${hits.length}`,
-        hits.length
-          ? table(
-              [[t("Score"), "num"], t("Found"), t("Signals"), ""],
-              hits.map((c) => [num(h("b", {}, c.score)), h("div", {}, h("b", {}, c.title), " ", h("span", { class: "badge plain" }, t(c.source)), h("div", { class: "sub mono" }, c.inputs.join(" "))), signals(c.signals), actions(c.title, c.inputs)]),
-            )
-          : h("div", { class: "empty" }, t("Nothing new found for this search.")),
-        h("span", { class: "sub" }, t("not saved")),
-      ),
-    );
+    searching = false;
+    hits = r ? r.candidates : null;
+    draw();
   };
 
   // Search only: typing filters the candidates; Enter also digs for the words.
-  const search = h("input", { type: "search", placeholder: t("Search candidates, Enter to dig: keyword, owner/repo, path…"), value: discoveryQuery }) as HTMLInputElement;
+  const search = h("input", { type: "search", placeholder: t("Search candidates, Enter to dig: keyword, owner/repo, path…"), value: discoveryQuery, style: "min-width:240px;flex:1" }) as HTMLInputElement;
   search.addEventListener("input", () => {
     discoveryQuery = search.value.trim();
-    drawCandidates();
+    if (!discoveryQuery) (hits = null), (searching = false);
+    draw();
   });
   search.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
     discoveryQuery = search.value.trim();
-    drawCandidates();
+    draw();
     // A path or URL is only filtered; words are dug for.
     if (discoveryQuery && !STATIC && !/^(\/|~|\.\/|https?:)/.test(discoveryQuery)) void dig(discoveryQuery);
   });
+  const controls = h(
+    "div",
+    { class: "filters" },
+    search,
+    select("source", t("Source"), uniq(drafts.map((d) => d.source)).map((v) => [v, t(v)])),
+    select("status", t("Status"), uniq(drafts.map((d) => d.status)).map((v) => [v, t(v)])),
+    select("signal", t("Signals"), uniq(drafts.flatMap((d) => Object.keys(d.signals))).map((v) => [v, v])),
+  );
 
   app.replaceChildren(
-    h(
-      "div",
-      { class: "page-head" },
-      h("div", {}, h("h1", {}, t("Discovery")), h("p", { class: "sub", style: "margin:4px 0 0" }, t("Scopes are discovered passively; start a scan from the candidates."))),
-      h("div", { class: "search" }, search, h("div", { class: "sub search-hint" }, STATIC ? t("Filter the candidates") : "")),
-      STATIC ? "" : run,
-    ),
+    h("div", { class: "page-head" }, h("h1", {}, t("Discovery"), " ", hint(t("Scopes are discovered passively; start a scan from the candidates."))), STATIC ? "" : run),
+    controls,
     err,
-    results,
-    h("div", { style: "height:16px" }),
-    card(candTitle, candidates),
-    h("div", { style: "height:16px" }),
+    wrap,
+    h("div", { style: "height:24px" }),
     scopesCard(sc),
   );
-  drawCandidates();
+  draw();
   if (discoveryQuery) search.focus();
 }
 
@@ -1833,15 +1892,14 @@ function guardLine(summary: string): Node {
 }
 const MAX_GUARD_ROWS = 5000;
 
-async function sandboxPage() {
-  crumbs.replaceChildren(h("b", {}, t("Sandbox")));
-  const rows = await api<Guard[]>(`/api/sandbox?limit=${MAX_GUARD_ROWS}`).catch((x) => (fail(x), null));
-  if (!rows) return;
+/** The sandbox log: every connection an agent opens and every access the sandbox refuses, live. */
+async function guardLog(): Promise<{ el: Node; stop: () => void }> {
+  const rows = (await api<Guard[]>(`/api/sandbox?limit=${MAX_GUARD_ROWS}`).catch(() => null)) ?? [];
   const row = (g: Guard) =>
     h(
       "tr",
       {},
-      h("td", { class: "mono" }, g.ts.slice(0, 19).replace("T", " ")),
+      h("td", { class: "mono nowrap", title: g.ts }, g.ts.slice(5, 19).replace("T", " ")),
       h("td", {}, h("a", { href: `/scans/${encodeURIComponent(g.scan)}?tab=sessions` }, g.scan)),
       h("td", {}, g.task ? chip(g.task) : ""),
       h("td", {}, t(g.guard === "fs" ? "File" : g.guard === "honeytoken" ? "Honeytoken" : "Network")),
@@ -1853,8 +1911,10 @@ async function sandboxPage() {
   const body = h("tbody", {}, ...rows.map(row));
   const empty = h("div", { class: "empty" }, t("No sandbox events yet."));
   empty.hidden = rows.length > 0;
-  app.replaceChildren(
-    h("h1", {}, t("Sandbox"), " ", hint(`${t("Every agent run executes inside sandbox-runtime. Each connection it opens and each file access the sandbox refuses is listed here as it happens, newest first; bytes are counted when a connection closes.")} ${t("A honeytoken row means an agent read a decoy secret planted outside its task. Its run was stopped at once and the task failed.")}`)),
+  const el = h(
+    "section",
+    { id: "logs" },
+    h("h2", { class: "section-h" }, t("Logs"), " ", hint(`${t("Every agent run executes inside sandbox-runtime. Each connection it opens and each file access the sandbox refuses is listed here as it happens, newest first; bytes are counted when a connection closes.")} ${t("A honeytoken row means an agent read a decoy secret planted outside its task. Its run was stopped at once and the task failed.")}`)),
     h(
       "div",
       { class: "tbl-wrap" },
@@ -1867,7 +1927,7 @@ async function sandboxPage() {
     ),
     empty,
   );
-  if (STATIC) return;
+  if (STATIC) return { el, stop: () => {} };
   // Live: tail every scan's guard rows; newest on top, the DOM capped.
   const seen = new Set(rows.map((r) => r.seq));
   const es = new EventSource(`/api/sandbox/stream?since=${rows[0]?.seq ?? 0}`);
@@ -1879,7 +1939,7 @@ async function sandboxPage() {
     empty.hidden = true;
     while (body.childElementCount > MAX_GUARD_ROWS) body.lastElementChild?.remove();
   });
-  cleanup = () => es.close();
+  return { el, stop: () => es.close() };
 }
 
 // ---- records ------------------------------------------------------------------
@@ -2008,9 +2068,10 @@ async function harnessPage() {
   const hs = await api<any>("/api/harness").catch((x) => (fail(x), null));
   if (!hs) return;
   const health = new Map<string, any>((hs.health ?? []).map((x: any) => [x.profile, x]));
+  const log = await guardLog();
+  cleanup = log.stop;
   app.replaceChildren(
-    h("h1", {}, t("Harness")),
-    h("div", { class: "sub", style: "margin-bottom:16px" }, hs.configured ? `Profiles from ${hs.config}` : `Detected on PATH. Override with ${hs.config}`, ` · language: ${hs.language ?? "en"}`),
+    h("h1", {}, t("Harness"), " ", hint(`${hs.configured ? `Profiles from ${hs.config}` : `Detected on PATH. Override with ${hs.config}`} · language: ${hs.language ?? "en"}`)),
     h(
       "div",
       { class: "grid" },
@@ -2044,10 +2105,13 @@ async function harnessPage() {
       ),
       card(
         "harness.yaml",
-        h("div", { class: "card-b" }, h("pre", {}, `language: ja        # en | ja: agent-written text and reports\nprofiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --sandbox danger-full-access -\n    priority: 1\n    max_concurrent: 2\negress:             # hosts agents may reach besides their model API\n  - status.example.com:443`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
+        h("div", { class: "card-b" }, h("pre", {}, `language: ja        # en | ja: agent-written text and reports\nprofiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --sandbox danger-full-access -\n    priority: 1\n    max_concurrent: 2\negress:             # hosts agents may reach besides their model API\n  - status.example.com:443`)),
+        hint(t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m.")),
       ),
     ),
+    log.el,
   );
+  if (location.hash === "#logs") document.getElementById("logs")?.scrollIntoView();
 }
 
 route();
