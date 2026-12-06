@@ -467,7 +467,15 @@ export function createServer(cfg: Config) {
         POST: guard(async (req) => {
           const d = one<{ inputs: string; status: string }>("SELECT inputs, status FROM drafts WHERE id = $id", { id: req.params.id });
           if (!d) return json({ error: "not found" }, 404);
-          const res = await startScan(JSON.parse(d.inputs));
+          // The screen may send edited inputs; they replace the draft's before the scan starts.
+          const body = (await req.json().catch(() => null)) as { inputs?: unknown } | null;
+          let inputs: string[] = JSON.parse(d.inputs);
+          if (body?.inputs !== undefined) {
+            if (!Array.isArray(body.inputs) || !body.inputs.every((i) => typeof i === "string")) return json({ error: "inputs must be a list of strings" }, 400);
+            inputs = body.inputs.map((i) => i.trim()).filter(Boolean);
+            conn()?.query("UPDATE drafts SET inputs = $inputs, updated = $now WHERE id = $id").run({ id: req.params.id, inputs: JSON.stringify(inputs), now: new Date().toISOString() });
+          }
+          const res = await startScan(inputs);
           if (res.status === 202) {
             const { id } = (await res.clone().json()) as { id: string };
             conn()?.query("UPDATE drafts SET status = 'started', scan = $scan, updated = $now WHERE id = $id").run({ id: req.params.id, scan: id, now: new Date().toISOString() });

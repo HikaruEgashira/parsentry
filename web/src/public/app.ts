@@ -236,6 +236,7 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"Edit": "編集",
 "map": "マップ",
 "All": "すべて",
 "agents": "エージェントの判断",
@@ -1361,6 +1362,37 @@ async function discoveryPage() {
     }, 3000);
     cleanup = () => clearInterval(timer);
   } }, t("Run discovery"));
+  let frameworks: { id: string; title: string }[] | null = null;
+  /** Edit a candidate's inputs (one per line; frameworks as chips) and start it. */
+  const editor = (d: Draft, row: HTMLElement) => {
+    const paths = h("textarea", { class: "mono", rows: "4", style: "width:100%;font-size:12px" }) as HTMLTextAreaElement;
+    paths.value = d.inputs.filter((i) => !i.startsWith("framework:")).join("\n");
+    const chosen = new Set(d.inputs.filter((i) => i.startsWith("framework:")).map((i) => i.slice(10)));
+    const chips = h("div", { style: "display:flex;gap:4px;flex-wrap:wrap" });
+    const drawChips = () =>
+      chips.replaceChildren(
+        ...(frameworks ?? []).map((f) =>
+          h("button", { class: `btn sm ${chosen.has(f.id) ? "" : "outline"}`, title: f.title, onclick: () => (chosen.has(f.id) ? chosen.delete(f.id) : chosen.add(f.id), drawChips()) }, f.id),
+        ),
+      );
+    if (frameworks) drawChips();
+    else api<{ id: string; title: string }[]>("/api/frameworks").then((fs) => ((frameworks = fs), drawChips())).catch(() => {});
+    const go = h("button", { class: "btn sm", onclick: async () => {
+      const inputs = [...paths.value.split("\n").map((x) => x.trim()).filter(Boolean), ...[...chosen].map((f) => `framework:${f}`)];
+      go.disabled = true;
+      const r = await api<{ id: string }>(`/api/drafts/${d.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ inputs }) }).catch((x) => (alertErr(x), null));
+      go.disabled = false;
+      if (r) setTimeout(() => navigate(`/scans/${encodeURIComponent(r.id)}`), 600);
+    } }, t("Start"));
+    row.replaceChildren(
+      h(
+        "td",
+        { colspan: "5" },
+        h("div", { style: "display:grid;gap:8px" }, h("b", {}, d.title), paths, chips, h("div", { style: "display:flex;gap:6px" }, go, h("button", { class: "btn outline sm", onclick: () => route() }, t("Cancel")))),
+      ),
+    );
+    paths.focus();
+  };
   const act = (d: Draft) => {
     if (d.status === "started" && d.scan) return h("a", { href: `/scans/${encodeURIComponent(d.scan)}` }, badge("started"));
     if (d.status !== "draft" || STATIC) return badge(d.status);
@@ -1371,6 +1403,7 @@ async function discoveryPage() {
         const r = await api<{ id: string }>(`/api/drafts/${d.id}/start`, { method: "POST" }).catch((x) => (alertErr(x), null));
         if (r) setTimeout(() => navigate(`/scans/${encodeURIComponent(r.id)}`), 600);
       } }, t("Start")),
+      h("button", { class: "btn outline sm", onclick: (e: Event) => editor(d, (e.currentTarget as HTMLElement).closest("tr")!) }, t("Edit")),
       h("button", { class: "btn outline sm", onclick: async () => {
         await api(`/api/drafts/${d.id}/dismiss`, { method: "POST" }).catch(() => {});
         route();
