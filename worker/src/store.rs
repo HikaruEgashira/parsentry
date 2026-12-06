@@ -1,0 +1,479 @@
+//! Local state: one SQLite database under `PARSENTRY_HOME`, shared by the worker
+//! (writer) and the web UI (reader). It is the single source of truth for what
+//! the UI renders: scans, their tasks, every harness run with its usage, and
+//! the activity stream (phase changes, TLC runs, transcript blocks, findings).
+
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension, params};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+const SCHEMA: &str = r#"
+PRAGMA journal_mode = WAL;
+CREATE TABLE IF NOT EXISTS scans (
+  id TEXT PRIMARY KEY,
+  workdir TEXT NOT NULL,
+  inputs TEXT NOT NULL,
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL,
+  status TEXT NOT NULL,          -- running | waiting | complete | failed
+  phase TEXT,
+  result TEXT,
+  requirements INTEGER,
+  findings INTEGER,
+  errors INTEGER,
+  message TEXT,
+  pid INTEGER
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  scan TEXT NOT NULL,
+  id TEXT NOT NULL,
+  phase TEXT NOT NULL,
+  state TEXT NOT NULL,           -- open | running | done | failed
+  profile TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  prompt_file TEXT,
+  updated TEXT NOT NULL,
+  PRIMARY KEY (scan, id)
+);
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scan TEXT NOT NULL,
+  task TEXT NOT NULL,
+  phase TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  model TEXT,
+  session TEXT,
+  started TEXT NOT NULL,
+  ended TEXT,
+  latency_ms INTEGER,
+  status TEXT NOT NULL,          -- running | ok | error | failover
+  exit_code INTEGER,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read INTEGER NOT NULL DEFAULT 0,
+  cache_write INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL,
+  error TEXT,
+  transcript TEXT
+);
+CREATE INDEX IF NOT EXISTS runs_scan ON runs(scan);
+CREATE TABLE IF NOT EXISTS activity (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  scan TEXT NOT NULL,
+  task TEXT,
+  run INTEGER,
+  ts TEXT NOT NULL,
+  kind TEXT NOT NULL,            -- phase | ingest | check | finding | complete | text | thinking | tool_use | tool_result | result | log
+  tool TEXT,
+  tool_use_id TEXT,
+  is_error INTEGER NOT NULL DEFAULT 0,
+  summary TEXT NOT NULL,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS activity_scan ON activity(scan, seq);
+CREATE TABLE IF NOT EXISTS drafts (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  inputs TEXT NOT NULL,
+  source TEXT NOT NULL,          -- local | github
+  score INTEGER NOT NULL,
+  signals TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL,          -- draft | started | dismissed
+  scan TEXT,
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scan TEXT NOT NULL,
+  finding TEXT NOT NULL,         -- finding fingerprint
+  rule TEXT NOT NULL,
+  title TEXT NOT NULL,
+  verdict TEXT NOT NULL,         -- confirmed | false_positive
+  note TEXT NOT NULL DEFAULT '',
+  created TEXT NOT NULL,
+  UNIQUE (scan, finding)
+);
+CREATE TABLE IF NOT EXISTS profile_health (
+  profile TEXT PRIMARY KEY,
+  fails INTEGER NOT NULL DEFAULT 0,
+  trips INTEGER NOT NULL DEFAULT 0,
+  open_until INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT
+);
+"#;
+
+pub struct Store {
+    conn: Mutex<Connection>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Usage {
+    pub model: Option<String>,
+    pub session: Option<String>,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read: i64,
+    pub cache_write: i64,
+    pub cost_usd: Option<f64>,
+}
+
+pub struct Activity<'a> {
+    pub task: Option<&'a str>,
+    pub run: Option<i64>,
+    pub kind: &'a str,
+    pub tool: Option<&'a str>,
+    pub tool_use_id: Option<&'a str>,
+    pub is_error: bool,
+    pub summary: String,
+    pub detail: Option<String>,
+}
+
+pub fn home() -> PathBuf {
+    std::env::var_os("PARSENTRY_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::data_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("parsentry")
+        })
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.busy_timeout(Duration::from_secs(10))?;
+        // Switching to WAL needs a brief exclusive lock that the busy handler
+        // does not cover; retry while another process initialises the file.
+        let mut tries = 0;
+        while let Err(e) = conn.execute_batch(SCHEMA) {
+            tries += 1;
+            if tries > 50 || !e.to_string().contains("locked") {
+                return Err(e.into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        // Columns added after the first release of the schema.
+        let _ = conn.execute(
+            "ALTER TABLE scans ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'",
+            [],
+        );
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn open_default() -> Result<Self> {
+        Self::open(&home().join("parsentry.db"))
+    }
+
+    fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_lang(&self, id: &str, lang: &str) -> Result<()> {
+        self.c().execute(
+            "UPDATE scans SET lang = ?2 WHERE id = ?1",
+            params![id, lang],
+        )?;
+        Ok(())
+    }
+
+    pub fn upsert_scan(&self, id: &str, workdir: &Path, inputs: &[String]) -> Result<()> {
+        let now = crate::scan::now_rfc3339();
+        self.c().execute(
+            "INSERT INTO scans (id, workdir, inputs, created, updated, status, pid) VALUES (?1, ?2, ?3, ?4, ?4, 'running', ?5)
+             ON CONFLICT(id) DO UPDATE SET status = 'running', updated = ?4, pid = ?5, message = NULL",
+            params![id, workdir.display().to_string(), serde_json::to_string(inputs)?, now, std::process::id()],
+        )?;
+        Ok(())
+    }
+
+    pub fn scan_state(
+        &self,
+        id: &str,
+        status: &str,
+        phase: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<()> {
+        self.c().execute(
+            "UPDATE scans SET status = ?2, phase = COALESCE(?3, phase), message = ?4, updated = ?5 WHERE id = ?1",
+            params![id, status, phase, message, crate::scan::now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn scan_result(
+        &self,
+        id: &str,
+        result: &str,
+        requirements: usize,
+        findings: usize,
+        errors: usize,
+    ) -> Result<()> {
+        self.c().execute(
+            "UPDATE scans SET status = 'complete', phase = 'report', result = ?2, requirements = ?3, findings = ?4, errors = ?5, message = NULL, updated = ?6 WHERE id = ?1",
+            params![id, result, requirements as i64, findings as i64, errors as i64, crate::scan::now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// Register the tasks of a phase as open. Tasks of the same scan that are not
+    /// in `ids` and still open belong to an older round and are dropped.
+    pub fn open_tasks(&self, scan: &str, phase: &str, tasks: &[(String, PathBuf)]) -> Result<()> {
+        let now = crate::scan::now_rfc3339();
+        let c = self.c();
+        c.execute(
+            "DELETE FROM tasks WHERE scan = ?1 AND state IN ('open', 'running')",
+            params![scan],
+        )?;
+        for (id, file) in tasks {
+            c.execute(
+                "INSERT INTO tasks (scan, id, phase, state, prompt_file, updated) VALUES (?1, ?2, ?3, 'open', ?4, ?5)
+                 ON CONFLICT(scan, id) DO UPDATE SET phase = ?3, state = 'open', prompt_file = ?4, updated = ?5",
+                params![scan, id, phase, file.display().to_string(), now],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Atomically claim an open task: open → running. Returns false if someone else holds it.
+    pub fn claim(&self, scan: &str, task: &str, profile: &str) -> Result<bool> {
+        let n = self.c().execute(
+            "UPDATE tasks SET state = 'running', profile = ?3, attempts = attempts + 1, updated = ?4 WHERE scan = ?1 AND id = ?2 AND state = 'open'",
+            params![scan, task, profile, crate::scan::now_rfc3339()],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn finish_task(&self, scan: &str, task: &str, ok: bool) -> Result<()> {
+        self.c().execute(
+            "UPDATE tasks SET state = ?3, updated = ?4 WHERE scan = ?1 AND id = ?2",
+            params![
+                scan,
+                task,
+                if ok { "done" } else { "failed" },
+                crate::scan::now_rfc3339()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Give a task back after a failover so the next profile can claim it.
+    pub fn open_tasks_reopen(&self, scan: &str, task: &str) -> Result<()> {
+        self.c().execute(
+            "UPDATE tasks SET state = 'open', updated = ?3 WHERE scan = ?1 AND id = ?2",
+            params![scan, task, crate::scan::now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_transcript(&self, run: i64, path: &Path) -> Result<()> {
+        self.c().execute(
+            "UPDATE runs SET transcript = ?2 WHERE id = ?1",
+            params![run, path.display().to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn start_run(
+        &self,
+        scan: &str,
+        task: &str,
+        phase: &str,
+        profile: &str,
+        transcript: &Path,
+    ) -> Result<i64> {
+        let c = self.c();
+        c.execute(
+            "INSERT INTO runs (scan, task, phase, profile, started, status, transcript) VALUES (?1, ?2, ?3, ?4, ?5, 'running', ?6)",
+            params![scan, task, phase, profile, crate::scan::now_rfc3339(), transcript.display().to_string()],
+        )?;
+        Ok(c.last_insert_rowid())
+    }
+
+    pub fn end_run(
+        &self,
+        run: i64,
+        status: &str,
+        exit_code: Option<i32>,
+        latency_ms: u128,
+        u: &Usage,
+        error: Option<&str>,
+    ) -> Result<()> {
+        self.c().execute(
+            "UPDATE runs SET ended = ?2, status = ?3, exit_code = ?4, latency_ms = ?5, model = ?6, session = ?7,
+               input_tokens = ?8, output_tokens = ?9, cache_read = ?10, cache_write = ?11, cost_usd = ?12, error = ?13 WHERE id = ?1",
+            params![
+                run,
+                crate::scan::now_rfc3339(),
+                status,
+                exit_code,
+                latency_ms as i64,
+                u.model,
+                u.session,
+                u.input_tokens,
+                u.output_tokens,
+                u.cache_read,
+                u.cache_write,
+                u.cost_usd,
+                error
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn activity(&self, scan: &str, a: Activity) -> Result<i64> {
+        let c = self.c();
+        c.execute(
+            "INSERT INTO activity (scan, task, run, ts, kind, tool, tool_use_id, is_error, summary, detail) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![scan, a.task, a.run, crate::scan::now_rfc3339(), a.kind, a.tool, a.tool_use_id, a.is_error as i64, a.summary, a.detail],
+        )?;
+        Ok(c.last_insert_rowid())
+    }
+
+    /// Insert or refresh a discovery draft. Returns true when it is new. A draft
+    /// someone started or dismissed keeps that status; its score and signals refresh.
+    pub fn upsert_draft(&self, id: &str, c: &crate::discover::Candidate) -> Result<bool> {
+        let now = crate::scan::now_rfc3339();
+        let c2 = self.c();
+        let existed: bool = c2.query_row(
+            "SELECT count(*) FROM drafts WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, i64>(0),
+        )? > 0;
+        let inputs = serde_json::to_string(&c.inputs)?;
+        // Already scanned these exact inputs: not a candidate any more.
+        let scanned: bool = c2.query_row(
+            "SELECT count(*) FROM scans WHERE inputs = ?1",
+            params![inputs],
+            |r| r.get::<_, i64>(0),
+        )? > 0;
+        c2.execute(
+            "INSERT INTO drafts (id, title, inputs, source, score, signals, reason, status, created, updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+             ON CONFLICT(id) DO UPDATE SET title = ?2, score = ?5, signals = ?6, reason = ?7, updated = ?9",
+            params![id, c.title, inputs, c.source, c.score, serde_json::to_string(&c.signals)?, c.reason, if scanned { "started" } else { "draft" }, now],
+        )?;
+        Ok(!existed)
+    }
+
+    /// Triage verdicts for a scan's findings: fingerprint -> (verdict, note).
+    pub fn verdicts(
+        &self,
+        scan: &str,
+    ) -> Result<std::collections::HashMap<String, (String, String)>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT finding, verdict, note FROM feedback WHERE scan = ?1")?;
+        let rows = st.query_map(params![scan], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                (r.get::<_, String>(1)?, r.get::<_, String>(2)?),
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Lessons for the next scan: this scan's triage first, then recent triage
+    /// from other scans (people's corrections generalise across systems).
+    pub fn lessons(
+        &self,
+        scan: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, String, String)>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT verdict, rule, title, note FROM feedback ORDER BY scan = ?1 DESC, created DESC LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![scan, limit as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Circuit breaker: whether a harness profile is currently tripped.
+    pub fn profile_open_until(&self, profile: &str) -> Result<i64> {
+        Ok(self
+            .c()
+            .query_row(
+                "SELECT open_until FROM profile_health WHERE profile = ?1",
+                params![profile],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0))
+    }
+
+    /// Record a harness failure. `hard` (auth, quota) trips immediately; otherwise
+    /// the third consecutive failure trips. Backoff grows 1m → 5m → 30m.
+    pub fn profile_failure(&self, profile: &str, error: &str, hard: bool, now: i64) -> Result<()> {
+        let c = self.c();
+        let (fails, trips): (i64, i64) = c
+            .query_row(
+                "SELECT fails, trips FROM profile_health WHERE profile = ?1",
+                params![profile],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((0, 0));
+        let fails = fails + 1;
+        let (trips, open_until) = if hard || fails >= 3 {
+            let backoff = [60, 300, 1800][(trips as usize).min(2)];
+            (trips + 1, now + backoff)
+        } else {
+            (trips, 0)
+        };
+        c.execute(
+            "INSERT INTO profile_health (profile, fails, trips, open_until, last_error) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(profile) DO UPDATE SET fails = ?2, trips = ?3, open_until = ?4, last_error = ?5",
+            params![profile, if open_until > 0 { 0 } else { fails }, trips, open_until, error],
+        )?;
+        Ok(())
+    }
+
+    pub fn profile_success(&self, profile: &str) -> Result<()> {
+        self.c().execute(
+            "INSERT INTO profile_health (profile, fails, trips, open_until) VALUES (?1, 0, 0, 0)
+             ON CONFLICT(profile) DO UPDATE SET fails = 0, trips = 0, open_until = 0",
+            params![profile],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claim_is_exclusive() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("p.db")).unwrap();
+        s.open_tasks("s1", "conformance", &[("T1".into(), "p".into())])
+            .unwrap();
+        assert!(s.claim("s1", "T1", "claude").unwrap());
+        assert!(!s.claim("s1", "T1", "codex").unwrap());
+    }
+
+    #[test]
+    fn breaker_trips_and_resets() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("p.db")).unwrap();
+        for _ in 0..2 {
+            s.profile_failure("c", "boom", false, 1000).unwrap();
+        }
+        assert_eq!(s.profile_open_until("c").unwrap(), 0);
+        s.profile_failure("c", "boom", false, 1000).unwrap();
+        assert_eq!(s.profile_open_until("c").unwrap(), 1060);
+        s.profile_failure("c", "quota", true, 2000).unwrap();
+        assert_eq!(s.profile_open_until("c").unwrap(), 2300);
+        s.profile_success("c").unwrap();
+        assert_eq!(s.profile_open_until("c").unwrap(), 0);
+    }
+}

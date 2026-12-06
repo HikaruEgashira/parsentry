@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parsentry — Self-improving Security Scanner at Scale</title>
+<meta name="description" content="Parsentry turns controls, privacy policies and design documents into properties of a formal model of your system, checks them against the code, and improves with every review.">
+<link rel="icon" href="logo.svg">
+<style>
+:root{--bg:oklch(1 0 0);--fg:oklch(.145 0 0);--muted:oklch(.556 0 0);--line:oklch(.922 0 0);--card:oklch(.985 0 0);--accent:oklch(.37 .08 270);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:oklch(.145 0 0);--fg:oklch(.985 0 0);--muted:oklch(.708 0 0);--line:oklch(1 0 0/10%);--card:oklch(.205 0 0);--accent:oklch(.78 .1 270);color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 "Geist","Inter",system-ui,-apple-system,"Hiragino Sans",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0}
+nav a{color:var(--muted);text-decoration:none;margin-left:18px;font-size:14px}nav a:hover{color:var(--fg)}
+.brand{display:flex;gap:10px;align-items:center;font-weight:600;color:var(--fg)!important;margin:0!important}
+.brand img{width:28px;height:28px}
+@media (prefers-color-scheme:dark){.logo{filter:invert(1) hue-rotate(180deg)}}
+header{text-align:center;padding:72px 0 40px}
+header .logo{width:168px;height:168px}
+h1{font-size:clamp(34px,6vw,58px);line-height:1.08;letter-spacing:-.03em;margin:24px 0 16px}
+.lead{max-width:680px;margin:0 auto;color:var(--muted);font-size:18px}
+.shot{margin:48px auto 0;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 30px 80px -40px oklch(0 0 0/40%)}
+.shot img{display:block;width:100%}
+section{padding:72px 0;border-top:1px solid var(--line)}
+h2{font-size:28px;letter-spacing:-.02em;margin:0 0 28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
+.card h3{margin:0 0 8px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:15px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:20px}
+@media (max-width:520px){.pair{grid-template-columns:1fr}}
+figure{margin:0}figure img{width:100%;border:1px solid var(--line);border-radius:10px;display:block}
+figcaption{color:var(--muted);font-size:14px;margin-top:8px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;white-space:pre-wrap;word-break:break-all;font:13.5px/1.6 "Geist Mono",ui-monospace,Menlo,monospace;margin:0}
+.copy{position:relative}.copy button{position:absolute;top:10px;right:10px;font:inherit;font-size:12px;padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+.step{color:var(--muted);font-size:14px;margin:20px 0 8px}
+footer{padding:40px 0 60px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+footer a{color:var(--muted)}
+.lang{font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><a class="brand" href="./"><img class="logo" src="logo.svg" alt="">parsentry</a><span><a href="#intent" data-en="Intent" data-ja="考え方">Intent</a><a href="#start" data-en="Get started" data-ja="はじめる">Get started</a><a href="https://github.com/HikaruEgashira/parsentry">GitHub</a><a href="#" id="lang" class="lang">日本語</a></span></nav>
+
+<header>
+<img class="logo" src="logo.svg" alt="Parsentry">
+<h1>Self-improving<br>Security Scanner at Scale</h1>
+<p class="lead" data-en="Your controls, privacy policies and designs say what the system must do. Your code says what it does. Parsentry proves where they agree and shows, step by step, where they do not." data-ja="統制、プライバシーポリシー、設計書は、システムがすべきことを述べます。コードは、システムが実際にすることを述べます。Parsentry は両者が一致する所を証明し、一致しない所を手順として示します。">Your controls, privacy policies and designs say what the system must do. Your code says what it does. Parsentry proves where they agree and shows, step by step, where they do not.</p>
+<div class="shot"><img src="images/scan-overview.png" alt="Parsentry scan overview"></div>
+</header>
+
+<section id="intent">
+<h2 data-en="Intent" data-ja="考え方">Intent</h2>
+<div class="grid">
+<div class="card"><h3 data-en="Promises become properties" data-ja="約束を性質にする">Promises become properties</h3><p data-en="Every requirement becomes a property of a formal model. A model checker proves it in every reachable state, or returns the exact steps that break it." data-ja="どの要件も形式モデルの性質になります。モデル検査器が全状態で成り立つことを示すか、破れる手順を返します。">Every requirement becomes a property of a formal model. A model checker proves it in every reachable state, or returns the exact steps that break it.</p></div>
+<div class="card"><h3 data-en="The code is specified too" data-ja="コードも仕様にする">The code is specified too</h3><p data-en="What the code actually does is modelled alongside what the documents promise. Their disagreement is the finding." data-ja="文書の約束と並べて、コードが実際に行う動作をモデル化します。食い違いがそのまま指摘になります。">What the code actually does is modelled alongside what the documents promise. Their disagreement is the finding.</p></div>
+<div class="card"><h3 data-en="Every asset answers for itself" data-ja="資産ごとに答えを出す">Every asset answers for itself</h3><p data-en="Services, endpoints and tables are enumerated; each one handling personal data is judged against each rule that applies, with the line that proves it." data-ja="サービス、エンドポイント、テーブルを列挙し、個人情報を扱うものを規則ごとに、根拠の行とともに判定します。">Services, endpoints and tables are enumerated; each one handling personal data is judged against each rule that applies, with the line that proves it.</p></div>
+<div class="card"><h3 data-en="Any input, any framework" data-ja="どんな入力も、どんな基準も">Any input, any framework</h3><p data-en="Repositories, documents, PDFs, IaC and API definitions go in together — and so do frameworks: SOC 2, ISO/IEC 42001, FedRAMP, SLSA, NIST SP 800-207, or your own." data-ja="リポジトリ、文書、PDF、IaC、API 定義を一緒に渡せます。基準も入力です。SOC 2、ISO/IEC 42001、FedRAMP、SLSA、NIST SP 800-207、独自の基準。">Repositories, documents, PDFs, IaC and API definitions go in together — and so do frameworks: SOC 2, ISO/IEC 42001, FedRAMP, SLSA, NIST SP 800-207, or your own.</p></div>
+<div class="card"><h3 data-en="It improves itself" data-ja="自ら改善する">It improves itself</h3><p data-en="Confirmed and dismissed findings shape every later scan; previous models seed the next; sanity models prove the properties are not vacuous." data-ja="確認・却下された指摘が以後のスキャンに反映され、前回のモデルが次の起点になり、健全性モデルが性質の空虚さを否定します。">Confirmed and dismissed findings shape every later scan; previous models seed the next; sanity models prove the properties are not vacuous.</p></div>
+<div class="card"><h3 data-en="At scale, on your machine" data-ja="規模を、手元で">At scale, on your machine</h3><p data-en="Discovery drafts candidates across your repositories and organisations. Scans run in parallel with the agent harness you already use, recorded to every tool call and token." data-ja="自動探索がリポジトリと組織から候補を下書きします。スキャンは普段のハーネスで並列に動き、ツール呼び出しとトークンまで記録されます。">Discovery drafts candidates across your repositories and organisations. Scans run in parallel with the agent harness you already use, recorded to every tool call and token.</p></div>
+</div>
+</section>
+
+<section>
+<div class="pair">
+<figure><img src="images/scan-assets.png" alt=""><figcaption data-en="Endpoints and tables judged against a privacy policy." data-ja="プライバシーポリシーに照らして判定したエンドポイントとテーブル。">Endpoints and tables judged against a privacy policy.</figcaption></figure>
+<figure><img src="images/scan-findings.png" alt=""><figcaption data-en="A broken requirement, as a counterexample you can replay." data-ja="破れた要件を、再現できる反例として。">A broken requirement, as a counterexample you can replay.</figcaption></figure>
+<figure><img src="images/discovery.png" alt=""><figcaption data-en="Discovery drafts what is worth scanning." data-ja="スキャンする価値のあるものを自動探索が下書きします。">Discovery drafts what is worth scanning.</figcaption></figure>
+<figure><img src="images/scan-sessions.png" alt=""><figcaption data-en="Every agent session, tool call and token." data-ja="エージェントのセッション、ツール呼び出し、トークンのすべて。">Every agent session, tool call and token.</figcaption></figure>
+</div>
+</section>
+
+<section id="start">
+<h2 data-en="Get started" data-ja="はじめる">Get started</h2>
+<p class="step" data-en="1. Open your coding agent and paste:" data-ja="1. コーディングエージェントを開き、次の一行を貼り付けます。">1. Open your coding agent and paste:</p>
+<div class="copy"><pre id="p1">https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。</pre><button data-copy="p1">Copy</button></div>
+<p class="step" data-en="2. Ask for a scan in your own words:" data-ja="2. あとは言葉でスキャンを頼みます。">2. Ask for a scan in your own words:</p>
+<div class="copy"><pre id="p2">parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして</pre><button data-copy="p2">Copy</button></div>
+</section>
+
+<footer>parsentry · <a href="https://github.com/HikaruEgashira/parsentry">GitHub</a> · <a href="https://github.com/HikaruEgashira/parsentry/releases">Releases</a> · AGPL-3.0</footer>
+</div>
+<script>
+for (const b of document.querySelectorAll("[data-copy]")) b.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent); b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); } catch {}
+});
+let lang = (localStorage.getItem("lang") || (navigator.language.startsWith("ja") ? "ja" : "en"));
+const apply = () => {
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll("[data-en]")) el.textContent = el.dataset[lang];
+  document.getElementById("lang").textContent = lang === "ja" ? "English" : "日本語";
+};
+document.getElementById("lang").addEventListener("click", (e) => { e.preventDefault(); lang = lang === "ja" ? "en" : "ja"; try { localStorage.setItem("lang", lang); } catch {} apply(); });
+apply();
+</script>
+</body>
+</html>

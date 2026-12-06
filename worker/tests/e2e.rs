@@ -1,0 +1,297 @@
+//! End-to-end: drive a full scan with a stand-in agent and real TLC.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn bin() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_parsentry"));
+    // Isolate the local state database per test process.
+    c.env(
+        "PARSENTRY_HOME",
+        std::env::temp_dir().join(format!("parsentry-e2e-{}", std::process::id())),
+    );
+    c
+}
+
+fn tlc_available() -> bool {
+    Command::new("java")
+        .arg("-version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+        && bin()
+            .arg("setup")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+}
+
+#[test]
+fn release_pipeline_scan_finds_the_hotfix_bypass() {
+    if !tlc_available() {
+        if std::env::var("CI").is_ok() {
+            panic!("TLC must be available in CI");
+        }
+        eprintln!("skipping: TLC unavailable");
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let r = root();
+    let out = bin()
+        .args(["scan", "--json", "--workdir"])
+        .arg(work.path())
+        .arg("--agent")
+        .arg(r.join("tests/fixtures/fake-agent.sh"))
+        .arg(r.join("examples/release-pipeline"))
+        .args(["framework:SOC2", "framework:SLSA"])
+        .env(
+            "FIXTURE_MODEL",
+            r.join("tests/fixtures/release-pipeline-model"),
+        )
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let events: Vec<serde_json::Value> = stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let complete = events
+        .iter()
+        .find(|e| e["type"] == "complete")
+        .expect("complete event");
+    assert_eq!(complete["data"]["result"], "Failed");
+
+    let read = |f: &str| std::fs::read_to_string(work.path().join(f)).unwrap();
+    let findings: Vec<serde_json::Value> = serde_json::from_str(&read("findings.json")).unwrap();
+    let violated = findings
+        .iter()
+        .find(|f| f["rule"] == "spec/property-violated")
+        .expect("spec violation");
+    assert_eq!(violated["spec"]["property"], "DeployRequiresPassingChecks");
+    assert_eq!(violated["requirements"][0], "RP-01.02");
+    assert!(
+        violated["trace"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["action"].as_str().unwrap().starts_with("Hotfix")),
+        "counterexample goes through the hotfix path"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["rule"] == "impl/nonconformance" && f["location"]["line"] == 18)
+    );
+    // The sanity models violate what they should, so no vacuity warning.
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f["rule"] == "spec/vacuous-property")
+    );
+
+    let eval: Vec<serde_json::Value> = serde_json::from_str(&read("evaluation.json")).unwrap();
+    let res = |id: &str| {
+        eval.iter().find(|e| e["requirement"] == id).unwrap()["result"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(res("RP-01.02"), "Failed");
+    assert_eq!(res("RP-03.01"), "Needs Review");
+    // Frameworks given as inputs: criteria take the worst mapped result; unmapped ones are gaps.
+    let fw: Vec<serde_json::Value> = serde_json::from_str(&read("frameworks.json")).unwrap();
+    let crit = |f: &str, c: &str| {
+        fw.iter()
+            .find(|x| x["framework"] == f && x["criterion"] == c)
+            .unwrap()["result"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(crit("SOC2", "CC8.1"), "Failed");
+    assert_eq!(crit("SLSA", "Build-L2"), "Failed");
+    assert_eq!(crit("SLSA", "Build-L3"), "Not Addressed");
+    assert!(
+        !fw.iter().any(|x| x["framework"] == "FedRAMP"),
+        "only the frameworks given as inputs"
+    );
+    for f in [
+        "findings.sarif.json",
+        "evaluation-log.yaml",
+        "report.md",
+        "frameworks.json",
+    ] {
+        assert!(work.path().join(f).is_file(), "{f}");
+    }
+
+    // The local store recorded the scan, the harness runs with usage, and the transcript.
+    let db = std::env::temp_dir()
+        .join(format!("parsentry-e2e-{}", std::process::id()))
+        .join("parsentry.db");
+    let q = |sql: &str| {
+        let o = Command::new("sqlite3").arg(&db).arg(sql).output();
+        o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    if Command::new("sqlite3").arg("-version").output().is_ok() {
+        let id = work
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(
+            q(&format!(
+                "SELECT status || ' ' || result FROM scans WHERE id = '{id}'"
+            )),
+            "complete Failed"
+        );
+        assert_eq!(
+            q(&format!(
+                "SELECT count(*) FROM runs WHERE scan = '{id}' AND status = 'ok' AND model = 'fake-model' AND input_tokens = 100"
+            )),
+            "3"
+        );
+        assert_eq!(
+            q(&format!(
+                "SELECT count(*) > 0 FROM activity WHERE scan = '{id}' AND kind = 'tool_use'"
+            )),
+            "1"
+        );
+        assert_eq!(
+            q(&format!(
+                "SELECT group_concat(state) FROM tasks WHERE scan = '{id}' AND state != 'done'"
+            )),
+            ""
+        );
+    }
+
+    // A second run is served from state: no agent round, same result.
+    let again = bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg(r.join("examples/release-pipeline"))
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&again.stdout).contains("PARSENTRY_SCAN_COMPLETE"));
+}
+
+#[test]
+fn skill_mode_prints_the_model_prompt() {
+    let work = tempfile::tempdir().unwrap();
+    let out = bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg(root().join("examples/release-pipeline"))
+        .output()
+        .unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(s.contains("spec-driven threat model"));
+    assert!(s.contains("release-pipeline/docs/controls.md"));
+    assert!(s.contains("parsentry scan --workdir"));
+}
+
+#[test]
+fn invalid_model_is_sent_back_with_errors() {
+    let work = tempfile::tempdir().unwrap();
+    let ex = root().join("examples/release-pipeline");
+    bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg(&ex)
+        .output()
+        .unwrap();
+    std::fs::write(
+        work.path().join("model/threat-model.json"),
+        r#"{"system":"x","requirements":[],"threats":[],"specs":[],"traceability":[]}"#,
+    )
+    .unwrap();
+    let out = bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg(&ex)
+        .output()
+        .unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(s.contains("Fix these problems"), "{s}");
+    assert!(s.contains("requirements is empty"));
+}
+
+#[test]
+fn privacy_policy_is_evaluated_per_asset() {
+    if !tlc_available() {
+        if std::env::var("CI").is_ok() {
+            panic!("TLC must be available in CI");
+        }
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let r = root();
+    let out = bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg("--agent")
+        .arg(r.join("tests/fixtures/fake-agent.sh"))
+        .arg(r.join("examples/privacy-service"))
+        .env("FIXTURE", r.join("tests/fixtures/privacy-service"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let assets: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(work.path().join("assets.json")).unwrap())
+            .unwrap();
+    let a = |id: &str| {
+        assets
+            .iter()
+            .find(|x| x["asset"]["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    // Assets that handle personal data are evaluated against the policy, one verdict per requirement.
+    assert_eq!(a("users")["asset"]["personal_data"]["handles"], true);
+    assert_eq!(a("users")["result"], "Failed");
+    assert_eq!(a("get-notes")["result"], "Passed");
+    assert_eq!(a("notes")["result"], "Not Applicable");
+    let v = a("get-user")["verdicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["requirement"] == "PP-5")
+        .unwrap()
+        .clone();
+    assert_eq!(v["verdict"], "violates");
+    // The code-level spec finds the same breach as a counterexample.
+    let findings: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(work.path().join("findings.json")).unwrap())
+            .unwrap();
+    assert!(findings.iter().any(
+        |f| f["rule"] == "spec/property-violated" && f["spec"]["property"] == "OnlyOwnerReads"
+    ));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["rule"] == "asset/violation" && f["assets"][0] == "access-logs")
+    );
+}

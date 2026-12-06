@@ -1,0 +1,22 @@
+id: SCS
+title: サプライチェーン強化に向けたセキュリティ対策評価制度 (★4 の観点)
+version: "METI 2025 draft"
+url: https://www.meti.go.jp/policy/netsecurity/supply_chain_security.html
+note: 制度の要求事項の原文で確認すること。ここでは評価観点の大分類のみを置く。
+criteria:
+  - id: "GOV"
+    title: "ガバナンス — 方針、体制、責任、リスク評価"
+  - id: "SUP"
+    title: "取引先・外部サービスの管理"
+  - id: "AST"
+    title: "資産と構成の把握"
+  - id: "ACC"
+    title: "アクセス管理と認証"
+  - id: "VUL"
+    title: "脆弱性と変更の管理"
+  - id: "MON"
+    title: "監視とログ"
+  - id: "INC"
+    title: "インシデント対応"
+  - id: "REC"
+    title: "バックアップと復旧"

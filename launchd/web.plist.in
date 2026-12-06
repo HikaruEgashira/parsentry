@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>@LABEL@</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>@PATH@</string>
+		<key>PARSENTRY_BIN</key>
+		<string>@PARSENTRY_BIN@</string>
+		<key>PARSENTRY_HOME</key>
+		<string>@PARSENTRY_HOME@</string>
+		<key>PARSENTRY_PORT</key>
+		<string>@PORT@</string>
+		<key>NODE_ENV</key>
+		<string>production</string>
+	</dict>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@BUN@</string>
+		<string>src/server.ts</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>@REPO_ROOT@/web</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>@PARSENTRY_HOME@/logs/web.log</string>
+	<key>StandardErrorPath</key>
+	<string>@PARSENTRY_HOME@/logs/web.error.log</string>
+</dict>
+</plist>

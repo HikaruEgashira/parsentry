@@ -1,0 +1,18 @@
+{ "verdicts": [
+  { "asset": "post-signup", "requirement": "PP-1", "verdict": "violates", "evidence": "stores birthdate, which the policy does not list", "artifact": "privacy-service/src/app.py", "line": 18 },
+  { "asset": "post-signup", "requirement": "PP-3", "verdict": "violates", "evidence": "posts the email to analytics.example.com", "artifact": "privacy-service/src/app.py", "line": 21 },
+  { "asset": "post-signup", "requirement": "PP-5", "verdict": "complies", "evidence": "creates the caller's own account" },
+  { "asset": "get-user", "requirement": "PP-1", "verdict": "violates", "evidence": "returns birthdate", "artifact": "privacy-service/src/app.py", "line": 28 },
+  { "asset": "get-user", "requirement": "PP-3", "verdict": "complies", "evidence": "no outbound call" },
+  { "asset": "get-user", "requirement": "PP-5", "verdict": "violates", "evidence": "no authentication; any caller reads any profile", "artifact": "privacy-service/src/app.py", "line": 27 },
+  { "asset": "delete-user", "requirement": "PP-1", "verdict": "complies", "evidence": "reads only the id" },
+  { "asset": "delete-user", "requirement": "PP-3", "verdict": "complies", "evidence": "no outbound call" },
+  { "asset": "delete-user", "requirement": "PP-4", "verdict": "violates", "evidence": "soft delete keeps email and name", "artifact": "privacy-service/src/app.py", "line": 36 },
+  { "asset": "delete-user", "requirement": "PP-5", "verdict": "complies", "evidence": "checks g.user_id" },
+  { "asset": "get-notes", "requirement": "PP-3", "verdict": "complies", "evidence": "no outbound call" },
+  { "asset": "get-notes", "requirement": "PP-5", "verdict": "complies", "evidence": "filters by g.user_id" },
+  { "asset": "users", "requirement": "PP-1", "verdict": "violates", "evidence": "birthdate column", "artifact": "privacy-service/db/schema.sql", "line": 5 },
+  { "asset": "users", "requirement": "PP-4", "verdict": "violates", "evidence": "deleted_at soft delete keeps rows", "artifact": "privacy-service/db/schema.sql", "line": 6 },
+  { "asset": "access-logs", "requirement": "PP-1", "verdict": "unknown", "evidence": "IP is not listed in PP-1, but PP-2 acknowledges logs" },
+  { "asset": "access-logs", "requirement": "PP-2", "verdict": "violates", "evidence": "no retention job deletes rows", "artifact": "privacy-service/db/schema.sql", "line": 18 }
+] }

@@ -1,57 +1,94 @@
 ---
 name: parsentry
 description: >
-  Use this skill when the user wants a repository-wide or directory-wide
-  security analysis that produces a structured report. It orchestrates
-  parsentry CLI to enumerate attack surfaces, dispatch parallel analysis
-  agents, and generate a PDF report with SARIF findings. Triggers: security
-  scan, security audit, vulnerability scan, threat model, attack surface
-  enumeration, pentest preparation, "parsentry", セキュリティスキャン,
-  脆弱性分析.
-compatibility: Requires parsentry CLI (cargo install parsentry) and git.
+  Use this skill when the user wants a threat model or a security / governance
+  assessment of a system from its controls, specifications, design documents,
+  infrastructure, pipelines or code. Parsentry has you write the threat model
+  as a TLA+ specification, model-checks every requirement with TLC, and reports
+  design risks with counterexample traces. Triggers: threat model, security
+  design review, controls assessment, SOC 2 / ISO evidence, formal verification
+  of a design, "parsentry", 脅威モデリング, 統制評価, 仕様のリスク.
+compatibility: Requires parsentry CLI (cargo install parsentry), Java 11+, and git.
 metadata:
   author: HikaruEgashira
-  version: "0.23"
-allowed-tools: Bash(parsentry:*) Bash(test:*) Bash(git:*) Read Write Agent Glob
+  version: "4.0"
+allowed-tools: Bash(parsentry:*) Read Write Edit Agent Glob Grep TaskCreate TaskUpdate
 ---
 
-# Parsentry Scan Orchestrator
+# Parsentry
 
-`parsentry scan <TARGET>` is the only command. Each run inspects the cache and prints the prompt for the next phase (threat model → per-surface analysis → report). Loop until the output contains `PARSENTRY_SCAN_COMPLETE`. Full, incremental, and model-diff scans are chosen automatically from cache state — there are no mode flags.
+Parsentry runs on this machine. Its state (scans, tasks, runs, activity) is in the local
+store that the web screen (`bun web/src/server.ts`, http://127.0.0.1:8766) renders. You are
+the harness: parsentry prints what to do, you do it, parsentry checks it.
 
-## Scan Loop
+## Goal
 
-```bash
-OUT=$(parsentry scan <TARGET> 2>/dev/null)
-```
+Restate the goal first: which inputs describe the system, and what the user wants to know
+(e.g. "can the release pipeline satisfy the change-management controls?"). Every phase
+serves that question.
 
-Repeat until `$OUT` contains `PARSENTRY_SCAN_COMPLETE`:
+## Progress todos
 
-- **Threat model prompt** (asks to write `model.json`) → dispatch **one Agent** with `$OUT` verbatim.
-- **Orchestrator prompt** (lists `Worker <id>: read <prompt.md>`) → dispatch **one Agent per worker in parallel** (single message, multiple Agent calls), each with the content of its `prompt.md` verbatim.
+At the start, create one task per phase with TaskCreate — `model`, `check`, `conformance`,
+`report` — and keep their status current with TaskUpdate. The first task's description starts
+with `目標:` and restates the goal.
 
-Then run `parsentry scan <TARGET>` again. Ignore the `Next Phase` section of the prompt when you drive the loop yourself — it is for the deprecated pipe mode (`parsentry scan | claude -p`).
+## Loop
+
+1. Run `parsentry setup` once if TLC is missing (`parsentry scan` reports it).
+2. Run `parsentry scan <inputs…>`. Inputs are any mix of paths, `owner/repo` and git URLs.
+3. Do exactly what the printed prompt says. It names every file to read and to write with
+   absolute paths, and ends with the command to run next.
+4. Run that command. Repeat until the output contains `PARSENTRY_SCAN_COMPLETE`.
+
+The command decides the phase from state; never pick a phase yourself, never edit files under
+the work directory other than the ones a prompt tells you to write.
+
+## Phases
+
+- **inventory** — Enumerate the system's assets from code, IaC and interface definitions:
+  services, every endpoint (`METHOD /path`, GraphQL operations, webhooks, consumers), every
+  database table, queues, buckets, jobs, functions, secrets. For each, record whether it handles
+  personal data, which categories, which operations, and where it is defined. Be exhaustive for
+  endpoints and tables; never invent assets the inputs do not show. Grep for routers, decorators,
+  ORM models, migrations and IaC resources rather than reading files one by one.
+- **model** — Write `threat-model.json` and the TLA+ modules and configs. If the prompt lists
+  problems with the current model, fix every one in a single pass.
+  - Model the design the inputs describe, including the paths they mention in passing
+    (hotfixes, manual overrides, break-glass access, drift remediation).
+  - Model each guard as a CONSTANT, set the `expect: pass` config to the values the
+    implementation actually uses, and add one sanity model per guard that TLC must refute.
+  - **Never weaken a property, remove it from a config, or change constants away from the
+    implementation to make TLC pass.** A violation is the result the user needs.
+- **fix** — Only syntax, undefined symbols, unbounded state spaces and mismatched constants.
+  The same "never weaken" rule applies.
+- **conformance** — The output lists one prompt file per threat and one per service of the
+  inventory (`assets-<service>`): the latter asks, for each asset and each requirement that applies
+  to it (for example a privacy policy's collection, retention, sharing, deletion and access rules),
+  whether the asset complies, violates or cannot be told, with the artifact and line as evidence. Launch one subagent per
+  prompt, in parallel, named `parsentry_<threat id>_conformance` (lowercase, `_` for other
+  characters). Open each brief with the goal and pass the prompt file path rather than its
+  text. Each subagent writes the result file its prompt names. You own their results: read
+  every result file and check each cited artifact and line yourself before re-running.
+  Re-run a failed review with a fresh subagent given the original prompt and the prior result.
 
 ## Report
 
-The final output lists `merged.sarif.json` and `report.md` paths. Read `report.md` and summarize findings. When it reports a model diff, compare `previous/model.json` with `model.json` and explain why each model detected what the other did not. Add `-o <path>.pdf` to the final `parsentry scan` run for a PDF.
+When `PARSENTRY_SCAN_COMPLETE` appears, read `report.md` from the printed work directory and
+tell the user:
 
-To file findings as issues, run `parsentry merge <TARGET> --gh-issue <owner/repo>` (also supports `--jira`, `--linear`, `--notion`, `--min-level`, `--dry-run`).
+1. The evaluation (Passed / Failed / Needs Review / Not Run counts).
+2. Each Failed requirement: the violated property and its counterexample in one sentence
+   (the steps that lead to the violation), and whether conformance confirmed it in code.
+3. Non-conformances with `artifact:line`, and the assets that fail — especially those handling
+   personal data — with the requirement each one violates.
+4. What evidence is missing (Needs Review), so the user knows what to provide next.
 
-## Phase 4: Triage (on request)
+Point to `findings.sarif.json` and `evaluation-log.yaml` for tooling, and to the web screen for
+the counterexample tables.
 
-When the user asks to triage, patch, or fix findings, read [references/triage.md](references/triage.md) for the full workflow.
+## Unattended runs
 
-## Gotchas
-
-- This skill is the agent runtime for parsentry. Capturing stdout makes `scan` print a pipe-mode deprecation warning on stderr; ignore it (it is hidden by `2>/dev/null`).
-- Prompts go to **stdout**; progress/logs (including the current phase) go to stderr. Always use `2>/dev/null` or `2>&1` intentionally.
-- The cache directory is platform-dependent (`~/Library/Caches/parsentry/` on macOS, `~/.cache/parsentry/` on Linux). Let `parsentry scan` resolve paths — don't hardcode.
-- Agent prompts from parsentry are self-contained. **Do not** add system prompts or wrap them — pass verbatim.
-- Invalid or missing SARIF keeps that surface pending, so the next `parsentry scan` re-emits it instead of producing a partial report.
-
-## Error Handling
-
-- Agent failure → retry that surface **once**
-- Rate limit (429/529) → wait with exponential backoff, then retry
-- Invalid SARIF → log, skip surface, note in final summary
+`parsentry scan --harness <inputs…>` drives the local harness pool (claude / codex on PATH, or
+`$PARSENTRY_HOME/harness.yaml`) without you. Use it when the user asks for a background scan;
+then watch progress with the web screen or `parsentry harness` instead of re-running `scan`.

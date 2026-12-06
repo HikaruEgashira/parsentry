@@ -1,0 +1,723 @@
+//! The scan state machine. Each call to [`step`] inspects the work directory,
+//! runs every deterministic phase it can (ingest, model check, report), and
+//! stops at the first phase that needs the agent, returning its prompt(s).
+//!
+//! ```text
+//! ingest ─▶ model ─▶ check ─┬▶ fix (spec errors, ≤3 attempts) ─▶ check
+//!  (det.)  (agent)  (TLC)   └▶ conformance (agent, per threat) ─▶ report (det.)
+//! ```
+//!
+//! State lives in files, so the agent can be any CLI and a scan can resume
+//! after a crash. Keys (content hashes) decide what is stale.
+
+use crate::events::Events;
+use crate::findings::{self, Finding, ModelRun, Review};
+use crate::input::{self, Artifact, Kind};
+use crate::inventory::{self, AssetReview, Inventory};
+use crate::model::ThreatModel;
+use crate::{prompt, report, tlc};
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub const COMPLETE: &str = "PARSENTRY_SCAN_COMPLETE";
+const MAX_FIX_ATTEMPTS: u32 = 3;
+
+pub struct Scan {
+    pub inputs: Vec<String>,
+    pub workdir: PathBuf,
+    pub rerun: String,
+    /// `en` | `ja`: language of agent-written text and the report.
+    pub lang: String,
+    /// Frameworks the evaluation is mapped onto.
+    pub frameworks: Vec<crate::frameworks::Framework>,
+    pub fetch_tlc: bool,
+    pub tlc_timeout: Duration,
+    pub events: Events,
+}
+
+#[derive(Debug)]
+pub enum Step {
+    /// The agent must act; `prompts` run in parallel, then `step` again.
+    Agent {
+        phase: &'static str,
+        prompts: Vec<Task>,
+    },
+    Complete(Summary),
+}
+
+#[derive(Debug, Clone)]
+pub struct Task {
+    pub id: String,
+    pub prompt: String,
+    pub file: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Summary {
+    pub result: String,
+    pub requirements: usize,
+    pub findings: usize,
+    pub errors: usize,
+    pub report: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct CheckFile {
+    key: String,
+    runs: Vec<ModelRun>,
+    #[serde(default)]
+    fix_attempts: u32,
+}
+
+impl Scan {
+    fn p(&self, rel: &str) -> PathBuf {
+        self.workdir.join(rel)
+    }
+    fn model_dir(&self) -> PathBuf {
+        self.p("model")
+    }
+
+    fn extra(&self) -> String {
+        let lessons = self
+            .events
+            .store
+            .as_ref()
+            .and_then(|s| s.lessons(&self.events.scan, 30).ok())
+            .unwrap_or_default();
+        prompt::context(&self.lang, &lessons)
+    }
+
+    pub fn step(&self) -> Result<Step> {
+        std::fs::create_dir_all(&self.workdir)?;
+        let corpus = self.ingest()?;
+        let corpus_key = key_of(corpus.iter().map(|a| format!("{} {}", a.id, a.sha256)));
+
+        // ---- inventory ---------------------------------------------------
+        // Enumerate assets (services, endpoints, tables, …) from code, IaC and
+        // interface definitions, with how each handles personal data.
+        let has_code = corpus.iter().any(|a| {
+            matches!(
+                a.kind,
+                Kind::Source | Kind::Infrastructure | Kind::Interface | Kind::Manifest
+            )
+        });
+        let inventory: Option<Inventory> = if has_code {
+            let path = self.p("inventory.json");
+            let loaded = path.is_file().then(|| {
+                std::fs::read_to_string(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|t| Ok(serde_json::from_str::<Inventory>(&t)?))
+            });
+            let errors: Vec<String> = match &loaded {
+                None => vec![],
+                Some(Err(e)) => vec![format!("inventory.json does not parse: {e}")],
+                Some(Ok(i)) => i.validate(),
+            };
+            let ok_key = |k: &str| read(&self.p(k)).as_deref() == Some(&corpus_key);
+            match loaded {
+                Some(Ok(i))
+                    if errors.is_empty()
+                        && (ok_key("inventory.key") || ok_key("inventory.pending_key")) =>
+                {
+                    std::fs::write(self.p("inventory.key"), &corpus_key)?;
+                    Some(i)
+                }
+                _ => {
+                    std::fs::write(self.p("inventory.pending_key"), &corpus_key)?;
+                    let text = prompt::inventory(
+                        &self.workdir,
+                        &prompt::corpus_table(&corpus, &self.p("text")),
+                        &path,
+                        &errors,
+                        &self.rerun,
+                    ) + &self.extra();
+                    self.events.emit(
+                        "phase",
+                        serde_json::json!({ "phase": "inventory", "errors": errors }),
+                    );
+                    return Ok(Step::Agent {
+                        phase: "inventory",
+                        prompts: vec![self.task("inventory", text, "inventory.prompt.md")?],
+                    });
+                }
+            }
+        } else {
+            None
+        };
+        // The model depends on the inventory too.
+        let corpus_key = match &inventory {
+            Some(i) => key_of([corpus_key, serde_json::to_string(i)?].into_iter()),
+            None => corpus_key,
+        };
+
+        // ---- model -------------------------------------------------------
+        let model_path = self.model_dir().join("threat-model.json");
+        let accepted = read(&self.p("model.key"));
+        if accepted.is_some()
+            && accepted.as_deref() != Some(&corpus_key)
+            && read(&self.p("model.pending_key")).as_deref() != Some(&corpus_key)
+        {
+            // Inputs changed: keep the old model and findings as the baseline.
+            self.events
+                .emit("phase", serde_json::json!({ "phase": "model-diff" }));
+            let prev = self.p("previous");
+            let _ = std::fs::remove_dir_all(&prev);
+            std::fs::create_dir_all(&prev)?;
+            copy_dir(&self.model_dir(), &prev.join("model"))?;
+            if self.p("findings.json").is_file() {
+                std::fs::copy(self.p("findings.json"), prev.join("findings.json"))?;
+            }
+        }
+        let loaded = model_path.is_file().then(|| ThreatModel::load(&model_path));
+        let errors: Vec<String> = match &loaded {
+            None => vec![],
+            Some(Err(e)) => vec![format!("threat-model.json does not parse: {e}")],
+            Some(Ok(m)) => {
+                let code: Vec<String> = corpus
+                    .iter()
+                    .filter(|a| {
+                        matches!(a.kind, Kind::Source | Kind::Infrastructure | Kind::Pipeline)
+                    })
+                    .map(|a| a.id.clone())
+                    .collect();
+                m.validate_with(&self.model_dir(), &code)
+            }
+        };
+        let model = match loaded {
+            Some(Ok(m))
+                if errors.is_empty()
+                    && (accepted.as_deref() == Some(&corpus_key)
+                        || read(&self.p("model.pending_key")).as_deref() == Some(&corpus_key)) =>
+            {
+                std::fs::write(self.p("model.key"), &corpus_key)?;
+                m
+            }
+            _ => {
+                std::fs::write(self.p("model.pending_key"), &corpus_key)?;
+                std::fs::create_dir_all(self.model_dir().join("spec"))?;
+                let prev = self.p("previous/model/threat-model.json");
+                let text = prompt::model(&prompt::ModelCtx {
+                    workdir: &self.workdir,
+                    model_dir: &self.model_dir(),
+                    corpus: &prompt::corpus_table(&corpus, &self.p("text")),
+                    errors: &errors,
+                    previous: prev.is_file().then_some(prev.as_path()),
+                    rerun: &self.rerun,
+                }) + &prompt::inventory_note(
+                    inventory
+                        .as_ref()
+                        .map(|_| self.p("inventory.json"))
+                        .as_deref(),
+                ) + &crate::frameworks::prompt_section(&self.frameworks)
+                    + &self.extra();
+                self.events.emit(
+                    "phase",
+                    serde_json::json!({ "phase": "model", "errors": errors }),
+                );
+                return Ok(Step::Agent {
+                    phase: "model",
+                    prompts: vec![self.task("model", text, "model.prompt.md")?],
+                });
+            }
+        };
+
+        // ---- check -------------------------------------------------------
+        let spec_key = key_of(
+            model
+                .specs
+                .iter()
+                .flat_map(|s| {
+                    std::iter::once(s.module.clone())
+                        .chain(s.models.iter().map(|m| m.config.clone()))
+                })
+                .map(|rel| {
+                    format!(
+                        "{rel} {}",
+                        read(&self.model_dir().join(&rel))
+                            .map(|c| input::sha256(c.as_bytes()))
+                            .unwrap_or_default()
+                    )
+                })
+                .chain(std::iter::once(serde_json::to_string(&model.specs)?)),
+        );
+        let prev_check: Option<CheckFile> =
+            read(&self.p("check.json")).and_then(|s| serde_json::from_str(&s).ok());
+        let check = match prev_check {
+            Some(c) if c.key == spec_key => c,
+            prev => {
+                let runs = self.model_check(&model)?;
+                let attempts = prev.map(|p| p.fix_attempts).unwrap_or(0);
+                let c = CheckFile {
+                    key: spec_key,
+                    runs,
+                    fix_attempts: attempts,
+                };
+                std::fs::write(self.p("check.json"), serde_json::to_string_pretty(&c)?)?;
+                c
+            }
+        };
+        let broken: Vec<(String, String, String)> = check
+            .runs
+            .iter()
+            .filter(|r| r.result.outcome == tlc::Outcome::Error)
+            .map(|r| {
+                (
+                    r.module.clone(),
+                    r.config.clone(),
+                    r.result.errors.join("\n"),
+                )
+            })
+            .collect();
+        if !broken.is_empty() && check.fix_attempts < MAX_FIX_ATTEMPTS {
+            let attempt = check.fix_attempts + 1;
+            let c = CheckFile {
+                fix_attempts: attempt,
+                ..check
+            };
+            std::fs::write(self.p("check.json"), serde_json::to_string_pretty(&c)?)?;
+            let text =
+                prompt::fix(&self.model_dir(), &broken, attempt, &self.rerun) + &self.extra();
+            self.events.emit(
+                "phase",
+                serde_json::json!({ "phase": "fix", "attempt": attempt }),
+            );
+            return Ok(Step::Agent {
+                phase: "fix",
+                prompts: vec![self.task("fix", text, "fix.prompt.md")?],
+            });
+        }
+
+        // ---- conformance -------------------------------------------------
+        let mut pending = Vec::new();
+        let mut reviews: Vec<(String, Review)> = Vec::new();
+        for t in &model.threats {
+            let paths: Vec<(String, String)> = t
+                .locations
+                .iter()
+                .filter_map(|l| corpus.iter().find(|a| a.id == l.artifact))
+                .filter(|a| a.kind != Kind::FormalSpec)
+                .map(|a| (a.id.clone(), a.path.display().to_string()))
+                .collect();
+            if paths.is_empty() {
+                continue;
+            }
+            let dir = self.p(&format!("conformance/{}", sanitize(&t.id)));
+            std::fs::create_dir_all(&dir)?;
+            let k = key_of(
+                std::iter::once(serde_json::to_string(t)?).chain(
+                    paths
+                        .iter()
+                        .filter_map(|(id, _)| corpus.iter().find(|a| &a.id == id))
+                        .map(|a| a.sha256.clone()),
+                ),
+            );
+            let result = dir.join("result.json");
+            let done = read(&dir.join("prompt.key")).as_deref() == Some(&k)
+                && read(&result)
+                    .and_then(|s| serde_json::from_str::<Review>(&s).ok())
+                    .is_some()
+                && newer(&result, &dir.join("prompt.md"));
+            if done {
+                reviews.push((t.id.clone(), serde_json::from_str(&read(&result).unwrap())?));
+                continue;
+            }
+            let text =
+                prompt::conformance(&model, t, &self.model_dir(), &result, &paths) + &self.extra();
+            std::fs::write(dir.join("prompt.md"), &text)?;
+            std::fs::write(dir.join("prompt.key"), &k)?;
+            let _ = std::fs::remove_file(&result);
+            pending.push(Task {
+                id: t.id.clone(),
+                prompt: text,
+                file: dir.join("prompt.md"),
+            });
+        }
+        // Asset reviews: per service, does each asset comply with each requirement
+        // that applies to it? Runs in the same parallel round as conformance.
+        let mut asset_reviews: Vec<AssetReview> = Vec::new();
+        if let Some(inv) = &inventory {
+            for (group, assets) in inv.groups() {
+                let items: Vec<(&inventory::Asset, Vec<&crate::model::Requirement>)> = assets
+                    .iter()
+                    .map(|a| (*a, inventory::applicable(&model, a)))
+                    .filter(|(_, r)| !r.is_empty())
+                    .collect();
+                if items.is_empty() {
+                    continue;
+                }
+                let dir = self.p(&format!("assets/{}", sanitize(&group)));
+                std::fs::create_dir_all(&dir)?;
+                let locs: Vec<&str> = items
+                    .iter()
+                    .filter_map(|(a, _)| a.location.as_ref().map(|l| l.artifact.as_str()))
+                    .collect();
+                let k = key_of(
+                    std::iter::once(serde_json::to_string(
+                        &items
+                            .iter()
+                            .map(|(a, r)| {
+                                (a, r.iter().map(|x| (&x.id, &x.text)).collect::<Vec<_>>())
+                            })
+                            .collect::<Vec<_>>(),
+                    )?)
+                    .chain(
+                        corpus
+                            .iter()
+                            .filter(|a| locs.contains(&a.id.as_str()))
+                            .map(|a| a.sha256.clone()),
+                    ),
+                );
+                let result = dir.join("result.json");
+                let done = read(&dir.join("prompt.key")).as_deref() == Some(&k)
+                    && read(&result)
+                        .and_then(|s| serde_json::from_str::<AssetReview>(&s).ok())
+                        .is_some()
+                    && newer(&result, &dir.join("prompt.md"));
+                if done {
+                    asset_reviews.push(serde_json::from_str(&read(&result).unwrap())?);
+                    continue;
+                }
+                let paths: Vec<(String, String)> = corpus
+                    .iter()
+                    .filter(|a| locs.contains(&a.id.as_str()))
+                    .map(|a| (a.id.clone(), a.path.display().to_string()))
+                    .collect();
+                let text = prompt::asset_review(&group, &items, &paths, &result) + &self.extra();
+                std::fs::write(dir.join("prompt.md"), &text)?;
+                std::fs::write(dir.join("prompt.key"), &k)?;
+                let _ = std::fs::remove_file(&result);
+                pending.push(Task {
+                    id: format!("assets-{}", sanitize(&group)),
+                    prompt: text,
+                    file: dir.join("prompt.md"),
+                });
+            }
+        }
+        if !pending.is_empty() {
+            self.events.emit("phase", serde_json::json!({ "phase": "conformance", "pending": pending.iter().map(|t| &t.id).collect::<Vec<_>>() }));
+            return Ok(Step::Agent {
+                phase: "conformance",
+                prompts: pending,
+            });
+        }
+
+        // ---- report ------------------------------------------------------
+        self.events
+            .emit("phase", serde_json::json!({ "phase": "report" }));
+        let mut all = findings::from_checks(&model, &check.runs);
+        for (id, r) in &reviews {
+            all.extend(findings::from_review(&model, id, r));
+        }
+        let assets = inventory
+            .as_ref()
+            .map(|inv| findings::assets(&model, inv, &asset_reviews, &mut all));
+        if let Some(a) = &assets {
+            std::fs::write(self.p("assets.json"), serde_json::to_string_pretty(a)?)?;
+        }
+        // People's triage wins: a finding marked false positive no longer counts.
+        if let Some(store) = &self.events.store {
+            let verdicts = store.verdicts(&self.events.scan)?;
+            for f in &mut all {
+                if let Some((v, note)) = verdicts.get(&f.id)
+                    && v == "false_positive"
+                {
+                    f.level = "note".into();
+                    f.title = format!("[false positive] {}", f.title);
+                    if !note.is_empty() {
+                        f.message = format!("{}\n\nTriage: {note}", f.message);
+                    }
+                }
+            }
+        }
+        let results = findings::evaluate(&model, &check.runs, &all);
+        let fw = crate::frameworks::evaluate(&self.frameworks, &model, &results);
+        std::fs::write(
+            self.p("frameworks.json"),
+            serde_json::to_string_pretty(&fw)?,
+        )?;
+        let version = env!("CARGO_PKG_VERSION");
+        let now = now_rfc3339();
+        let previous: Option<Vec<Finding>> =
+            read(&self.p("previous/findings.json")).and_then(|s| serde_json::from_str(&s).ok());
+        std::fs::write(self.p("findings.json"), serde_json::to_string_pretty(&all)?)?;
+        std::fs::write(
+            self.p("evaluation.json"),
+            serde_json::to_string_pretty(&results)?,
+        )?;
+        std::fs::write(
+            self.p("findings.sarif.json"),
+            serde_json::to_string_pretty(&report::sarif(&all, version))?,
+        )?;
+        std::fs::write(
+            self.p("evaluation-log.yaml"),
+            serde_yaml::to_string(&report::evaluation_log(
+                &model, &results, &fw, version, &now,
+            ))?,
+        )?;
+        let md = report::markdown(
+            &model,
+            &results,
+            &all,
+            previous.as_deref(),
+            &fw,
+            assets.as_deref(),
+            &self.lang,
+        );
+        std::fs::write(self.p("report.md"), &md)?;
+        for f in &all {
+            self.events.emit("finding", serde_json::to_value(f)?);
+        }
+        let worst = report::evaluation_log(&model, &results, &fw, version, &now)["result"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let summary = Summary {
+            result: worst,
+            requirements: results.len(),
+            findings: all.len(),
+            errors: all.iter().filter(|f| f.level == "error").count(),
+            report: self.p("report.md"),
+        };
+        self.events
+            .emit("complete", serde_json::to_value(&summary)?);
+        Ok(Step::Complete(summary))
+    }
+
+    fn task(&self, id: &str, prompt: String, file: &str) -> Result<Task> {
+        let f = self.p(file);
+        std::fs::write(&f, &prompt)?;
+        Ok(Task {
+            id: id.into(),
+            prompt,
+            file: f,
+        })
+    }
+
+    fn ingest(&self) -> Result<Vec<Artifact>> {
+        let mut all = Vec::new();
+        let mut inputs = Vec::new();
+        for spec in &self.inputs {
+            let inp =
+                input::resolve(spec, &self.workdir).with_context(|| format!("input {spec}"))?;
+            all.extend(input::collect(&inp)?);
+            inputs.push(inp);
+        }
+        // Make Office documents readable as plain text.
+        let text_dir = self.p("text");
+        std::fs::create_dir_all(&text_dir)?;
+        for a in &all {
+            let out = text_dir.join(format!("{}.txt", &a.sha256[..16]));
+            if out.is_file() {
+                continue;
+            }
+            let text = match a.format.as_str() {
+                "docx" | "pptx" | "xlsx" => input::office_text(&a.path),
+                "pdf" => std::process::Command::new("pdftotext")
+                    .arg("-layout")
+                    .arg(&a.path)
+                    .arg("-")
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned()),
+                _ => None,
+            };
+            if let Some(t) = text {
+                std::fs::write(&out, t)?;
+            }
+        }
+        std::fs::write(
+            self.p("inputs.json"),
+            serde_json::to_string_pretty(&inputs)?,
+        )?;
+        std::fs::write(self.p("corpus.json"), serde_json::to_string_pretty(&all)?)?;
+        let mut counts = std::collections::BTreeMap::new();
+        for a in &all {
+            *counts
+                .entry(
+                    serde_json::to_string(&a.kind)?
+                        .trim_matches('"')
+                        .to_string(),
+                )
+                .or_insert(0) += 1;
+        }
+        self.events.emit(
+            "ingest",
+            serde_json::json!({ "artifacts": all.len(), "kinds": counts }),
+        );
+        Ok(all)
+    }
+
+    fn model_check(&self, m: &ThreatModel) -> Result<Vec<ModelRun>> {
+        let jar = tlc::locate_jar(self.fetch_tlc);
+        let mut runs = Vec::new();
+        for s in &m.specs {
+            for mc in &s.models {
+                let cfg = read(&self.model_dir().join(&mc.config)).unwrap_or_default();
+                self.events.emit("check", serde_json::json!({ "module": s.module, "config": mc.config, "status": "running" }));
+                let result = match &jar {
+                    Ok(jar) => {
+                        // Run from the module's directory so EXTENDS of sibling modules resolve.
+                        let module = self.model_dir().join(&s.module);
+                        let dir = module.parent().unwrap();
+                        let cfg_abs = self.model_dir().join(&mc.config);
+                        tlc::check(
+                            jar,
+                            dir,
+                            module.file_name().unwrap().to_str().unwrap(),
+                            cfg_abs.to_str().unwrap(),
+                            self.tlc_timeout,
+                        )
+                    }
+                    Err(e) => tlc::CheckResult {
+                        outcome: tlc::Outcome::Unavailable,
+                        violated: None,
+                        violation_kind: None,
+                        trace: vec![],
+                        loops_to: None,
+                        errors: vec![e.to_string()],
+                        distinct_states: None,
+                        seconds: 0.0,
+                    },
+                };
+                self.events.emit(
+                    "check",
+                    serde_json::json!({ "module": s.module, "config": mc.config, "status": result.outcome, "violated": result.violated, "expect": mc.expect, "states": result.distinct_states, "seconds": result.seconds }),
+                );
+                runs.push(ModelRun {
+                    module: s.module.clone(),
+                    level: s.level.clone(),
+                    config: mc.config.clone(),
+                    expect: mc.expect.clone(),
+                    property: mc.property.clone(),
+                    checks: tlc::config_properties(&cfg),
+                    temporal: tlc::temporal_names(&cfg),
+                    result,
+                });
+            }
+        }
+        Ok(runs)
+    }
+}
+
+fn read(p: &Path) -> Option<String> {
+    std::fs::read_to_string(p).ok()
+}
+
+fn newer(a: &Path, b: &Path) -> bool {
+    let m = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    match (m(a), m(b)) {
+        (Some(a), Some(b)) => a >= b,
+        _ => false,
+    }
+}
+
+pub fn key_of(parts: impl Iterator<Item = String>) -> String {
+    let mut v: Vec<String> = parts.collect();
+    v.sort();
+    input::sha256(v.join("\n").as_bytes())
+}
+
+pub fn sanitize(id: &str) -> String {
+    id.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_start_matches('.')
+        .to_string()
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    for e in walkdir::WalkDir::new(from) {
+        let e = e?;
+        let rel = e.path().strip_prefix(from)?;
+        let dest = to.join(rel);
+        if e.file_type().is_dir() {
+            std::fs::create_dir_all(&dest)?;
+        } else {
+            std::fs::copy(e.path(), &dest)?;
+        }
+    }
+    Ok(())
+}
+
+/// A scan's id is its work directory's name.
+pub fn scan_id(workdir: &Path) -> String {
+    workdir
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "scan".into())
+}
+
+/// The default work directory for a set of inputs.
+pub fn default_workdir(inputs: &[String]) -> PathBuf {
+    let mut sorted = inputs.to_vec();
+    sorted.sort();
+    let label = sorted
+        .first()
+        .map(|s| {
+            s.trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or("scan")
+                .to_string()
+        })
+        .unwrap_or_else(|| "scan".into());
+    let h = &input::sha256(sorted.join("\n").as_bytes())[..10];
+    crate::store::home()
+        .join("scans")
+        .join(format!("{}-{h}", sanitize(&label)))
+}
+
+pub fn now_rfc3339() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+    let (d, s) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+    // Civil-from-days (Howard Hinnant), UTC.
+    let z = d + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        s / 3600,
+        s % 3600 / 60,
+        s % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_ids() {
+        assert_eq!(sanitize("../T1"), "_T1");
+        assert_eq!(sanitize("GHI-CM-01.01"), "GHI-CM-01.01");
+        assert!(!sanitize("../../etc").contains('/'));
+    }
+
+    #[test]
+    fn rfc3339_shape() {
+        let t = now_rfc3339();
+        assert_eq!(t.len(), 20);
+        assert!(t.ends_with('Z'));
+    }
+}

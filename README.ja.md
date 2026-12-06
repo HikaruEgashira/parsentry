@@ -1,73 +1,48 @@
 <div align="center">
 
-  <img width="250" src="./logo.png" alt="Parsentry Logo">
+<img width="200" src="./logo.svg" alt="Parsentry">
 
-**AIエージェント向けセキュリティスキャンオーケストレータ。**
+# Parsentry
 
-Parsentryはリポジトリ構造を解析し、攻撃面を列挙して、攻撃面ごとの分析プロンプトを生成します。任意のCLIエージェントにパイプして並列セキュリティ分析を実行できます。
+**Self-improving Security Scanner at Scale**
+
+[English](README.md) · [サイト](https://hikaruegashira.github.io/parsentry/)
 
 </div>
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/HikaruEgashira/parsentry)
+![Parsentry](docs/images/scan-overview.png)
 
-### [Agent Skill](https://agentskills.io/)
+セキュリティの評価が問うのは、形を変えた同じ問いです。システムは約束どおりに動いているか。約束は統制、プライバシーポリシー、設計書に書かれ、システムはコード、インフラ、パイプラインに書かれています。Parsentry はこの二つの距離を埋めます。
 
-```bash
-npx skills add HikaruEgashira/parsentry
-```
+## 考え方
 
-インストール後、エージェントにリポジトリのスキャンを依頼するだけで、スキルが自動的にスキャンプロセスをディスパッチします。
+- **約束を性質にする。** SOC 2 の基準、プライバシーポリシーの一文、設計上の不変条件。どの要件も、システムの形式モデル上の性質になります。モデル検査器は、到達しうるすべての状態でそれが成り立つことを示すか、破れる手順をそのまま返します。リスクは意見ではなく、再現できる手順になります。
+- **コードも仕様にする。** 文書が述べる動作ではなく、コードが実際に行う動作をモデル化します。両者の食い違いがそのまま指摘になります。
+- **資産ごとに答えを出す。** サービス、エンドポイント、データベースのテーブルを列挙し、個人情報を扱うものは、適用される規則ごとに、根拠の行とともに適合・不適合を判定します。
+- **どんな入力も、どんな基準も。** リポジトリ、Office 文書、PDF、IaC、API 定義、カタログを一緒に渡せます。評価の基準も入力です。SOC 2、ISO/IEC 42001、FedRAMP、SLSA、NIST SP 800-207 などに加え、独自の基準も使えます。
+- **自ら改善する。** 人が指摘を確認または却下すると、その判断が以後のスキャンに反映されます。前回のモデルが次のモデルの起点になり、性質が空虚に成り立っていないことも自ら確かめます。
+- **規模を、手元で。** 自動探索が手元のリポジトリと所属する組織からスキャン候補を下書きします。スキャンは普段使っているエージェントのハーネスで並列に動き、ツール呼び出し、トークン、費用まで記録されます。ハーネスが送る以上のものは端末の外に出ません。
 
-### 使い方
-
-```bash
-parsentry scan owner/repo | claude -p
-```
-
-必要なコマンドは`scan`のみです。キャッシュの状態を調べ、次のフェーズ（脅威モデル → 攻撃面分析 → レポート）のプロンプトを出力します。各プロンプトは`PARSENTRY_SCAN_COMPLETE`が出力されるまで`parsentry scan`を再実行するようエージェントに指示するため、1回のパイプでパイプライン全体が完了します。`-o report.pdf`を付けるとPDFも生成します。
-
-スキャンモードはフラグではなく状態から決定されます。
-
-| 状態 | モード |
+| プライバシーポリシーに照らした資産 | 破れた要件と反例 |
 |---|---|
-| 脅威モデルがない | **全体スキャン** |
-| 脅威モデルは最新で、一部のソースが変更された | **インクリメンタルスキャン** — 影響する攻撃面のみ再分析 |
-| モデル生成後にリポジトリ構造が変化した | **モデル差分スキャン** — 旧モデルとその検出結果を保持したまま新モデルを生成し、両モデルの検出結果の差分をレポートに出力 |
+| ![資産](docs/images/scan-assets.png) | ![反例](docs/images/scan-findings.png) |
 
-他のCLIエージェントでの使い方は[HACKING.md](HACKING.md)を参照してください。
+| 自動探索 | エージェントのセッション |
+|---|---|
+| ![自動探索](docs/images/discovery.png) | ![セッション](docs/images/scan-sessions.png) |
 
-### 仕組み
+## はじめる
 
-```
-parsentry scan  ─┬─ model フェーズ    →  脅威モデルプロンプト                     →  model.json
-                 ├─ surface フェーズ  →  オーケストレータ + 攻撃面別プロンプト  →  SARIFファイル
-                 └─ report フェーズ   →  merged.sarif.json + report.md (+ PDF)
-parsentry log   →  スキャン進捗をリアルタイムでモニタリング
-```
+コーディングエージェントを開き、次の一行を貼り付けます。
 
-1. **Model** — リポジトリのメタデータ（言語、マニフェスト、エントリポイント）を収集し、脅威モデルプロンプトを生成します。エージェントが攻撃面を`model.json`に列挙します。
-2. **Surfaces** — 攻撃面ごとに`prompt.md`とオーケストレータプロンプトを生成します。各サブエージェントがSARIF形式で結果を書き出します。定義とソースが変わっていない攻撃面はスキップされます。
-3. **Report** — 現在のモデルに含まれる攻撃面のSARIFを統合し、`report.md`を出力します（旧モデルがある場合はモデル差分セクションを含む）。
-4. **Log** — `docker compose logs -f`のようにスキャン進捗をストリーミング表示します。
-
-### インストール
-
-```bash
-# mise経由
-mise use -g github:HikaruEgashira/parsentry
-
-# cargo経由
-cargo install parsentry
+```text
+https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
 ```
 
-### レポート例
+あとは言葉でスキャンを頼みます。
 
-| リポジトリ | 攻撃面数 |
-|-----------|----------|
-| [langgenius/dify](docs/reports/dify/) | 25 |
-| [OWASP/NodeGoat](docs/reports/NodeGoat/) | 19 |
-| [HikaruEgashira/hikae-vulnerable-python](docs/reports/hikae-vulnerable/) | 25 |
+```text
+parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
+```
 
-### ライセンス
-
-AGPL 3.0
+[導入手順](skills/setup-parsentry/SKILL.md) · [ガイド](docs/guide.md) · [スキャンの手順](SKILL.md) · [リリース](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0

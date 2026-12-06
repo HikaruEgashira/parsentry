@@ -1,0 +1,13 @@
+id: SLSA
+title: SLSA v1.2 Build track
+version: "1.2"
+url: https://slsa.dev/spec/v1.2/build-requirements
+criteria:
+  - id: "Build-L1"
+    title: "Provenance exists and describes how the artifact was built"
+  - id: "Build-L2"
+    title: "Hosted build platform generates and signs the provenance"
+  - id: "Build-L3"
+    title: "Hardened build platform — isolated builds, provenance unforgeable by tenants"
+  - id: "Verify"
+    title: "Consumers verify provenance against expected builder, source and parameters"

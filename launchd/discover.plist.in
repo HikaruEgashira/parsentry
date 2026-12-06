@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>@LABEL@</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>@PATH@</string>
+		<key>PARSENTRY_BIN</key>
+		<string>@PARSENTRY_BIN@</string>
+		<key>PARSENTRY_HOME</key>
+		<string>@PARSENTRY_HOME@</string>
+		<key>PARSENTRY_PORT</key>
+		<string>@PORT@</string>
+		<key>NODE_ENV</key>
+		<string>production</string>
+	</dict>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@PARSENTRY_BIN@</string>
+		<string>discover</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- Every 6 hours: candidates become drafts; a person starts the scans. -->
+	<key>StartInterval</key>
+	<integer>21600</integer>
+	<key>LowPriorityIO</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>@PARSENTRY_HOME@/logs/discover.log</string>
+	<key>StandardErrorPath</key>
+	<string>@PARSENTRY_HOME@/logs/discover.error.log</string>
+</dict>
+</plist>

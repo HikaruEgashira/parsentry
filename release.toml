@@ -1,3 +1,0 @@
-publish = false
-tag-name = "v{{version}}"
-pre-release-hook = ["tools/sync-versions.sh", "{{version}}"]

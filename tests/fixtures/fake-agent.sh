@@ -1,0 +1,34 @@
+#!/bin/sh
+# Stand-in for an agent CLI in end-to-end tests. Reads the prompt on stdin and
+# writes what a real agent would: the threat model, or a conformance review.
+set -eu
+cat >/dev/null
+dir=$(dirname "$PARSENTRY_PROMPT_FILE")
+# FIXTURE: a directory with model/, optional inventory.json and assets/<group>.json.
+FIXTURE_MODEL=${FIXTURE_MODEL:-$FIXTURE/model}
+case "$PARSENTRY_TASK" in
+  inventory) cp "$FIXTURE/inventory.json" "$dir/inventory.json"
+    prefix=$(grep -o '"id": "[^"]*src/app.py"' "$dir/corpus.json" | head -1 | sed -e 's/"id": "//' -e 's#src/app.py"##')
+    sed -i.bak "s#\"privacy-service/#\"$prefix#g" "$dir/inventory.json" && rm -f "$dir/inventory.json.bak" ;;
+  assets-*) cp "$FIXTURE/assets/${PARSENTRY_TASK#assets-}.json" "$dir/result.json"
+    prefix=$(grep -o '"id": "[^"]*src/app.py"' "$PARSENTRY_WORKDIR/corpus.json" | head -1 | sed -e 's/"id": "//' -e 's#src/app.py"##')
+    sed -i.bak "s#\"privacy-service/#\"$prefix#g" "$dir/result.json" && rm -f "$dir/result.json.bak" ;;
+  model) mkdir -p "$dir/model" && cp -R "$FIXTURE_MODEL/." "$dir/model/"
+    # Artifact ids depend on how the inputs were given (a path, an upload): rebase the fixture's.
+    prefix=$(grep -o '"id": "[^"]*docs/controls.md"' "$dir/corpus.json" | head -1 | sed -e 's/"id": "//' -e 's#docs/controls.md"##')
+    [ -n "$prefix" ] && sed -i.bak "s#\"release-pipeline/#\"$prefix#g" "$dir/model/threat-model.json"
+    prefix=$(grep -o '"id": "[^"]*src/app.py"' "$dir/corpus.json" | head -1 | sed -e 's/"id": "//' -e 's#src/app.py"##')
+    [ -n "$prefix" ] && sed -i.bak "s#\"privacy-service/#\"$prefix#g" "$dir/model/threat-model.json"
+    rm -f "$dir/model/threat-model.json.bak" ;;
+  fix) exit 0 ;;
+  T2) cat > "$dir/result.json" <<'JSON'
+{"verdict":"deviates","summary":"deploy runs with if: always()","findings":[{"title":"deploy job runs when checks are skipped","message":"jobs.deploy uses if: always() and checks is skipped on workflow_dispatch, so a manual run deploys without checks.","level":"error","artifact":"release-pipeline/ci/deploy.yml","line":18,"cwe":["CWE-693"]}]}
+JSON
+  ;;
+  *) echo '{"verdict":"conforms","summary":"ok","findings":[]}' > "$dir/result.json" ;;
+esac
+# Speak Claude Code's stream-json so the run is recorded like a real one.
+echo '{"type":"system","subtype":"init","model":"fake-model","session_id":"fake"}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"Write","input":{"file_path":"'"$dir"'"}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"ok"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"done","total_cost_usd":0.01,"usage":{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}'

@@ -1,0 +1,15 @@
+{ "assets": [
+  { "id": "api", "kind": "service", "name": "Example Notes API", "location": { "artifact": "privacy-service/src/app.py", "locator": "line 5" } },
+  { "id": "post-signup", "kind": "endpoint", "name": "POST /signup", "service": "api", "location": { "artifact": "privacy-service/src/app.py", "locator": "line 15" },
+    "personal_data": { "handles": true, "categories": ["email", "name", "birthdate"], "operations": ["collect", "store", "share"] } },
+  { "id": "get-user", "kind": "endpoint", "name": "GET /users/<id>", "service": "api", "location": { "artifact": "privacy-service/src/app.py", "locator": "line 25" },
+    "personal_data": { "handles": true, "categories": ["email", "name", "birthdate"], "operations": ["read"] } },
+  { "id": "delete-user", "kind": "endpoint", "name": "DELETE /users/<id>", "service": "api", "location": { "artifact": "privacy-service/src/app.py", "locator": "line 32" },
+    "personal_data": { "handles": true, "categories": ["email", "name"], "operations": ["delete"] } },
+  { "id": "get-notes", "kind": "endpoint", "name": "GET /notes", "service": "api", "location": { "artifact": "privacy-service/src/app.py", "locator": "line 40" } },
+  { "id": "users", "kind": "table", "name": "users", "service": "api", "location": { "artifact": "privacy-service/db/schema.sql", "locator": "line 1" },
+    "personal_data": { "handles": true, "categories": ["email", "name", "birthdate"], "operations": ["store"] } },
+  { "id": "notes", "kind": "table", "name": "notes", "service": "api", "location": { "artifact": "privacy-service/db/schema.sql", "locator": "line 9" } },
+  { "id": "access-logs", "kind": "table", "name": "access_logs", "service": "api", "location": { "artifact": "privacy-service/db/schema.sql", "locator": "line 15" },
+    "personal_data": { "handles": true, "categories": ["ip_address"], "operations": ["store"] } }
+] }

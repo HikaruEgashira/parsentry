@@ -3,12 +3,6 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Tag to build (e.g., v0.15.0). Build-only; publish by pushing a new v* tag.'
-        required: true
-        type: string
 permissions: {}
 jobs:
   build:
@@ -21,15 +15,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
           - target: aarch64-unknown-linux-gnu
-            os: hikae-2vcpu-ubuntu-2404-arm
-            archive: tar.gz
+            os: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            os: macos-15
     steps:
       - name: Checkout
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install Rust
         timeout-minutes: 5
@@ -37,45 +33,22 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-      - name: Cache cargo registry
-        timeout-minutes: 5
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-      - name: Cache cargo index
-        timeout-minutes: 5
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
-      - name: Cache cargo build
-        timeout-minutes: 5
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-build-target-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
       - name: Build
         timeout-minutes: 20
         run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Package (Unix)
-        if: matrix.archive == 'tar.gz'
+      - name: Package
         timeout-minutes: 2
-        run: |
-          cd target/${{ matrix.target }}/release
-          tar czf ../../../parsentry-${{ matrix.target }}.tar.gz parsentry
-          cd -
+        run: tar -C target/${{ matrix.target }}/release -czf parsentry-${{ matrix.target }}.tar.gz parsentry
       - name: Upload artifact
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parsentry-${{ matrix.target }}
-          path: parsentry-${{ matrix.target }}.${{ matrix.archive }}
+          path: parsentry-${{ matrix.target }}.tar.gz
+
   publish:
     name: Publish to crates.io
-    # Only v* tag pushes may publish; workflow_dispatch is build-only recovery.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: hikae-2vcpu-ubuntu-2404-arm
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
       contents: read
@@ -85,56 +58,40 @@ jobs:
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.ref }}
           persist-credentials: false
       - name: Install Rust
         timeout-minutes: 5
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
-      - name: Authenticate with crates.io
+      - name: Authenticate with crates.io (trusted publishing)
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
         id: auth
         timeout-minutes: 5
-      - name: Publish crates
+      - name: Publish
         timeout-minutes: 10
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: |
-          publish() { cargo publish -p "$1" || echo "::warning::$1 publish skipped (already exists?)"; }
-          publish parsentry-core
-          sleep 10
-          publish parsentry-cache
-          publish parsentry-parser
-          publish parsentry-reports
-          sleep 10
-          publish parsentry
+        run: cargo publish --locked -p parsentry
+
   release:
     name: Create Release
     needs: [build, publish]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: hikae-2vcpu-ubuntu-2404-arm
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Checkout
-        timeout-minutes: 5
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.ref }}
-          persist-credentials: false
       - name: Download all artifacts
         timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/artifacts
+          path: dist
+          merge-multiple: true
       - name: Create Release
         timeout-minutes: 5
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: ${{ runner.temp }}/artifacts/*/*
+          files: dist/*
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

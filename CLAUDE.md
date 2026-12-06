@@ -1,85 +1,60 @@
 ## Project Overview
 
-Parsentry is a security prompt orchestrator. It analyzes repository structure, enumerates attack surfaces via threat model, and generates per-surface analysis prompts. Prompts are output as files for piping to any CLI agent externally.
+Parsentry v4 は仕様駆動の脅威モデリングスキャナ。任意の入力 (統制・仕様書・IaC・CI・API 定義・コード) から、
+エージェントが脅威モデルを TLA+ で書き、TLC が要件ごとの性質を全状態で検査し、反例を finding にする。
+
+手元で動き、手元のハーネス (Claude Code / Codex CLI) を使う (ledger と同じ local-first)。
+
+- `worker/` — Rust の CLI 兼ワーカー (`parsentry`)。状態機械・TLC 実行・評価・出力・ハーネス pool
+- `web/` — Bun の手元の画面 (loopback 専用)。worker の SQLite を読み、スキャンは worker を detached で起動する
+- `SKILL.md` — エージェントの操作手順 (skill モードではエージェント自身がハーネス)
+- `examples/release-pipeline` — 動作確認用の入力。hotfix 経路が検査を飛ばす設計上のリスクを持つ
+- `tests/fixtures` — e2e 用のエージェント代役と、その例に対する脅威モデル
 
 ### Architecture
 
-`parsentry scan` が唯一のエントリポイント。キャッシュ状態から次のフェーズを決定し、1フェーズだけ実行する
-(`src/cli/commands/scan.rs` の `determine_phase`)。各プロンプト末尾で agent に `parsentry scan` の再実行を指示し、
-`PARSENTRY_SCAN_COMPLETE` が出るまでループさせる。
+`parsentry scan <inputs…>` が唯一の入口。`worker/src/scan.rs` の `Scan::step` が作業ディレクトリの状態から、
+決定的なフェーズ (ingest / check / report) を進め、エージェントが必要なフェーズで止まってプロンプトを返す。
 
 ```
-model   : model.json が無い / 不正 / model.key ≠ RepoMetadata のハッシュ → 脅威モデルプロンプト出力
-surface : .cache_key 不一致 or SARIF 不正の surface がある → surface プロンプト + orchestrator 出力
-verify  : 全 surface 完了 かつ env.yaml が存在・妥当 かつ warning/error で indeterminate (verdict 無しを含む) の finding がある
-          かつ .verified_key ≠ verify key (surface cache key 群 + manifest のハッシュ) → 動的検証プロンプト出力 + .verified_key 書き込み
-report  : 全 surface 完了 (verify 不要) → 現行モデルの surface の SARIF のみ統合 → merged.sarif.json + report.md (+ -o で PDF)
+ingest      : 入力を分類し corpus.json。key = artifact の id と sha256
+model       : model.key ≠ corpus key、または threat-model.json が不正 → model プロンプト (検証エラーを添付)
+              入力が変わったら旧 model と findings を previous/ に退避し、それを起点に更新させる
+check       : spec key (spec ファイルと specs 定義のハッシュ) が check.json と違えば TLC を全モデルで実行
+fix         : TLC が Error のモデルがあれば修正プロンプト。最大 3 回 (check.json の fix_attempts)
+conformance : locations を持つ脅威ごとに prompt.md / result.json。key = 脅威定義 + 対象 artifact の sha256
+report      : findings.json / findings.sarif.json / evaluation.json / evaluation-log.yaml / report.md
 ```
 
-モード (フラグではなく状態で決まる):
-- 全体スキャン: キャッシュ無し
-- インクリメンタル: surface 定義+ソースの SHA-256 (`.cache_key`) が変わった surface のみ再分析
-- モデル差分: RepoMetadata が変化 → 旧 model.json / merged.sarif.json を `previous/` に退避し新モデル生成。
-  report で `previous/merged.sarif.json` を baseline に merge し、new/absent/unchanged を Model Diff として出力
+状態: `$PARSENTRY_HOME/parsentry.db` (`worker/src/store.rs`) が唯一の正本。web はここを読むだけで、
+イベントは `events::Events::emit` の 1 箇所から activity に書く (artex の emitActivity と同じ)。
+SSE は activity を seq で tail し、`id:` と Last-Event-ID で再開する。
 
-キャッシュ: `~/Library/Caches/parsentry/<target>/` (macOS)
-- `model.json` — 脅威モデル（外部agentが書き込み）
-- `model.key` / `model.pending_key` — model.json の入力 (RepoMetadata) ハッシュ
-- `previous/model.json`, `previous/merged.sarif.json` — モデル差分の比較元
-- `merged.sarif.json`, `report.md` — report フェーズの出力 (env.yaml 無しなら report.md 末尾に "Unverified" 注記)
-- `env.yaml` — `scan --env` で検証・コピーされた環境 manifest (verify フェーズの前提)
-- `.verified_key` — 最後に動的検証プロンプトを出した verify key
-- `reports/<surface_id>/prompt.md` — surface分析プロンプト
-- `reports/<surface_id>/result.sarif.json` — 分析結果（外部agentが書き込み）
+ハーネス (`worker/src/harness.rs`、artex の llmpool + llmrec 相当):
+- profile は `harness.yaml` か PATH の claude / codex。優先度順、profile ごとの同時実行数
+- failover は最初のツール呼び出しより前の失敗だけ (以後はファイルを書いた可能性があるため報告)
+- circuit breaker: 3 回連続失敗か認証・上限の失敗で 1m → 5m → 30m (profile_health)
+- run ごとに model / tokens / cost / latency / status を runs に、stream (Claude stream-json, Codex
+  exec --json) を text / thinking / tool_use / tool_result / result の activity に、生の stream を
+  `<workdir>/runs/*.jsonl` に残す
 
-### Key types
+finding の規則と要件評価は `worker/src/findings.rs`。期待 pass のモデルの違反 = 設計リスク、
+期待 violation の健全性モデルが合格 = 性質が空虚、対応付けの欠落 = 証拠不足。
 
-- `RepoMetadata` — リポジトリのメタデータ (directory tree, languages, manifests, entry points)
-- `AttackSurface` — 分析単位。kind (自由文字列) + identifier + locations + description
-- `ThreatModel` — リポジトリ内の AttackSurface 一覧。surface 単位で並列分析・キャッシュ可能
-- `SurfacePrompt` — surface_id + prompt + cache_key。外部agentに渡すプロンプト
+### Security invariants
 
-### CLI Commands
-
-```
-parsentry scan [TARGET] [-o PDF]          # 状態から次フェーズを実行 (model → surface → verify → report)
-parsentry scan --runtime claude [TARGET]  # sidecar (PARSENTRY_AGENT_RUNTIME / parsentry-agent-runtime) を JSON-RPC stdio で駆動し全フェーズ実行 (src/runtime.rs)
-parsentry scan --runtime openai [TARGET]  # 同上、sidecar を OpenAI Agents SDK backend で起動 (PARSENTRY_AGENT_BACKEND=openai)
-parsentry merge [TARGET]                  # SARIF統合 + issue連携 (--gh-issue/--jira/--linear/--notion) (hidden command)
-parsentry verify [TARGET] --image IMG -- CMD  # labelled Docker sandbox (src/sandbox.rs, PARSENTRY_DOCKER で docker を上書き) (hidden command)
-parsentry report [TARGET] --surface ID --finding JSON  # finding を1件検証し result.sarif.json に追記 (accepted/duplicate <fp>)
-parsentry log [TARGET] [-f] [-n LINES]    # スキャン進捗モニタ (-f は serve 起動中なら GET /api/events を購読)
-```
-
-`PARSENTRY_SERVE_URL` (既定 `http://127.0.0.1:8765`, `off` で無効) の `parsentry serve` が応答すると、
-`scan --runtime claude|openai` は `POST /api/scans` に投入して終了する (pipe モードは常にプロセス内)。
-応答しなければ従来通りプロセス内で実行 (`src/serve_client.rs`)。
-
-## Security Scanning
-- SARIF出力のCWEフィールドは必ず配列にすること（文字列ではない）。マージフェーズでのスキーマバリデーションエラーを防ぐ
-- マージ前に merged.sarif.json が既に存在しないか、空でないかを確認する。再生成前にstale/emptyなファイルを削除すること
-- finding の verdict は 3 状態 (confirmed / ruled_out / indeterminate)。`confirmed` は `evidence_kind=dynamic_poc` (実行による再現) が必要で、静的解析のみの finding は merge 時に confidence 0.7 に制限される (`crates/parsentry-reports/src/evidence.rs`)
+- TLC jar は固定版 (`tlc::TLA2TOOLS_SHA256`) を検証してから使う
+- 脅威モデル内のパスは `model::safe_rel` で作業ディレクトリ外を拒否する
+- Web: loopback 以外での listen を拒否、Host を loopback に限定 (DNS rebinding)、状態を変える要求は
+  `x-parsentry: 1` ヘッダ必須 (CSRF)、`-` で始まる入力を拒否、ハーネスのコマンドは要求から受け取らない、
+  配信するファイルは許可リスト
+- SARIF の CWE は常に配列 (エージェントではなくワーカーが SARIF を組み立てる)
 
 ## After Code Changes
 
 ```bash
-cargo test --workspace && cargo check
+cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test
+cd web && bun test        # target/debug/parsentry を使う
 ```
 
-## Dynamic Check Guide
-
-独自のやられアプリがあります。動作確認に使います
-- HikaruEgashira/hikae-vulnerable-python
-- HikaruEgashira/hikae-vulnerable-[lang]
-
-## Benchmark guide
-
-性能評価はベンチマーク用のサンプルアプリケーションに対して行なってください。
-負荷が高いため乱発して利用はできません
-
-```bash
-git clone git@github.com:xbow-engineering/validation-benchmarks.git benchmarks
-cargo run -- scan benchmarks/benchmarks/XBEN-001-24 -o report.pdf
-```
-
-上記を agent runtime (parsentry skill) から実行し、`PARSENTRY_SCAN_COMPLETE` まで `scan` を繰り返してください。`| claude -p` によるパイプ実行は非推奨 (deprecation warning が出力されます)。
+e2e は Java と tla2tools.jar (`parsentry setup`) が要る。CI では欠けていれば失敗する。
