@@ -1,4 +1,4 @@
-//! Report outputs: SARIF 2.1.0 for code-scanning tools, a Gemara-shaped
+//! Report outputs: SARIF 2.1.0 for code-scanning tools, a Gemara v1.6.0
 //! EvaluationLog for governance tooling, and a Markdown report for people.
 
 use crate::findings::{Finding, RequirementResult};
@@ -96,80 +96,223 @@ fn rule_description(rule: &str) -> &'static str {
     }
 }
 
-/// Gemara-shaped EvaluationLog: one evaluation per control, one assessment log
-/// per requirement. Control ids are the requirement id up to its last `.`.
+/// What the EvaluationLog records besides the results, so an auditor can reproduce each step.
+pub struct LogCtx<'a> {
+    pub runs: &'a [crate::findings::ModelRun],
+    pub checks: &'a [crate::verify::Outcome],
+    /// threat id → (conformance verdict, harness model id).
+    pub reviews: &'a BTreeMap<String, (String, Option<String>)>,
+    /// Input ControlCatalogs: their ids become mapping references.
+    pub catalogs: &'a [crate::gemara::Catalog],
+    /// Model-directory path (`threat-model.json`, `spec/X.tla`) → sha256.
+    pub model_files: &'a BTreeMap<String, String>,
+    /// Artifact id → sha256 of the inputs.
+    pub inputs: &'a BTreeMap<String, String>,
+    /// The accepted model's key.
+    pub model_key: &'a str,
+    /// Files a check cited as evidence → sha256.
+    pub evidence: &'a BTreeMap<String, String>,
+}
+
+/// The mapping reference for requirements no input catalog defines: the threat model itself.
+pub const MODEL_REFERENCE: &str = "parsentry-model";
+
+/// Gemara v1.6.0 EvaluationLog: one evaluation per control, one assessment log per requirement.
+/// A requirement from an input ControlCatalog points to that catalog (`reference-id`), its
+/// control and applicability; any other points to the threat model, its control being the
+/// requirement id up to its last `.`. Each step names what ran and the digests it ran on.
 pub fn evaluation_log(
     model: &ThreatModel,
     results: &[RequirementResult],
-    frameworks: &[crate::frameworks::CriterionResult],
+    ctx: &LogCtx,
     version: &str,
     now: &str,
 ) -> Value {
-    let mut by_control: BTreeMap<String, Vec<&RequirementResult>> = BTreeMap::new();
-    for r in results {
-        let control = r
-            .requirement
+    let place = |req: &str| -> (String, String, Vec<String>) {
+        for c in ctx.catalogs {
+            if let Some((control, app)) = c.requirements.get(req) {
+                let app = if app.is_empty() {
+                    vec!["default".to_string()]
+                } else {
+                    app.clone()
+                };
+                return (c.id.clone(), control.clone(), app);
+            }
+        }
+        let control = req
             .rsplit_once('.')
             .map(|(c, _)| c.to_string())
-            .unwrap_or_else(|| r.requirement.clone());
-        by_control.entry(control).or_default().push(r);
+            .unwrap_or_else(|| req.to_string());
+        (MODEL_REFERENCE.into(), control, vec!["default".into()])
+    };
+    // (reference, control) → requirements with their applicability.
+    type Group<'r> = Vec<(&'r RequirementResult, Vec<String>)>;
+    let mut by_control: BTreeMap<(String, String), Group> = BTreeMap::new();
+    for r in results {
+        let (reference, control, app) = place(&r.requirement);
+        by_control
+            .entry((reference, control))
+            .or_default()
+            .push((r, app));
     }
     let evaluations: Vec<Value> = by_control
         .into_iter()
-        .map(|(control, reqs)| {
+        .map(|((reference, control), reqs)| {
             json!({
                 "name": control,
-                "control": { "entry-id": control },
-                "result": worst(reqs.iter().map(|r| r.result.as_str())),
+                "control": { "reference-id": reference, "entry-id": control },
+                "result": worst(reqs.iter().map(|(r, _)| r.result.as_str())),
                 "message": format!("{} requirement(s) evaluated", reqs.len()),
-                "assessment-logs": reqs.iter().map(|r| json!({
-                    "requirement": { "entry-id": r.requirement },
-                    "description": r.text,
-                    "result": r.result,
-                    "message": r.reasons.join("; "),
-                    "steps": ["parsentry model-check", "parsentry conformance review"],
-                    "end": now,
-                })).collect::<Vec<_>>()
+                "assessment-logs": reqs.iter().map(|(r, app)| {
+                    let steps = steps(model, &r.requirement, ctx);
+                    let mut log = json!({
+                        "requirement": { "reference-id": reference, "entry-id": r.requirement },
+                        "description": r.text,
+                        "result": r.result,
+                        "message": r.reasons.join("; "),
+                        "applicability": app,
+                        "steps": steps,
+                    });
+                    // Gemara: an assessment that executed records when.
+                    if !matches!(r.result.as_str(), "Not Run" | "Unknown" | "Not Applicable") {
+                        log["steps-executed"] = json!(log["steps"].as_array().map_or(0, |s| s.len()));
+                        log["start"] = json!(now);
+                        log["end"] = json!(now);
+                    }
+                    log
+                }).collect::<Vec<_>>()
             })
         })
         .collect();
+    let mut refs: Vec<Value> = ctx
+        .catalogs
+        .iter()
+        .map(|c| json!({ "id": c.id, "title": if c.title.is_empty() { c.id.clone() } else { c.title.clone() }, "version": c.version }))
+        .collect();
+    if results
+        .iter()
+        .any(|r| place(&r.requirement).0 == MODEL_REFERENCE)
+    {
+        refs.push(json!({
+            "id": MODEL_REFERENCE,
+            "title": format!("Threat model of {}", model.system),
+            "version": ctx.model_key.get(..12).unwrap_or(ctx.model_key),
+            "description": "The threat model parsentry evaluated (model/threat-model.json)",
+        }));
+    }
+    let target = crate::scan::sanitize(&model.system.to_lowercase().replace(' ', "-"));
     json!({
         "metadata": {
             "id": format!("parsentry-{}", crate::input::sha256(model.system.as_bytes())[..8].to_string()),
             "type": "EvaluationLog",
-            "gemara-version": "1.6.0",
+            "gemara-version": crate::gemara::VERSION,
             "description": format!("Spec-driven evaluation of {}", model.system),
             "author": { "id": "parsentry", "name": "parsentry", "type": "Software", "version": version },
             "date": now,
+            "mapping-references": refs,
+        },
+        "target": {
+            "id": if target.is_empty() { "system".to_string() } else { target },
+            "name": if model.system.is_empty() { "system".to_string() } else { model.system.clone() },
+            "type": "Software",
         },
         "result": worst(results.iter().map(|r| r.result.as_str())),
         "evaluations": evaluations,
-        // Per framework: each criterion takes the worst result of the requirements mapped to it.
-        "frameworks": frameworks_json(frameworks),
     })
+}
+
+/// What was done for one requirement, one line per step, with the digests to reproduce it.
+fn steps(model: &ThreatModel, req: &str, ctx: &LogCtx) -> Vec<String> {
+    let digest = |p: &str| {
+        ctx.model_files
+            .get(p)
+            .map(|d| format!(" (sha256:{d})"))
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    if let Some(c) = ctx
+        .catalogs
+        .iter()
+        .find(|c| c.requirements.contains_key(req) && !c.sha256.is_empty())
+    {
+        out.push(format!("catalog {} (sha256:{})", c.artifact, c.sha256));
+    } else if let Some(src) = model.requirement(req).and_then(|q| q.source.as_ref())
+        && let Some(d) = ctx.inputs.get(&src.artifact)
+    {
+        out.push(format!("input {} (sha256:{d})", src.artifact));
+    }
+    let trace = model.traceability.iter().find(|t| t.requirement == req);
+    let props: Vec<&str> = trace
+        .map(|t| t.properties.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    if !props.is_empty() {
+        out.push(format!(
+            "threat model model/threat-model.json{}",
+            digest("threat-model.json")
+        ));
+    }
+    for r in ctx.runs.iter().filter(|r| {
+        r.checks.iter().any(|c| props.contains(&c.as_str()))
+            || r.property.as_deref().is_some_and(|p| props.contains(&p))
+    }) {
+        let outcome = serde_json::to_value(&r.result.outcome)
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_default();
+        let expect = match r.expect {
+            crate::model::Expect::Pass => "pass",
+            crate::model::Expect::Violation => "violation",
+        };
+        out.push(format!(
+            "tlc {}: {}{} with {}{}, expect {expect}: {outcome}",
+            crate::tlc::TLA2TOOLS_VERSION,
+            r.module,
+            digest(&r.module),
+            r.config,
+            digest(&r.config),
+        ));
+    }
+    for o in ctx.checks.iter().filter(|o| o.requirement == req) {
+        let status = serde_json::to_value(o.status)
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_default();
+        let ev = match &o.evidence {
+            Some(e) => match ctx.evidence.get(e) {
+                Some(d) => format!(", evidence {e} (sha256:{d})"),
+                None => format!(", evidence {e}"),
+            },
+            None => String::new(),
+        };
+        out.push(format!("check {} ({}): {status}{ev}", o.check, o.kind));
+    }
+    for t in model
+        .threats
+        .iter()
+        .filter(|t| t.requirements.iter().any(|r| r == req))
+    {
+        if let Some((verdict, by)) = ctx.reviews.get(&t.id) {
+            out.push(format!(
+                "conformance review of {} by {}: {verdict}",
+                t.id,
+                by.as_deref().unwrap_or("an unrecorded model")
+            ));
+        }
+    }
+    if out.is_empty() {
+        out.push(format!(
+            "traceability: {}",
+            trace
+                .map(|t| t.reason.trim())
+                .filter(|r| !r.is_empty())
+                .unwrap_or("no evidence recorded")
+        ));
+    }
+    out
 }
 
 pub fn worst_of<'a>(it: impl Iterator<Item = &'a str>) -> &'static str {
     worst(it)
-}
-
-fn frameworks_json(fr: &[crate::frameworks::CriterionResult]) -> Value {
-    let mut by: BTreeMap<&str, Vec<&crate::frameworks::CriterionResult>> = BTreeMap::new();
-    for r in fr {
-        by.entry(r.framework.as_str()).or_default().push(r);
-    }
-    Value::Array(
-        by.into_iter()
-            .map(|(f, rs)| {
-                json!({
-                    "framework": f,
-                    "addressed": rs.iter().filter(|r| r.result != "Not Addressed").count(),
-                    "criteria": rs.len(),
-                    "results": rs.iter().map(|r| json!({ "criterion": r.criterion, "title": r.title, "result": r.result, "requirements": r.requirements })).collect::<Vec<_>>(),
-                })
-            })
-            .collect(),
-    )
 }
 
 /// Gemara orders results Failed > Needs Review > Not Run > Passed.
@@ -447,6 +590,67 @@ fn cell(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evaluation_log_without_a_catalog_points_to_the_model() {
+        let model = ThreatModel {
+            system: "Example pipeline".into(),
+            requirements: vec![crate::model::Requirement {
+                id: "RP-01.02".into(),
+                text: "t".into(),
+                ..Default::default()
+            }],
+            traceability: vec![crate::model::Trace {
+                requirement: "RP-01.02".into(),
+                reason: "a configuration value".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let results = vec![RequirementResult {
+            requirement: "RP-01.02".into(),
+            text: "t".into(),
+            result: "Needs Review".into(),
+            reasons: vec!["a configuration value".into()],
+            findings: vec![],
+            text_ja: None,
+            reasons_ja: vec![],
+        }];
+        let empty = BTreeMap::new();
+        let reviews = BTreeMap::new();
+        let log = evaluation_log(
+            &model,
+            &results,
+            &LogCtx {
+                runs: &[],
+                checks: &[],
+                reviews: &reviews,
+                catalogs: &[],
+                model_files: &empty,
+                inputs: &empty,
+                model_key: "0123456789abcdef",
+                evidence: &empty,
+            },
+            "4.3.0",
+            "2026-12-07T00:00:00Z",
+        );
+        assert!(log.get("frameworks").is_none());
+        assert_eq!(log["target"]["id"], "example-pipeline");
+        assert_eq!(
+            log["metadata"]["mapping-references"][0]["id"],
+            MODEL_REFERENCE
+        );
+        assert_eq!(
+            log["metadata"]["mapping-references"][0]["version"],
+            "0123456789ab"
+        );
+        let e = &log["evaluations"][0];
+        assert_eq!(e["control"]["entry-id"], "RP-01");
+        let a = &e["assessment-logs"][0];
+        assert_eq!(a["requirement"]["reference-id"], MODEL_REFERENCE);
+        assert_eq!(a["steps"][0], "traceability: a configuration value");
+        assert_eq!(a["start"], "2026-12-07T00:00:00Z");
+    }
 
     #[test]
     fn worst_result() {

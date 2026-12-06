@@ -582,6 +582,16 @@ impl Store {
         Ok(n)
     }
 
+    /// The harness model id that last completed each task of a scan: task -> model.
+    pub fn task_models(&self, scan: &str) -> Result<std::collections::BTreeMap<String, String>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT task, model FROM runs WHERE scan = ?1 AND status = 'ok' AND model IS NOT NULL ORDER BY id",
+        )?;
+        let rows = st.query_map(params![scan], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Triage verdicts for a scan's findings: fingerprint -> (verdict, note).
     pub fn verdicts(
         &self,

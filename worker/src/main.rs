@@ -5,6 +5,7 @@ mod discover;
 mod events;
 mod findings;
 mod frameworks;
+mod gemara;
 mod harness;
 mod input;
 mod inventory;

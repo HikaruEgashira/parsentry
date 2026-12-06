@@ -109,6 +109,8 @@ impl Scan {
     pub fn step(&self) -> Result<Step> {
         std::fs::create_dir_all(&self.workdir)?;
         let corpus = self.ingest()?;
+        // Input ControlCatalogs must conform to Gemara's #ControlCatalog.
+        let catalogs = self.catalogs(&corpus)?;
         let corpus_key = key_of(corpus.iter().map(|a| format!("{} {}", a.id, a.sha256)));
 
         let (inventory, model) = if let Some(src) = &self.fixed_model {
@@ -581,12 +583,62 @@ impl Scan {
             self.p("findings.sarif.json"),
             serde_json::to_string_pretty(&report::sarif(&all, version))?,
         )?;
-        std::fs::write(
-            self.p("evaluation-log.yaml"),
-            serde_yaml::to_string(&report::evaluation_log(
-                &model, &results, &fw, version, &now,
-            ))?,
-        )?;
+        let model_files: std::collections::BTreeMap<String, String> =
+            walkdir::WalkDir::new(self.model_dir())
+                .into_iter()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_type().is_file())
+                .filter_map(|e| {
+                    let rel = e.path().strip_prefix(self.model_dir()).ok()?;
+                    let bytes = std::fs::read(e.path()).ok()?;
+                    Some((
+                        rel.to_string_lossy().replace('\\', "/"),
+                        input::sha256(&bytes),
+                    ))
+                })
+                .collect();
+        let models = self
+            .events
+            .store
+            .as_ref()
+            .and_then(|s| s.task_models(&self.events.scan).ok())
+            .unwrap_or_default();
+        let review_log: std::collections::BTreeMap<String, (String, Option<String>)> = reviews
+            .iter()
+            .map(|(id, r)| (id.clone(), (r.verdict.clone(), models.get(id).cloned())))
+            .collect();
+        let evidence: std::collections::BTreeMap<String, String> = outcomes
+            .iter()
+            .filter_map(|o| o.evidence.clone())
+            .filter_map(|e| Some((e.clone(), input::sha256(&std::fs::read(&e).ok()?))))
+            .collect();
+        let log = report::evaluation_log(
+            &model,
+            &results,
+            &report::LogCtx {
+                runs: &check.runs,
+                checks: &outcomes,
+                reviews: &review_log,
+                catalogs: &catalogs,
+                model_files: &model_files,
+                inputs: &corpus
+                    .iter()
+                    .map(|a| (a.id.clone(), a.sha256.clone()))
+                    .collect(),
+                model_key: &read(&self.p("model.key")).unwrap_or_default(),
+                evidence: &evidence,
+            },
+            version,
+            &now,
+        );
+        // Validate before it replaces the last one: a log that does not conform is a bug.
+        let pending = self.p("evaluation-log.pending.yaml");
+        std::fs::write(&pending, serde_yaml::to_string(&log)?)?;
+        if let Err(e) = self.vet("#EvaluationLog", &pending) {
+            let _ = std::fs::remove_file(&pending);
+            return Err(e.context("the EvaluationLog parsentry wrote does not conform to Gemara"));
+        }
+        std::fs::rename(&pending, self.p("evaluation-log.yaml"))?;
         // Every report is written in both languages; report.md is the reader's.
         for lang in ["en", "ja"] {
             let md = report::markdown(
@@ -611,10 +663,7 @@ impl Scan {
         for f in &all {
             self.events.emit("finding", serde_json::to_value(f)?);
         }
-        let worst = report::evaluation_log(&model, &results, &fw, version, &now)["result"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
+        let worst = log["result"].as_str().unwrap_or("").to_string();
         let summary = Summary {
             result: worst,
             requirements: results.len(),
@@ -715,6 +764,54 @@ impl Scan {
         )?;
         self.verified.store(true, Ordering::SeqCst);
         Ok(outcomes)
+    }
+
+    /// The input ControlCatalogs, each validated against `#ControlCatalog`.
+    fn catalogs(&self, corpus: &[Artifact]) -> Result<Vec<crate::gemara::Catalog>> {
+        let mut out = Vec::new();
+        for a in corpus
+            .iter()
+            .filter(|a| a.format == "gemara-control-catalog")
+        {
+            let Some(mut c) = crate::gemara::catalog(&a.path) else {
+                continue;
+            };
+            c.artifact = a.id.clone();
+            c.sha256 = a.sha256.clone();
+            self.vet("#ControlCatalog", &a.path)
+                .with_context(|| format!("input {}", a.id))?;
+            out.push(c);
+        }
+        Ok(out)
+    }
+
+    /// Validate a document with the bundled Gemara schema. Without `cue` the document is
+    /// not validated: said on stderr, or an error under --no-agent, where CI must prove it.
+    fn vet(&self, definition: &str, file: &Path) -> Result<()> {
+        match crate::gemara::vet(definition, file) {
+            crate::gemara::Vet::Valid => Ok(()),
+            crate::gemara::Vet::Invalid(e) => anyhow::bail!(
+                "{} does not conform to Gemara {} {definition}:\n  {}",
+                file.display(),
+                crate::gemara::VERSION,
+                e.join("\n  ")
+            ),
+            crate::gemara::Vet::Unavailable(why) if self.no_agent => anyhow::bail!(
+                "cannot validate {} against Gemara {definition}: {why} (install cue or set PARSENTRY_CUE)",
+                file.display()
+            ),
+            crate::gemara::Vet::Unavailable(why) => {
+                self.events.emit(
+                    "schema",
+                    serde_json::json!({ "definition": definition, "validated": false, "reason": why }),
+                );
+                eprintln!(
+                    "parsentry: {} was not validated against Gemara {definition}: {why}",
+                    file.display()
+                );
+                Ok(())
+            }
+        }
     }
 
     fn task(&self, id: &str, prompt: String, file: &str) -> Result<Task> {

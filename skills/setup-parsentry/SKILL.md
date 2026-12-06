@@ -22,7 +22,8 @@ scanning skill. Do every step yourself; stop only for something that needs the u
    and work from that directory. On an existing checkout, `git pull`.
 2. **Prerequisites.** Check `git`, `java -version` (11 or later), `bun --version`, and at least one
    harness: `claude --version` or `codex --version`. Install what is missing with the machine's package
-   manager (Homebrew, nix, apt). `cargo` is needed unless you use a release binary.
+   manager (Homebrew, nix, apt). `cargo` is needed unless you use a release binary. `cue` (optional)
+   validates Gemara catalogs and the EvaluationLog; without it they are not validated.
 3. **CLI.** `cargo install --locked --path worker`, or download the release archive for this platform
    from https://github.com/HikaruEgashira/parsentry/releases and put `parsentry` on PATH.
    Confirm with `parsentry --version` (4.x).
