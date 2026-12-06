@@ -332,3 +332,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .guard-line { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .sandbox-log td { white-space: nowrap; }
 .sandbox-log td.mono { white-space: normal; word-break: break-all; }
+.section-h { font-size: 16px; font-weight: 600; margin: 28px 0 8px; }
+table.records td .badge.plain { margin: 0 4px 4px 0; }
+table.records td.signals { font-size: 12px; min-width: 180px; }
+.grid > * { min-width: 0; }
+.card td code { white-space: pre-wrap; overflow-wrap: anywhere; }
+table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhere; }
