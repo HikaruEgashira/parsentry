@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir -p _site/images
           cp docs/site/index.html logo.svg logo-dark.svg _site/
-          cp docs/images/*.png _site/images/
+          cp docs/images/*.png docs/images/concept*.svg _site/images/
           cp -R docs/demo _site/demo
       - name: Upload
         timeout-minutes: 5

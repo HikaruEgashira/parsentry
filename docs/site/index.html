@@ -38,7 +38,7 @@ h2{font-size:28px;letter-spacing:-.02em;margin:0 0 28px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
 .card h3{margin:0 0 8px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:15px}
-.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:20px}
+.pair{display:grid;grid-template-columns:1fr;gap:48px}figcaption{margin-top:12px;text-align:center;color:var(--muted)}
 @media (max-width:520px){.pair{grid-template-columns:1fr}}
 figure{margin:0}figure img{width:100%;border:1px solid var(--line);border-radius:10px;display:block}
 figcaption{color:var(--muted);font-size:14px;margin-top:8px}
@@ -48,6 +48,10 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
 footer{padding:40px 0 60px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
 footer a{color:var(--muted)}
 .lang{font-size:13px}
+.concept{display:block;margin:8px 0 40px}.concept img{width:100%;height:auto}
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s cubic-bezier(.2,.7,.2,1)}.reveal.in{opacity:1;transform:none}
+.card{transition:transform .2s ease,border-color .2s ease}.card:hover{transform:translateY(-2px);border-color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.card{transition:none}.card:hover{transform:none}}
 </style>
 </head>
 <body>
@@ -57,7 +61,6 @@ footer a{color:var(--muted)}
 <header>
 <img class="logo" src="logo.svg" alt="Parsentry">
 <h1>Recursively Self-improving Security<br>for &ldquo;Governance at Scale&rdquo;</h1>
-<p class="lead" data-en="Your controls, privacy policies and designs say what the system must do. Your code says what it does. Parsentry proves where they agree and shows, step by step, where they do not." data-ja="統制、プライバシーポリシー、設計書は、システムがすべきことを述べます。コードは、システムが実際にすることを述べます。Parsentry は両者が一致する所を証明し、一致しない所を手順として示します。">Your controls, privacy policies and designs say what the system must do. Your code says what it does. Parsentry proves where they agree and shows, step by step, where they do not.</p>
 <p style="margin:28px 0 0"><a href="#start" style="display:inline-block;padding:10px 22px;border-radius:999px;background:var(--fg);color:var(--bg);text-decoration:none;font-weight:600" data-en="Get started" data-ja="はじめる">Get started</a></p>
 
 <div class="shot"><img src="images/scan-overview.png" alt="Parsentry scan overview"></div>
@@ -71,13 +74,14 @@ footer a{color:var(--muted)}
 
 <section id="intent">
 <h2 data-en="Intent" data-ja="考え方">Intent</h2>
+<picture class="concept"><source srcset="images/concept-dark.svg" media="(prefers-color-scheme: dark)"><img src="images/concept.svg" alt="Discovery drafts inputs; controls, designs, code and assets become properties and a code spec; the model checker returns a proof or a counterexample; triage feeds lessons back."></picture>
 <div class="grid">
-<div class="card"><h3 data-en="Promises become properties" data-ja="約束を性質にする">Promises become properties</h3><p data-en="Every requirement becomes a property of a formal model. A model checker proves it in every reachable state, or returns the exact steps that break it." data-ja="どの要件も形式モデルの性質になります。モデル検査器が全状態で成り立つことを示すか、破れる手順を返します。">Every requirement becomes a property of a formal model. A model checker proves it in every reachable state, or returns the exact steps that break it.</p></div>
-<div class="card"><h3 data-en="The code is specified too" data-ja="コードも仕様にする">The code is specified too</h3><p data-en="What the code actually does is modelled alongside what the documents promise. Their disagreement is the finding." data-ja="文書の約束と並べて、コードが実際に行う動作をモデル化します。食い違いがそのまま指摘になります。">What the code actually does is modelled alongside what the documents promise. Their disagreement is the finding.</p></div>
-<div class="card"><h3 data-en="Every asset answers for itself" data-ja="資産ごとに答えを出す">Every asset answers for itself</h3><p data-en="Services, endpoints and tables are enumerated; each one handling personal data is judged against each rule that applies, with the line that proves it." data-ja="サービス、エンドポイント、テーブルを列挙し、個人情報を扱うものを規則ごとに、根拠の行とともに判定します。">Services, endpoints and tables are enumerated; each one handling personal data is judged against each rule that applies, with the line that proves it.</p></div>
-<div class="card"><h3 data-en="Any input, any framework" data-ja="どんな入力も、どんな基準も">Any input, any framework</h3><p data-en="Repositories, documents, PDFs, IaC and API definitions go in together — and so do frameworks: SOC 2, ISO/IEC 42001, FedRAMP, SLSA, NIST SP 800-207, or your own." data-ja="リポジトリ、文書、PDF、IaC、API 定義を一緒に渡せます。基準も入力です。SOC 2、ISO/IEC 42001、FedRAMP、SLSA、NIST SP 800-207、独自の基準。">Repositories, documents, PDFs, IaC and API definitions go in together — and so do frameworks: SOC 2, ISO/IEC 42001, FedRAMP, SLSA, NIST SP 800-207, or your own.</p></div>
-<div class="card"><h3 data-en="It improves itself" data-ja="自ら改善する">It improves itself</h3><p data-en="Confirmed and dismissed findings shape every later scan; previous models seed the next; sanity models prove the properties are not vacuous." data-ja="確認・却下された指摘が以後のスキャンに反映され、前回のモデルが次の起点になり、健全性モデルが性質の空虚さを否定します。">Confirmed and dismissed findings shape every later scan; previous models seed the next; sanity models prove the properties are not vacuous.</p></div>
-<div class="card"><h3 data-en="At scale, on your machine" data-ja="規模を、手元で">At scale, on your machine</h3><p data-en="Discovery drafts candidates across your repositories and organisations. Scans run in parallel with the agent harness you already use, recorded to every tool call and token." data-ja="自動探索がリポジトリと組織から候補を下書きします。スキャンは普段のハーネスで並列に動き、ツール呼び出しとトークンまで記録されます。">Discovery drafts candidates across your repositories and organisations. Scans run in parallel with the agent harness you already use, recorded to every tool call and token.</p></div>
+<div class="card"><h3 data-en="Promises become properties" data-ja="約束を性質にする">Promises become properties</h3></div>
+<div class="card"><h3 data-en="The code is specified too" data-ja="コードも仕様にする">The code is specified too</h3></div>
+<div class="card"><h3 data-en="Every asset answers for itself" data-ja="資産ごとに答えを出す">Every asset answers for itself</h3></div>
+<div class="card"><h3 data-en="Any input, any framework" data-ja="どんな入力も、どんな基準も">Any input, any framework</h3></div>
+<div class="card"><h3 data-en="It improves itself" data-ja="自ら改善する">It improves itself</h3></div>
+<div class="card"><h3 data-en="At scale, on your machine" data-ja="規模を、手元で">At scale, on your machine</h3></div>
 </div>
 </section>
 
@@ -106,6 +110,13 @@ const apply = () => {
 };
 document.getElementById("lang").addEventListener("click", (e) => { e.preventDefault(); lang = lang === "ja" ? "en" : "ja"; try { localStorage.setItem("lang", lang); } catch {} apply(); });
 apply();
+</script>
+<script>
+(()=>{const els=document.querySelectorAll('.concept,.card,figure,.shot');
+if(!('IntersectionObserver' in window)){return}
+els.forEach((e,i)=>{e.classList.add('reveal');e.style.transitionDelay=(i%3)*80+'ms'});
+const io=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}}),{threshold:.15});
+els.forEach(e=>io.observe(e))})();
 </script>
 </body>
 </html>
