@@ -129,8 +129,34 @@ parsentry discover --keyword "pci" --dry-run --json   # search only: nothing is 
 | `impl/nonconformance` | The implementation does not provide a guard the specification assumes. |
 | `impl/check-failed` | A deterministic check of a hand-written model did not pass (failed, stale, or no evidence). |
 
-Each requirement is evaluated as **Passed**, **Failed**, **Needs Review** or **Not Run** and written to a
-Gemara-shaped `evaluation-log.yaml`.
+Each requirement is evaluated as **Passed**, **Failed**, **Needs Review** or **Not Run** and written to
+`evaluation-log.yaml`, a Gemara v1.6.0 EvaluationLog; the framework criteria go to `frameworks.json`.
+
+## Gemara schemas
+
+Parsentry bundles the Gemara v1.6.0 CUE schemas (Apache-2.0, `worker/schemas/gemara-v1.6.0`) and validates
+with `cue vet` (`cue` on PATH, or `$PARSENTRY_CUE`):
+
+- An input ControlCatalog (`metadata.type: ControlCatalog`) against `#ControlCatalog`; one that does not
+  conform stops the scan with every problem (exit 2).
+- `evaluation-log.yaml` against `#EvaluationLog` before it is written; a log that does not conform is a
+  parsentry bug and stops the scan.
+
+Without `cue` the documents are not validated, and the scan says so on stderr; under `--no-agent` that is an
+error, so CI always proves the contract.
+
+The EvaluationLog follows the input catalogs: each catalog is a `mapping-references` entry, and a
+requirement it defines takes the catalog's id as `reference-id`, its control as `control.entry-id`, and its
+`applicability`. A requirement no catalog defines points to the threat model (`parsentry-model`, versioned by
+the model's key). Each assessment's `steps` record what ran and on what, so an auditor can reproduce it:
+
+```
+catalog catalog.yaml/catalog.yaml (sha256:cd6d…)
+threat model model/threat-model.json (sha256:0215…)
+tlc 1.7.4: spec/ChangeControl.tla (sha256:769f…) with spec/ChangeControl.cfg (sha256:49a5…), expect pass: pass
+check storage-tftest (tftest): passed, evidence …/tftest.json (sha256:4780…)
+conformance review of T2 by <harness model id>: deviates        # LLM phases only
+```
 
 ## Hand-written models
 

@@ -40,6 +40,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Install CUE (Gemara schema validation)
+        timeout-minutes: 3
+        run: |
+          curl -fsSL --proto =https -o "$RUNNER_TEMP/cue.tgz" https://github.com/cue-lang/cue/releases/download/v0.17.1/cue_v0.17.1_linux_amd64.tar.gz
+          echo "a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369  $RUNNER_TEMP/cue.tgz" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/cue.tgz" -C "$HOME/.local/bin" cue
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Cache cargo
         timeout-minutes: 5
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

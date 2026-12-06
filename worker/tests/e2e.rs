@@ -33,6 +33,17 @@ fn tlc_available() -> bool {
             .unwrap_or(false)
 }
 
+fn cue_available() -> bool {
+    let ok = Command::new(std::env::var("PARSENTRY_CUE").unwrap_or_else(|_| "cue".into()))
+        .arg("version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok && std::env::var("CI").is_ok() {
+        panic!("cue must be available in CI");
+    }
+    ok
+}
+
 #[test]
 fn release_pipeline_scan_finds_the_hotfix_bypass() {
     if !tlc_available() {
@@ -464,6 +475,39 @@ fn hand_written_model_is_checked_without_an_agent() {
         std::fs::read_to_string(ex.join("model/threat-model.json")).unwrap()
     );
     assert!(read("report.ja.md").contains("作成者以外の者が承認"));
+    // The EvaluationLog follows the input catalog and records how each result was reached.
+    let log: serde_json::Value = serde_yaml::from_str(&read("evaluation-log.yaml")).unwrap();
+    assert!(
+        log.get("frameworks").is_none(),
+        "frameworks go to frameworks.json"
+    );
+    assert_eq!(log["metadata"]["gemara-version"], "1.6.0");
+    assert_eq!(
+        log["metadata"]["mapping-references"][0]["id"],
+        "example-change-control"
+    );
+    let cc01 = &log["evaluations"][0];
+    assert_eq!(cc01["control"]["reference-id"], "example-change-control");
+    assert_eq!(cc01["control"]["entry-id"], "CC-01");
+    let a = &cc01["assessment-logs"][0];
+    assert_eq!(a["requirement"]["reference-id"], "example-change-control");
+    assert_eq!(a["applicability"][0], "production");
+    let steps: Vec<&str> = a["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap())
+        .collect();
+    assert!(
+        steps[0].starts_with("catalog ") && steps[0].contains("sha256:"),
+        "{steps:?}"
+    );
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.starts_with("tlc 1.7.4: spec/ChangeControl.tla (sha256:")),
+        "{steps:?}"
+    );
 
     // A changed model is checked again, with the previous result as the baseline.
     let copy = tempfile::tempdir().unwrap();
@@ -526,6 +570,9 @@ fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
 
 #[test]
 fn headless_ci_run_decides_without_an_agent() {
+    if !cue_available() {
+        return;
+    }
     if !tlc_available() {
         if std::env::var("CI").is_ok() {
             panic!("TLC must be available in CI");
@@ -655,4 +702,56 @@ fn headless_ci_run_decides_without_an_agent() {
         .unwrap();
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("--model"));
+}
+
+#[test]
+fn gemara_schema_is_enforced_on_catalogs() {
+    if !cue_available() || !tlc_available() {
+        return;
+    }
+    let ex = root().join("examples/change-control");
+    let copy = tempfile::tempdir().unwrap();
+    for e in walk(&ex) {
+        let dest = copy.path().join(e.strip_prefix(&ex).unwrap());
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(&e, &dest).unwrap();
+    }
+    let scan = |extra: &[&str], cue: Option<&str>| {
+        let mut c = bin();
+        c.args(["scan", "--workdir"])
+            .arg(tempfile::tempdir().unwrap().path())
+            .args(extra)
+            .arg("--model")
+            .arg(copy.path().join("model"))
+            .arg("--check-results")
+            .arg(copy.path().join("tftest.json"))
+            .arg(copy.path().join("catalog.yaml"));
+        if let Some(cue) = cue {
+            c.env("PARSENTRY_CUE", cue);
+        }
+        c.output().unwrap()
+    };
+    // Without cue the documents are not validated: said, and refused only in CI mode.
+    let o = scan(&[], Some("/nonexistent/cue"));
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("was not validated against Gemara"));
+    let o = scan(&["--no-agent"], Some("/nonexistent/cue"));
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("cannot validate"));
+
+    // A catalog that does not conform to #ControlCatalog stops the scan.
+    let cat = copy.path().join("catalog.yaml");
+    let text = std::fs::read_to_string(&cat).unwrap();
+    std::fs::write(
+        &cat,
+        text.replace("group: data-protection", "group: nowhere"),
+    )
+    .unwrap();
+    let o = scan(&[], None);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("does not conform to Gemara 1.6.0 #ControlCatalog"),
+        "{err}"
+    );
 }

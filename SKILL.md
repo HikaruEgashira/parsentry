@@ -109,7 +109,8 @@ tell the user:
    personal data — with the requirement each one violates.
 4. What evidence is missing (Needs Review), so the user knows what to provide next.
 
-Point to `findings.sarif.json` and `evaluation-log.yaml` for tooling, and to the web screen for
+Point to `findings.sarif.json` and `evaluation-log.yaml` (a Gemara v1.6.0 EvaluationLog, validated
+with `cue` when it is installed) for tooling, and to the web screen for
 the counterexample tables.
 
 Every artifact is bilingual. When you write the model or a review, put the English text in its

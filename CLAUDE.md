@@ -61,6 +61,8 @@ finding の規則と要件評価は `worker/src/findings.rs`。期待 pass の�
   配信するファイルは許可リスト
 - `url:` 入力と url/host スコープは指定 URL への GET 1 回だけ (`net::fetch`、http(s) のみ、リダイレクト 3 回・5MB・20s)
 - SARIF の CWE は常に配列 (エージェントではなくワーカーが SARIF を組み立てる)
+- 入力の ControlCatalog と出力の EvaluationLog は同梱の Gemara v1.6.0 CUE (`worker/schemas`) で `cue vet` する。
+  --no-agent では cue が無ければ失敗にする
 
 ## After Code Changes
 
