@@ -5,18 +5,28 @@
 //
 // Absolute paths of this machine are rewritten to "~" so the snapshot does not
 // leak the builder's home directory.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 process.env.NODE_ENV = "production"; // hashed, minified chunks rather than the dev bundle
 import { configFromEnv, createServer } from "../src/server";
 
-const out = resolve(process.argv[2] ?? "dist/demo");
+// Write next to the target and swap at the end, so a failed build leaves the old demo intact.
+const dest = resolve(process.argv[2] ?? "dist/demo");
+const out = `${dest}.building`;
 const cfg = configFromEnv();
 const srv = createServer({ ...cfg, port: 0 });
 const base = srv.server.url.href.replace(/\/$/, "");
 const home = homedir();
-const scrub = (s: string) => s.split(home).join("~");
+// Agent scratch directories embed the builder's user and project path; fold them too.
+const scrub = (s: string) =>
+  s
+    .split(cfg.home)
+    .join("$PARSENTRY_HOME")
+    .split(home)
+    .join("~")
+    .replace(/\/private\/tmp\/claude-\d+\/[^/"\\\s]+/g, "$TMPDIR")
+    .replace(/-Users-[A-Za-z0-9_.]+-/g, "-~-");
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -61,7 +71,15 @@ for (const s of scans) {
     const r = await fetch(`${base}/api/scans/${id}/files/${f}`);
     if (r.ok) write(`data/scans/${s.id}/files/${f}`, await r.text());
   }
+  // The audit report, as written by `parsentry report`; the PDF is binary and kept byte for byte.
+  for (const l of ["en", "ja"]) for (const ext of ["html", "pdf"]) {
+    const f = `audit-report.${l}.${ext}`;
+    const r = await fetch(`${base}/api/scans/${id}/files/${f}`);
+    if (r.ok) write(`data/scans/${s.id}/files/${f}`, ext === "pdf" ? new Uint8Array(await r.arrayBuffer()) : await r.text());
+  }
 }
 srv.server.stop(true);
 srv.close();
-console.log(`demo: ${scans.length} scans → ${out}`);
+rmSync(dest, { recursive: true, force: true });
+renameSync(out, dest);
+console.log(`demo: ${scans.length} scans → ${dest}`);
