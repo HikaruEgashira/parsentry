@@ -1,0 +1,388 @@
+evaluations:
+- assessment-logs:
+  - description: A pull request's job MUST NOT obtain production deploy credentials.
+    end: 2026-12-06T07:18:33Z
+    message: Deploy role trust policy pinning to refs/heads/main is asserted but not implemented in any artifact
+    requirement:
+      entry-id: RP-01.01
+    result: Needs Review
+    steps:
+    - parsentry model-check
+    - parsentry conformance review
+  - description: Only commits whose checks passed on both the pull request and main MUST be deployed.
+    end: 2026-12-06T07:18:33Z
+    message: 'OnlyCheckedCommitsDeployed does not hold in the design (spec/Pipeline.cfg); OnlyCheckedCommitsDeployed does not hold in the code (spec/DeployWorkflow.cfg); deploy runs with if: always(), so the checks gate can be bypassed; workflow_dispatch skips checks and deploys an unchecked commit; Deploy job runs even when main checks fail or are skipped (if: always()); workflow_dispatch hotfix path deploys without main checks; deploy runs regardless of checks result (if: always()); workflow_dispatch deploys with checks skipped, from any ref'
+    requirement:
+      entry-id: RP-01.02
+    result: Failed
+    steps:
+    - parsentry model-check
+    - parsentry conformance review
+  control:
+    entry-id: RP-01
+  message: 2 requirement(s) evaluated
+  name: RP-01
+  result: Failed
+- assessment-logs:
+  - description: Every out-of-band change to production MUST be tracked in an Issue until it is remediated.
+    end: 2026-12-06T07:18:33Z
+    message: Scheduled drift check is not implemented (DriftCheckEnabled assumption unmet); Drift Issue closure is not gated on a recheck (CloseRequiresRecheck assumption unmet)
+    requirement:
+      entry-id: RP-02.01
+    result: Failed
+    steps:
+    - parsentry model-check
+    - parsentry conformance review
+  control:
+    entry-id: RP-02
+  message: 1 requirement(s) evaluated
+  name: RP-02
+  result: Failed
+- assessment-logs:
+  - description: Production storage MUST be encrypted at rest with a customer-managed key.
+    end: 2026-12-06T07:18:33Z
+    message: static configuration value (KMS CMK on storage); no state transition
+    requirement:
+      entry-id: RP-03.01
+    result: Needs Review
+    steps:
+    - parsentry model-check
+    - parsentry conformance review
+  control:
+    entry-id: RP-03
+  message: 1 requirement(s) evaluated
+  name: RP-03
+  result: Needs Review
+frameworks:
+- addressed: 0
+  criteria: 12
+  framework: FedRAMP
+  results:
+  - criterion: AC
+    requirements: []
+    result: Not Addressed
+    title: Access control — account management, least privilege, separation of duties, remote access
+  - criterion: AU
+    requirements: []
+    result: Not Addressed
+    title: Audit and accountability — event logging, review, protection and retention of audit records
+  - criterion: CA
+    requirements: []
+    result: Not Addressed
+    title: Assessment, authorisation and continuous monitoring
+  - criterion: CM
+    requirements: []
+    result: Not Addressed
+    title: Configuration management — baselines, change control, least functionality
+  - criterion: CP
+    requirements: []
+    result: Not Addressed
+    title: Contingency planning — backup, alternate processing, recovery
+  - criterion: IA
+    requirements: []
+    result: Not Addressed
+    title: Identification and authentication — MFA, authenticator management, service identities
+  - criterion: IR
+    requirements: []
+    result: Not Addressed
+    title: Incident response — handling, monitoring, reporting
+  - criterion: RA
+    requirements: []
+    result: Not Addressed
+    title: Risk assessment — vulnerability monitoring and scanning
+  - criterion: SA
+    requirements: []
+    result: Not Addressed
+    title: System and services acquisition — secure development, developer testing
+  - criterion: SC
+    requirements: []
+    result: Not Addressed
+    title: System and communications protection — boundary protection, cryptography, transmission confidentiality
+  - criterion: SI
+    requirements: []
+    result: Not Addressed
+    title: System and information integrity — flaw remediation, malicious code, monitoring
+  - criterion: SR
+    requirements: []
+    result: Not Addressed
+    title: Supply chain risk management — provenance, component authenticity
+- addressed: 0
+  criteria: 9
+  framework: ISO42001
+  results:
+  - criterion: A.2
+    requirements: []
+    result: Not Addressed
+    title: Policies related to AI
+  - criterion: A.3
+    requirements: []
+    result: Not Addressed
+    title: Internal organisation — roles, responsibilities and reporting of concerns
+  - criterion: A.4
+    requirements: []
+    result: Not Addressed
+    title: Resources for AI systems — data, tooling, computing, people
+  - criterion: A.5
+    requirements: []
+    result: Not Addressed
+    title: Assessing impacts of AI systems on individuals, groups and society
+  - criterion: A.6
+    requirements: []
+    result: Not Addressed
+    title: AI system life cycle — objectives, design, verification, deployment, operation, monitoring
+  - criterion: A.7
+    requirements: []
+    result: Not Addressed
+    title: Data for AI systems — acquisition, quality, provenance, preparation
+  - criterion: A.8
+    requirements: []
+    result: Not Addressed
+    title: Information for interested parties of AI systems
+  - criterion: A.9
+    requirements: []
+    result: Not Addressed
+    title: Use of AI systems — responsible use, intended use, human oversight
+  - criterion: A.10
+    requirements: []
+    result: Not Addressed
+    title: Third-party and customer relationships for AI
+- addressed: 0
+  criteria: 10
+  framework: METI-SMS
+  results:
+  - criterion: II.2.7
+    requirements: []
+    result: Not Addressed
+    title: 変更管理
+  - criterion: II.5.1
+    requirements: []
+    result: Not Addressed
+    title: 運用管理
+  - criterion: II.5.2
+    requirements: []
+    result: Not Addressed
+    title: 運用の継続計画
+  - criterion: II.5.3
+    requirements: []
+    result: Not Addressed
+    title: アクセス管理
+  - criterion: II.5.4
+    requirements: []
+    result: Not Addressed
+    title: 構成管理
+  - criterion: II.5.5
+    requirements: []
+    result: Not Addressed
+    title: インシデント管理
+  - criterion: II.5.7
+    requirements: []
+    result: Not Addressed
+    title: 監視とログ管理
+  - criterion: II.5.8
+    requirements: []
+    result: Not Addressed
+    title: バックアップと復旧
+  - criterion: II.8
+    requirements: []
+    result: Not Addressed
+    title: 外部サービス管理
+  - criterion: II.9
+    requirements: []
+    result: Not Addressed
+    title: 事業継続管理
+- addressed: 0
+  criteria: 7
+  framework: NIST-800-207
+  results:
+  - criterion: T1
+    requirements: []
+    result: Not Addressed
+    title: All data sources and computing services are resources
+  - criterion: T2
+    requirements: []
+    result: Not Addressed
+    title: All communication is secured regardless of network location
+  - criterion: T3
+    requirements: []
+    result: Not Addressed
+    title: Access to individual resources is granted per session
+  - criterion: T4
+    requirements: []
+    result: Not Addressed
+    title: Access is determined by dynamic policy including identity, device and behaviour
+  - criterion: T5
+    requirements: []
+    result: Not Addressed
+    title: The integrity and security posture of all owned assets is monitored
+  - criterion: T6
+    requirements: []
+    result: Not Addressed
+    title: Authentication and authorisation are dynamic and strictly enforced before access
+  - criterion: T7
+    requirements: []
+    result: Not Addressed
+    title: Information about assets, infrastructure and communications is collected to improve posture
+- addressed: 0
+  criteria: 8
+  framework: SCS
+  results:
+  - criterion: GOV
+    requirements: []
+    result: Not Addressed
+    title: ガバナンス — 方針、体制、責任、リスク評価
+  - criterion: SUP
+    requirements: []
+    result: Not Addressed
+    title: 取引先・外部サービスの管理
+  - criterion: AST
+    requirements: []
+    result: Not Addressed
+    title: 資産と構成の把握
+  - criterion: ACC
+    requirements: []
+    result: Not Addressed
+    title: アクセス管理と認証
+  - criterion: VUL
+    requirements: []
+    result: Not Addressed
+    title: 脆弱性と変更の管理
+  - criterion: MON
+    requirements: []
+    result: Not Addressed
+    title: 監視とログ
+  - criterion: INC
+    requirements: []
+    result: Not Addressed
+    title: インシデント対応
+  - criterion: REC
+    requirements: []
+    result: Not Addressed
+    title: バックアップと復旧
+- addressed: 0
+  criteria: 4
+  framework: SLSA
+  results:
+  - criterion: Build-L1
+    requirements: []
+    result: Not Addressed
+    title: Provenance exists and describes how the artifact was built
+  - criterion: Build-L2
+    requirements: []
+    result: Not Addressed
+    title: Hosted build platform generates and signs the provenance
+  - criterion: Build-L3
+    requirements: []
+    result: Not Addressed
+    title: Hardened build platform — isolated builds, provenance unforgeable by tenants
+  - criterion: Verify
+    requirements: []
+    result: Not Addressed
+    title: Consumers verify provenance against expected builder, source and parameters
+- addressed: 3
+  criteria: 22
+  framework: SOC2
+  results:
+  - criterion: CC1
+    requirements: []
+    result: Not Addressed
+    title: Control environment — integrity, oversight, structure, competence, accountability
+  - criterion: CC2
+    requirements: []
+    result: Not Addressed
+    title: Communication and information — quality information, internal and external communication
+  - criterion: CC3
+    requirements: []
+    result: Not Addressed
+    title: Risk assessment — objectives, risk identification, fraud risk, significant change
+  - criterion: CC4
+    requirements: []
+    result: Not Addressed
+    title: Monitoring activities — ongoing and separate evaluations, deficiency communication
+  - criterion: CC5
+    requirements: []
+    result: Not Addressed
+    title: Control activities — selection, technology general controls, policies and procedures
+  - criterion: CC6.1
+    requirements:
+    - RP-03.01
+    result: Needs Review
+    title: Logical access security software, infrastructure and architecture
+  - criterion: CC6.2
+    requirements: []
+    result: Not Addressed
+    title: Registration and authorisation of users before access is granted
+  - criterion: CC6.3
+    requirements: []
+    result: Not Addressed
+    title: Role-based access, least privilege and segregation of duties
+  - criterion: CC6.6
+    requirements: []
+    result: Not Addressed
+    title: Protection against threats from outside system boundaries
+  - criterion: CC6.7
+    requirements: []
+    result: Not Addressed
+    title: Restriction of data transmission, movement and removal
+  - criterion: CC6.8
+    requirements: []
+    result: Not Addressed
+    title: Prevention and detection of unauthorised or malicious software
+  - criterion: CC7.1
+    requirements:
+    - RP-02.01
+    result: Failed
+    title: Detection of configuration changes and new vulnerabilities
+  - criterion: CC7.2
+    requirements: []
+    result: Not Addressed
+    title: Monitoring of system components for anomalies
+  - criterion: CC7.3
+    requirements: []
+    result: Not Addressed
+    title: Evaluation of security events
+  - criterion: CC7.4
+    requirements: []
+    result: Not Addressed
+    title: Incident response
+  - criterion: CC7.5
+    requirements: []
+    result: Not Addressed
+    title: Recovery from incidents
+  - criterion: CC8.1
+    requirements:
+    - RP-01.01
+    - RP-01.02
+    result: Failed
+    title: Change management — authorise, design, test, approve and implement changes
+  - criterion: CC9.1
+    requirements: []
+    result: Not Addressed
+    title: Risk mitigation for business disruption
+  - criterion: CC9.2
+    requirements: []
+    result: Not Addressed
+    title: Vendor and business partner risk management
+  - criterion: A1
+    requirements: []
+    result: Not Addressed
+    title: Availability — capacity, backup, recovery and recovery testing
+  - criterion: C1
+    requirements: []
+    result: Not Addressed
+    title: Confidentiality — identification, protection and disposal of confidential information
+  - criterion: PI1
+    requirements: []
+    result: Not Addressed
+    title: Processing integrity — complete, valid, accurate, timely processing
+metadata:
+  author:
+    id: parsentry
+    name: parsentry
+    type: Software
+    version: 4.0.0
+  date: 2026-12-06T07:18:33Z
+  description: Spec-driven evaluation of release-pipeline
+  gemara-version: 1.6.0
+  id: parsentry-a55cc1c2
+  type: EvaluationLog
+result: Failed

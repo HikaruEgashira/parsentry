@@ -203,6 +203,8 @@ pass: "合格",
 "Scan candidates found from your local repositories and GitHub. Start the ones worth scanning.": "手元のリポジトリと GitHub から見つけたスキャン候補です。スキャンするものを開始してください。",
 "Discovering…": "探索中…",
 "Candidate": "候補",
+"This is a read-only demo.": "読み取り専用のデモです。",
+"This is a read-only demo of scans run on the bundled examples. Install parsentry to scan your own systems.": "同梱の例をスキャンした結果の読み取り専用デモです。自分のシステムをスキャンするには parsentry を導入してください。",
 "Frameworks": "フレームワーク",
 "assets": "資産",
 "Assets": "資産",
@@ -258,8 +260,19 @@ let cleanup: (() => void) | null = null;
 
 // ---- utilities --------------------------------------------------------------
 
+// Read-only static demo (docs/demo): API responses are pre-rendered JSON files,
+// routes live in the hash, and nothing can be written.
+const STATIC = (window as unknown as { PARSENTRY_STATIC?: boolean }).PARSENTRY_STATIC === true;
+function dataUrl(path: string): string {
+  if (!STATIC) return path;
+  const p = path.split("?")[0].replace(/^\/api\//, "");
+  if (/^scans\/[^/]+\/files\//.test(p)) return `data/${p}`;
+  return `data/${p}.json`;
+}
+
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { ...init, headers: { "x-parsentry": "1", ...((init.headers as Record<string, string>) ?? {}) } });
+  if (STATIC && init.method && init.method !== "GET") throw new Error(t("This is a read-only demo."));
+  const res = await fetch(dataUrl(path), { ...init, headers: { "x-parsentry": "1", ...((init.headers as Record<string, string>) ?? {}) } });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? res.statusText);
   return body as T;
@@ -355,14 +368,21 @@ document.getElementById("theme")!.addEventListener("click", () => {
   } catch {}
 });
 
+const currentPath = () => (STATIC ? location.hash.slice(1).split("?")[0] || "/" : location.pathname);
+const currentQuery = () => new URLSearchParams(STATIC ? location.hash.split("?")[1] ?? "" : location.search);
 function navigate(path: string) {
+  if (STATIC) {
+    location.hash = path; // hashchange routes
+    return;
+  }
   history.pushState(null, "", path);
   route();
 }
 window.addEventListener("popstate", route);
+window.addEventListener("hashchange", () => STATIC && route());
 document.addEventListener("click", (e) => {
   const a = (e.target as HTMLElement).closest("a");
-  if (a && a.origin === location.origin && !a.target) {
+  if (a && a.origin === location.origin && !a.target && !a.getAttribute("href")?.startsWith("#")) {
     e.preventDefault();
     navigate(a.pathname);
   }
@@ -371,7 +391,7 @@ document.addEventListener("click", (e) => {
 function route() {
   cleanup?.();
   cleanup = null;
-  const p = location.pathname;
+  const p = currentPath();
   const m = p.match(/^\/scans\/([^/]+)$/);
   if (m) {
     nav("dashboard");
@@ -481,20 +501,20 @@ async function dashboard() {
             )
           : h("div", { class: "empty" }, t("No scans yet.")),
       ),
-      card(t("New scan"), form),
+      STATIC ? card(t("New scan"), h("div", { class: "card-b sub" }, t("This is a read-only demo of scans run on the bundled examples. Install parsentry to scan your own systems."))) : card(t("New scan"), form),
     ),
   );
-  const t = setInterval(async () => {
+  const timer = setInterval(async () => {
     if (scans.some((s) => s.status === "running")) route();
   }, 3000);
-  cleanup = () => clearInterval(t);
+  cleanup = () => clearInterval(timer);
 }
 
 // ---- scan detail ------------------------------------------------------------
 
 async function scanPage(id: string) {
   // Deep links: /scans/<id>?tab=assets
-  let tab = new URLSearchParams(location.search).get("tab") ?? "overview";
+  let tab = currentQuery().get("tab") ?? "overview";
   let session: string | null = null;
   let d: Detail;
   const activity: Activity[] = [];
@@ -639,8 +659,8 @@ async function scanPage(id: string) {
 
   // Live: SSE replay + tail; reconnects resume from the last seq.
   // ?still renders the current state once (screenshots, printing).
-  if (new URLSearchParams(location.search).has("still")) {
-    const r = await fetch(`/api/scans/${encodeURIComponent(id)}/activity`);
+  if (STATIC || currentQuery().has("still")) {
+    const r = await fetch(dataUrl(`/api/scans/${encodeURIComponent(id)}/activity`));
     if (r.ok) for (const a of (await r.json()) as Activity[]) if (!seen.has(a.seq)) (seen.add(a.seq), activity.push(a));
     render();
     return;
@@ -855,7 +875,7 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
           ),
           h("p", { class: "msg" }, f.message),
           f.trace.length ? traceView(f.trace) : null,
-          triage(f),
+          STATIC ? null : triage(f),
         ),
       ),
     ),
@@ -912,7 +932,7 @@ function specView(d: Detail, id: string): Node {
   for (const f of files) {
     const pre = h("pre", {}, "…");
     wrap.append(card(h("span", { class: "mono" }, f), h("div", { class: "card-b" }, pre)));
-    fetch(`/api/scans/${encodeURIComponent(id)}/files/model/${f}`)
+    fetch(dataUrl(`/api/scans/${encodeURIComponent(id)}/files/model/${f}`))
       .then((r) => (r.ok ? r.text() : `(${r.status})`))
       .then((t) => (pre.textContent = t));
   }
@@ -931,7 +951,7 @@ function outputsView(id: string): Node {
   return card(
     t("Outputs"),
     h("div", { class: "card-b" }, h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" }, ...files.map((f) => h("button", { class: "btn outline sm", onclick: async () => {
-      const r = await fetch(`/api/scans/${encodeURIComponent(id)}/files/${f}`);
+      const r = await fetch(dataUrl(`/api/scans/${encodeURIComponent(id)}/files/${f}`));
       pre.textContent = r.ok ? await r.text() : `(${r.status})`;
     } }, f))), pre),
   );
@@ -953,7 +973,7 @@ async function discoveryPage() {
   } }, t("Run discovery"));
   const act = (d: Draft) => {
     if (d.status === "started" && d.scan) return h("a", { href: `/scans/${encodeURIComponent(d.scan)}` }, badge("started"));
-    if (d.status !== "draft") return badge(d.status);
+    if (d.status !== "draft" || STATIC) return badge(d.status);
     return h(
       "span",
       { style: "display:flex;gap:6px" },
@@ -970,7 +990,7 @@ async function discoveryPage() {
   const err = h("p", { class: "err-msg" });
   const alertErr = (x: unknown) => (err.textContent = String((x as Error).message));
   app.replaceChildren(
-    h("div", { style: "display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap" }, h("div", {}, h("h1", {}, t("Discovery")), h("div", { class: "sub" }, t("Scan candidates found from your local repositories and GitHub. Start the ones worth scanning."))), run),
+    h("div", { style: "display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap" }, h("div", {}, h("h1", {}, t("Discovery")), h("div", { class: "sub" }, t("Scan candidates found from your local repositories and GitHub. Start the ones worth scanning."))), STATIC ? "" : run),
     err,
     h("div", { style: "height:16px" }),
     card(

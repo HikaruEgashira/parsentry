@@ -1,0 +1,1 @@
+{"seq":241,"scan":"privacy-service-943ce0ddb2","task":null,"run":null,"ts":"2026-12-06T07:26:43Z","kind":"check","tool":null,"tool_use_id":null,"is_error":0,"summary":"TLC spec/AppNoAuth.cfg running","detail":"{\"config\":\"spec/AppNoAuth.cfg\",\"module\":\"spec/App.tla\",\"status\":\"running\"}"}

@@ -1,0 +1,1 @@
+{"seq":209,"scan":"privacy-service-943ce0ddb2","task":"model","run":11,"ts":"2026-12-06T07:25:24Z","kind":"tool_result","tool":null,"tool_use_id":"toolu_01Mxpr2ufVQrp9MK5wdaJ56V","is_error":1,"summary":"Contains brace with quote character (expansion obfuscation)","detail":"Contains brace with quote character (expansion obfuscation)"}

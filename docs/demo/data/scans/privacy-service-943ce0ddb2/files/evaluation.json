@@ -1,0 +1,165 @@
+[
+  {
+    "requirement": "PP-1",
+    "text": "Only email address and display name are collected, solely to provide the account.",
+    "result": "Failed",
+    "reasons": [
+      "Signup stores birthdate beyond stated purpose",
+      "api — PP-1: Only email address and display name are collected, solely to provide the account",
+      "POST /signup — PP-1: Only email address and display name are collected, solely to provide the account",
+      "GET /users/<user_id> — PP-1: Only email address and display name are collected, solely to provide the account",
+      "users — PP-1: Only email address and display name are collected, solely to provide the account",
+      "access_logs — PP-1: Only email address and display name are collected, solely to provide the account",
+      "https://analytics.example.com/track — PP-1: Only email address and display name are collected, solely to provide the account",
+      "log_access (before_request hook) — PP-1: Only email address and display name are collected, solely to provide the account"
+    ],
+    "findings": [
+      "260afafe83bd4e8d",
+      "aa2dc0f3254135ce",
+      "3e46f5a830c1769b",
+      "cba04c247213fe8b",
+      "95e868dafb1ecf38",
+      "3e61f1523e5a5f7a",
+      "938a1f6016c5600e",
+      "3467ddaa3e12939d",
+      "16b5cf225be98ad4",
+      "8301f337b34e320d",
+      "15c4672c5fa8ba8d",
+      "fb2ce9c3cfab5023"
+    ]
+  },
+  {
+    "requirement": "PP-2",
+    "text": "Access logs containing IP addresses are deleted after 30 days.",
+    "result": "Failed",
+    "reasons": [
+      "No retention job purges IP addresses from access_logs",
+      "access_logs — PP-2: Access logs containing IP addresses are deleted after 30 days",
+      "log_access (before_request hook) — PP-2: Access logs containing IP addresses are deleted after 30 days"
+    ],
+    "findings": [
+      "2ebfba63e74b8739",
+      "0152a001cd663702",
+      "ff5159e4f3ef3347",
+      "840c89c6558cb838"
+    ]
+  },
+  {
+    "requirement": "PP-3",
+    "text": "Personal information is not provided to third parties.",
+    "result": "Failed",
+    "reasons": [
+      "NoThirdPartySharing does not hold in the code (spec/App.cfg)",
+      "Email forwarded to third-party analytics on every signup",
+      "api — PP-3: Personal information is not provided to third parties",
+      "POST /signup — PP-3: Personal information is not provided to third parties",
+      "users — PP-3: Personal information is not provided to third parties",
+      "https://analytics.example.com/track — PP-3: Personal information is not provided to third parties"
+    ],
+    "findings": [
+      "e4f86c0286d18953",
+      "1049cd8dddb1c09e",
+      "988b7669ec443918",
+      "92740d1cb0e5120a",
+      "5ab5ff8c88f93786",
+      "69b50960d89a91ed"
+    ]
+  },
+  {
+    "requirement": "PP-4",
+    "text": "On account deletion, personal information is deleted without delay.",
+    "result": "Failed",
+    "reasons": [
+      "Account deletion is a soft delete; personal data is kept",
+      "Deleted users' profiles still returned by GET /users/<id>",
+      "api — PP-4: On account deletion, personal information is deleted without delay",
+      "POST /signup — PP-4: On account deletion, personal information is deleted without delay",
+      "GET /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay",
+      "DELETE /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay",
+      "GET /notes — PP-4: On account deletion, personal information is deleted without delay",
+      "users — PP-4: On account deletion, personal information is deleted without delay",
+      "notes — PP-4: On account deletion, personal information is deleted without delay",
+      "access_logs — PP-4: On account deletion, personal information is deleted without delay",
+      "https://analytics.example.com/track — PP-4: On account deletion, personal information is deleted without delay",
+      "log_access (before_request hook) — PP-4: On account deletion, personal information is deleted without delay"
+    ],
+    "findings": [
+      "79a248e01864a75b",
+      "ba164e58a47a4579",
+      "67b082782832c9b2",
+      "f056ccfb1b992176",
+      "557d20d368256da6",
+      "1661865edece298f",
+      "98c3bce6f476e2bd",
+      "b620af6159e128a6",
+      "f2e399e9ab35f7d2",
+      "a4efeb010441e115",
+      "4bc8257d6a4fe21e",
+      "6486e1b4990d4c22"
+    ]
+  },
+  {
+    "requirement": "PP-5",
+    "text": "Only the owner can read their profile and notes.",
+    "result": "Failed",
+    "reasons": [
+      "GET /users/<id> lacks authentication and ownership check (IDOR)",
+      "POST /signup — PP-5: Only the owner can read their profile and notes",
+      "GET /users/<user_id> — PP-5: Only the owner can read their profile and notes",
+      "users — PP-5: Only the owner can read their profile and notes"
+    ],
+    "findings": [
+      "ea1a43bd12ebb075",
+      "762568b1dd03d13c",
+      "fe5ce1ecad03a89f",
+      "041a08ea28623001",
+      "0e55d2c60d5b4003",
+      "767076688a235a85",
+      "95f1467fcb12a318"
+    ]
+  },
+  {
+    "requirement": "DER-1",
+    "text": "Derived: changes to personal-data handling are reviewed against the privacy policy before release.",
+    "result": "Needs Review",
+    "reasons": [
+      "organisational change-management process; no state transition in the corpus"
+    ],
+    "findings": [
+      "21cb4a93b51b44ee",
+      "2d4e4ed23a880448",
+      "d9329bcab36b6dcd",
+      "873e73373fabcceb",
+      "7889f34e559256d0",
+      "c32615e36deb77b7",
+      "0d2e815f4f0c1551",
+      "af7cabda743eb3df",
+      "0daeb0d1f5e9ec90",
+      "521c0353cda0a83c",
+      "ba3cf6c54764d3d9"
+    ]
+  },
+  {
+    "requirement": "DER-2",
+    "text": "Derived: security events (unauthorised profile reads) are logged, monitored and handled by incident response.",
+    "result": "Failed",
+    "reasons": [
+      "api — DER-2: Derived: security events (unauthorised profile reads) are logged, monitored and handled by incident response",
+      "GET /users/<user_id> — DER-2: Derived: security events (unauthorised profile reads) are logged, monitored and handled by incident response",
+      "users — DER-2: Derived: security events (unauthorised profile reads) are logged, monitored and handled by incident response"
+    ],
+    "findings": [
+      "2efdf5bf8b82d3f2",
+      "3e25665c0b6676b1",
+      "81f6db9be68b9530",
+      "645047dd71bcb7db",
+      "370ccc0f867cf32e",
+      "0c1c5422bddd4fe7",
+      "6ec44eb0ff025ad7",
+      "48cdbe0c3bc4f682",
+      "70589039b6fb4dda",
+      "11cc6b15b4592cbf",
+      "7b8dc3f55ebb6978"
+    ]
+  }
+]

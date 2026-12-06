@@ -1,0 +1,1 @@
+{"seq":290,"scan":"privacy-service-943ce0ddb2","task":null,"run":null,"ts":"2026-12-06T07:29:31Z","kind":"ingest","tool":null,"tool_use_id":null,"is_error":0,"summary":"ingested 3 artifacts","detail":"{\"artifacts\":3,\"kinds\":{\"source\":2,\"specification\":1}}"}

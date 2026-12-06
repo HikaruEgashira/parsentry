@@ -9,7 +9,7 @@
 
 **Recursively Self-improving Security for "Governance at Scale"**
 
-[日本語](README.ja.md) · [Site](https://hikaruegashira.github.io/parsentry/)
+[日本語](README.ja.md) · [Site](https://hikaruegashira.github.io/parsentry/) · [Live demo](https://hikaruegashira.github.io/parsentry/demo/)
 
 </div>
 
