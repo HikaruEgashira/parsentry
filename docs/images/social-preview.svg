@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
-<defs><radialGradient id="g" cx="0.28" cy="0.5" r="0.75"><stop offset="0" stop-color="#232846"/><stop offset="1" stop-color="#0e1020"/></radialGradient></defs>
+<defs><radialGradient id="g" cx="0.28" cy="0.5" r="0.75"><stop offset="0" stop-color="#262626"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient></defs>
 <rect width="1280" height="640" fill="url(#g)"/>
-<g transform="translate(70 100) scale(0.4296875)" fill="none" stroke="#e6e8f5" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(70 100) scale(0.4296875)" fill="none" stroke="#fafafa" stroke-linecap="round" stroke-linejoin="round">
 <title>parsentry</title>
 <path d="M 923.59 661.80 L 949.90 671.38 M 908.96 697.11 L 934.34 708.94 M 891.32 731.00 L 915.57 745.00 M 870.79 763.23 L 893.72 779.29 M 847.53 793.54 L 868.98 811.54 M 821.71 821.71 L 841.51 841.51 M 793.54 847.53 L 811.54 868.98 M 763.23 870.79 L 779.29 893.72 M 731.00 891.32 L 745.00 915.57 M 697.11 908.96 L 708.94 934.34 M 661.80 923.59 L 671.38 949.90 M 625.36 935.08 L 632.61 962.12 M 588.06 943.35 L 592.92 970.92 M 550.17 948.33 L 552.61 976.23 M 512.00 950.00 L 512.00 978.00 M 473.83 948.33 L 471.39 976.23 M 435.94 943.35 L 431.08 970.92 M 398.64 935.08 L 391.39 962.12 M 362.20 923.59 L 352.62 949.90 M 326.89 908.96 L 315.06 934.34 M 293.00 891.32 L 279.00 915.57 M 260.77 870.79 L 244.71 893.72 M 80.65 588.06 L 53.08 592.92 M 75.67 550.17 L 47.77 552.61 M 74.00 512.00 L 46.00 512.00 M 75.67 473.83 L 47.77 471.39 M 80.65 435.94 L 53.08 431.08 M 88.92 398.64 L 61.88 391.39 M 100.41 362.20 L 74.10 352.62 M 115.04 326.89 L 89.66 315.06 M 132.68 293.00 L 108.43 279.00 M 153.21 260.77 L 130.28 244.71 M 176.47 230.46 L 155.02 212.46 M 202.29 202.29 L 182.49 182.49 M 230.46 176.47 L 212.46 155.02 M 260.77 153.21 L 244.71 130.28 M 293.00 132.68 L 279.00 108.43 M 326.89 115.04 L 315.06 89.66 M 362.20 100.41 L 352.62 74.10 M 398.64 88.92 L 391.39 61.88 M 435.94 80.65 L 431.08 53.08 M 473.83 75.67 L 471.39 47.77 M 512.00 74.00 L 512.00 46.00 M 550.17 75.67 L 552.61 47.77 M 588.06 80.65 L 592.92 53.08 M 625.36 88.92 L 632.61 61.88 M 870.79 260.77 L 893.72 244.71 M 891.32 293.00 L 915.57 279.00 M 908.96 326.89 L 934.34 315.06 M 923.59 362.20 L 949.90 352.62" stroke-width="8.1"/>
 <path d="M 118.35 602.88 A 404.00 404.00 0 0 1 606.80 119.28 M 838.55 274.13 A 404.00 404.00 0 0 1 878.17 341.31 M 878.17 682.69 A 404.00 404.00 0 0 1 277.40 840.90" stroke-width="7.2"/>
@@ -31,9 +31,9 @@
 <circle cx="169.37" cy="740.94" r="32.95" stroke-width="5.4"/>
 <circle cx="169.37" cy="740.94" r="16.80" fill="#e6e8f5" stroke="none"/>
 </g>
-<g font-family="Inter, Helvetica Neue, Arial, sans-serif" fill="#f2f3fa">
+<g font-family="Geist, Inter, Helvetica Neue, Arial, sans-serif" fill="#fafafa">
 <text x="560" y="275" font-size="84" font-weight="700" letter-spacing="-2">Parsentry</text>
-<text x="562" y="347" font-size="34" font-weight="500" fill="#c9cce0">Recursively Self-improving Security</text>
-<text x="562" y="393" font-size="34" font-weight="500" fill="#c9cce0">for “Governance at Scale”</text>
+<text x="562" y="347" font-size="34" font-weight="500" fill="#a1a1a1">Recursively Self-improving Security</text>
+<text x="562" y="393" font-size="34" font-weight="500" fill="#a1a1a1">for “Governance at Scale”</text>
 </g>
 </svg>
