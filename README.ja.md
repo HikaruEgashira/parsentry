@@ -13,6 +13,8 @@
 
 </div>
 
+![Parsentry](docs/images/scan-overview.png)
+
 ## はじめる
 
 コーディングエージェントを開き、次の一行を貼り付けます。
@@ -21,15 +23,12 @@
 https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
 ```
 
-あとは言葉でスキャンを頼みます。
-
-```text
-parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に照らしてスキャンして
-```
-
 [導入手順](skills/setup-parsentry/SKILL.md) · [ガイド](docs/guide.md) · [スキャンの手順](SKILL.md) · [リリース](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
 
-![Parsentry](docs/images/scan-overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/concept-dark.svg">
+  <img src="docs/images/concept.svg" alt="How parsentry relates promises, the system and its findings">
+</picture>
 
 セキュリティの評価が問うのは、形を変えた同じ問いです。システムは約束どおりに動いているか。約束は統制、プライバシーポリシー、設計書に書かれ、システムはコード、インフラ、パイプラインに書かれています。Parsentry はこの二つの距離を埋めます。
 
@@ -49,3 +48,5 @@ parsentry で ./service と privacy-policy.pdf を SOC 2 と ISO/IEC 42001 に�
 | 自動探索 | エージェントのセッション |
 |---|---|
 | ![自動探索](docs/images/discovery.png) | ![セッション](docs/images/scan-sessions.png) |
+
+![Parsentry social preview](docs/images/social-preview.png)

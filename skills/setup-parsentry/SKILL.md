@@ -28,7 +28,8 @@ scanning skill. Do every step yourself; stop only for something that needs the u
    Confirm with `parsentry --version` (4.x).
 4. **Model checker.** `parsentry setup` downloads the pinned `tla2tools.jar` and verifies its SHA-256.
 5. **Harness.** `parsentry harness` must list at least one profile. To prefer a different harness or
-   limit concurrency, write `$PARSENTRY_HOME/harness.yaml` (the path is printed).
+   limit concurrency, write `$PARSENTRY_HOME/harness.yaml` (the path is printed). Set `language: ja`
+   there when the user works in Japanese, so agent-written text and reports are Japanese by default.
 6. **Keep it running.** On macOS run `scripts/install-launchd.sh`: it loads `dev.parsentry.web`
    (the screen, restarted on exit and at login) and `dev.parsentry.discover` (discovery every 6 hours).
    On Linux, run `bun web/src/server.ts` under a systemd user unit with the same environment.

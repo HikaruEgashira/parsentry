@@ -41,8 +41,19 @@ fn four() -> usize {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HarnessConfig {
+    /// Language of agent-written text and reports when a scan does not pass
+    /// `--lang`: `en` | `ja`.
+    #[serde(default)]
+    pub language: Option<String>,
     #[serde(default)]
     pub profiles: Vec<Profile>,
+}
+
+/// The configured default language (`language:` in harness.yaml), if any.
+pub fn configured_language() -> Option<String> {
+    let s = std::fs::read_to_string(config_path()).ok()?;
+    let c: HarnessConfig = serde_yaml::from_str(&s).ok()?;
+    c.language.filter(|l| l == "en" || l == "ja")
 }
 
 pub fn config_path() -> PathBuf {
@@ -681,6 +692,14 @@ pub fn shell_words(s: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harness_config_has_a_language() {
+        let c: HarnessConfig = serde_yaml::from_str("language: ja\nprofiles: []\n").unwrap();
+        assert_eq!(c.language.as_deref(), Some("ja"));
+        let c: HarnessConfig = serde_yaml::from_str("profiles: []\n").unwrap();
+        assert_eq!(c.language, None);
+    }
 
     #[test]
     fn splits_words() {

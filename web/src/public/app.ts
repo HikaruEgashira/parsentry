@@ -1054,7 +1054,7 @@ async function harnessPage() {
   const health = new Map<string, any>((hs.health ?? []).map((x: any) => [x.profile, x]));
   app.replaceChildren(
     h("h1", {}, t("Harness")),
-    h("div", { class: "sub", style: "margin-bottom:16px" }, hs.configured ? `Profiles from ${hs.config}` : `Detected on PATH. Override with ${hs.config}`),
+    h("div", { class: "sub", style: "margin-bottom:16px" }, hs.configured ? `Profiles from ${hs.config}` : `Detected on PATH. Override with ${hs.config}`, ` · language: ${hs.language ?? "en"}`),
     h(
       "div",
       { class: "grid" },
@@ -1088,7 +1088,7 @@ async function harnessPage() {
       ),
       card(
         "harness.yaml",
-        h("div", { class: "card-b" }, h("pre", {}, `profiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --full-auto -\n    priority: 1\n    max_concurrent: 2`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
+        h("div", { class: "card-b" }, h("pre", {}, `language: ja        # en | ja: agent-written text and reports\nprofiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --full-auto -\n    priority: 1\n    max_concurrent: 2`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
       ),
     ),
   );
