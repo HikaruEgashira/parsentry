@@ -68,52 +68,58 @@ Gemara-shaped `evaluation-log.yaml`.
 npx skills add HikaruEgashira/parsentry
 ```
 
-Ask the agent to "scan these controls and this repo with parsentry". The agent runs
-`parsentry scan <inputs…>`, follows the printed prompt, and re-runs the command until it prints
-`PARSENTRY_SCAN_COMPLETE`.
+Ask the agent to "scan these controls and this repo with parsentry". [SKILL.md](SKILL.md) tells it how to
+operate: run `parsentry scan <inputs…>`, follow each printed prompt (conformance reviews as parallel
+subagents), and re-run until `PARSENTRY_SCAN_COMPLETE`.
 
-### Unattended
+### With your local harness
+
+Parsentry runs on your machine and drives the agent harnesses you already use — no API keys of its own.
 
 ```bash
 parsentry setup                       # download + verify the pinned tla2tools.jar (needs Java 11+)
-parsentry scan --agent "claude -p --permission-mode acceptEdits" \
-  docs/controls.md ./infra owner/service
+parsentry harness                     # profiles in use: claude / codex on PATH, or ~/…/parsentry/harness.yaml
+parsentry scan --harness docs/controls.md ./infra owner/service
 ```
 
-`--agent` is any command that reads a prompt on stdin. Conformance reviews run as parallel agent
-processes (`--jobs`). `--fail-on-error` exits 1 on a Failed evaluation for CI gates.
+Profiles are tried in priority order with a per-profile concurrency limit. A run that fails before its
+first tool call fails over to the next profile; auth and quota failures trip the profile for 1m → 5m →
+30m. Every run is recorded with model, tokens, cost and latency, and its transcript (text, thinking,
+tool calls and results) is kept. `--agent CMD` runs an ad-hoc harness; `--fail-on-error` exits 1 on a
+Failed evaluation for CI gates.
 
-Outputs land in the work directory (`parsentry workdir <inputs…>`): `report.md`, `findings.sarif.json`,
-`evaluation-log.yaml`, `findings.json`, `evaluation.json`, `model/threat-model.json`, `model/spec/*.tla`.
+```yaml
+# $PARSENTRY_HOME/harness.yaml
+profiles:
+  - name: claude
+    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits
+    priority: 0
+    max_concurrent: 4
+  - name: codex
+    command: codex exec --json --full-auto -
+    priority: 1
+    max_concurrent: 2
+```
 
-State is content-addressed: re-running with unchanged inputs costs nothing; changed inputs rebuild the
-model starting from the previous one and the report lists new / resolved findings.
+State lives in `$PARSENTRY_HOME` (macOS `~/Library/Application Support/parsentry`, Linux
+`~/.local/share/parsentry`): one SQLite database (scans, tasks, runs, activity, profile health) and a
+work directory per scan with `report.md`, `findings.sarif.json`, `evaluation-log.yaml`,
+`model/threat-model.json` and `model/spec/*.tla`. Re-running with unchanged inputs costs nothing;
+changed inputs rebuild the model from the previous one and the report lists new / resolved findings.
 
 ### Web UI
 
-```bash
-cargo build --release && cd web
-PARSENTRY_BIN=../target/release/parsentry \
-PARSENTRY_AGENT="claude -p --permission-mode acceptEdits" \
-bun src/server.ts                      # http://127.0.0.1:8765
-```
-
-Submit repositories or upload documents and folders, watch phases and TLC runs live, and read
-requirements, findings, counterexample traces (one column per state, changed values highlighted),
-the threat model and the specification.
-
-| Variable | Default | |
-|---|---|---|
-| `PARSENTRY_HOST` / `PARSENTRY_PORT` | `127.0.0.1` / `8765` | A non-loopback host requires a token. |
-| `PARSENTRY_API_TOKEN` | — | Bearer token for every `/api/` request. |
-| `PARSENTRY_AGENT` | — | Agent command; server configuration only, never taken from requests. |
-| `PARSENTRY_INPUT_ROOTS` | — | `:`-separated local directories scans may read. Otherwise only uploads and remote repositories. |
-| `PARSENTRY_DATA` | `./data` | SQLite registry, uploads, scan work directories. |
-| `PARSENTRY_MAX_SCANS` | `2` | Concurrent scans. |
+The local screen for the same state, loopback only.
 
 ```bash
-docker run -p 8765:8765 -e PARSENTRY_API_TOKEN=… -e PARSENTRY_AGENT=… ghcr.io/hikaruegashira/parsentry
+cd web && PARSENTRY_BIN=$(which parsentry) bun src/server.ts     # http://127.0.0.1:8765
 ```
+
+- **Dashboard** — scans, evaluations, tokens and cost; start a scan from paths, repositories, or uploaded files and folders.
+- **Scan** — requirements, findings with counterexample traces (one column per state, changed values
+  highlighted), live agent sessions (tool calls paired with results, thinking, per-run usage), threat
+  model, TLA+ spec and TLC runs, outputs.
+- **Records** — every harness run. **Harness** — profiles, health, usage by profile and model.
 
 ## Example
 

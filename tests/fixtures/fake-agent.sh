@@ -13,3 +13,8 @@ JSON
   ;;
   *) echo '{"verdict":"conforms","summary":"ok","findings":[]}' > "$dir/result.json" ;;
 esac
+# Speak Claude Code's stream-json so the run is recorded like a real one.
+echo '{"type":"system","subtype":"init","model":"fake-model","session_id":"fake"}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"Write","input":{"file_path":"'"$dir"'"}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"ok"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"done","total_cost_usd":0.01,"usage":{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}'

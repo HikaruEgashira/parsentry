@@ -1,0 +1,745 @@
+//! Local agent harnesses (Claude Code, Codex CLI, or any command that reads a
+//! prompt on stdin) managed as a pool of profiles.
+//!
+//! * **Profiles** come from `$PARSENTRY_HOME/harness.yaml`, or are detected on PATH.
+//! * **Pool**: profiles are tried in priority order; a tripped profile is skipped.
+//!   Failover to the next profile happens only when a run failed *before its first
+//!   tool call* — after that the run may have written files, so it is reported.
+//! * **Limits**: `max_concurrent` per profile, `jobs` overall.
+//! * **Recording**: every run is a row in `runs` (model, tokens, cost, latency,
+//!   status) and its stream becomes `activity` rows (text, thinking, tool_use,
+//!   tool_result, result). The raw stream is kept in `<workdir>/runs/<id>.jsonl`.
+
+use crate::events::Events;
+use crate::scan::Task;
+use crate::store::{Activity, Usage};
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Profile {
+    pub name: String,
+    /// Command line; the prompt is written to its stdin.
+    pub command: String,
+    /// Lower runs first.
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default = "four")]
+    pub max_concurrent: usize,
+}
+
+fn four() -> usize {
+    4
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct HarnessConfig {
+    #[serde(default)]
+    pub profiles: Vec<Profile>,
+}
+
+pub fn config_path() -> PathBuf {
+    crate::store::home().join("harness.yaml")
+}
+
+/// Profiles from config, or the harnesses found on PATH.
+pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
+    if let Some(cmd) = agent_override {
+        return Ok(vec![Profile {
+            name: "agent".into(),
+            command: cmd.into(),
+            priority: 0,
+            max_concurrent: 4,
+        }]);
+    }
+    let path = config_path();
+    let mut ps = if path.is_file() {
+        serde_yaml::from_str::<HarnessConfig>(&std::fs::read_to_string(&path)?)?.profiles
+    } else {
+        detected()
+    };
+    if ps.is_empty() {
+        bail!(
+            "no agent harness found: install Claude Code or Codex CLI, or describe one in {}",
+            path.display()
+        );
+    }
+    ps.sort_by_key(|p| p.priority);
+    Ok(ps)
+}
+
+pub fn detected() -> Vec<Profile> {
+    let on_path = |bin: &str| {
+        std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
+    };
+    let mut v = Vec::new();
+    if on_path("claude") {
+        v.push(Profile {
+            name: "claude".into(),
+            command:
+                "claude -p --output-format stream-json --verbose --permission-mode acceptEdits"
+                    .into(),
+            priority: 0,
+            max_concurrent: 4,
+        });
+    }
+    if on_path("codex") {
+        v.push(Profile {
+            name: "codex".into(),
+            command: "codex exec --json --full-auto -".into(),
+            priority: 1,
+            max_concurrent: 4,
+        });
+    }
+    v
+}
+
+/// Counting semaphore per profile.
+#[derive(Default)]
+struct Slots {
+    used: Mutex<HashMap<String, usize>>,
+    cv: Condvar,
+}
+
+impl Slots {
+    fn try_acquire(&self, p: &Profile) -> bool {
+        let mut u = self.used.lock().unwrap();
+        let n = u.entry(p.name.clone()).or_default();
+        if *n < p.max_concurrent.max(1) {
+            *n += 1;
+            true
+        } else {
+            false
+        }
+    }
+    fn release(&self, p: &Profile) {
+        if let Some(n) = self.used.lock().unwrap().get_mut(&p.name) {
+            *n = n.saturating_sub(1);
+        }
+        self.cv.notify_all();
+    }
+    fn wait(&self) {
+        let g = self.used.lock().unwrap();
+        let _ = self
+            .cv
+            .wait_timeout(g, std::time::Duration::from_millis(200));
+    }
+}
+
+pub struct Pool<'a> {
+    pub profiles: Vec<Profile>,
+    pub events: &'a Events,
+    pub workdir: PathBuf,
+    pub jobs: usize,
+}
+
+impl Pool<'_> {
+    /// Run every task, in parallel up to `jobs`; each task fails over across profiles.
+    pub fn run(&self, phase: &str, tasks: &[Task]) -> Result<()> {
+        if let Some(s) = &self.events.store {
+            s.open_tasks(
+                &self.events.scan,
+                phase,
+                &tasks
+                    .iter()
+                    .map(|t| (t.id.clone(), t.file.clone()))
+                    .collect::<Vec<_>>(),
+            )?;
+        }
+        let queue = Arc::new(Mutex::new(tasks.to_vec()));
+        let failures = Arc::new(Mutex::new(Vec::new()));
+        let slots = Slots::default();
+        std::thread::scope(|s| {
+            for _ in 0..self.jobs.max(1).min(tasks.len().max(1)) {
+                let (queue, failures, slots) = (queue.clone(), failures.clone(), &slots);
+                s.spawn(move || {
+                    while let Some(t) = queue.lock().unwrap().pop() {
+                        if let Err(e) = self.run_task(phase, &t, slots) {
+                            failures.lock().unwrap().push(format!("{}: {e}", t.id));
+                        }
+                    }
+                });
+            }
+        });
+        let f = failures.lock().unwrap();
+        if !f.is_empty() {
+            bail!("agent failed — {}", f.join("; "));
+        }
+        Ok(())
+    }
+
+    fn run_task(&self, phase: &str, t: &Task, slots: &Slots) -> Result<()> {
+        let store = self.events.store.clone();
+        let scan = self.events.scan.clone();
+        let mut last_err = String::from("no harness profile available");
+        let mut tried = Vec::new();
+        loop {
+            let now = unix_now();
+            let candidates: Vec<&Profile> = self
+                .profiles
+                .iter()
+                .filter(|p| !tried.contains(&p.name))
+                .filter(|p| {
+                    store
+                        .as_ref()
+                        .is_none_or(|s| s.profile_open_until(&p.name).unwrap_or(0) <= now)
+                })
+                .collect();
+            // Every profile tripped: still try the first untried one rather than give up.
+            let candidates = if candidates.is_empty() {
+                self.profiles
+                    .iter()
+                    .filter(|p| !tried.contains(&p.name))
+                    .take(1)
+                    .collect()
+            } else {
+                candidates
+            };
+            // All candidates busy: wait for a slot.
+            let Some(p) = candidates.into_iter().find(|p| slots.try_acquire(p)) else {
+                if self.profiles.iter().all(|p| tried.contains(&p.name)) {
+                    if let Some(s) = &store {
+                        let _ = s.finish_task(&scan, &t.id, false);
+                    }
+                    bail!("{last_err}");
+                }
+                slots.wait();
+                continue;
+            };
+            if let Some(s) = &store {
+                let _ = s.claim(&scan, &t.id, &p.name);
+            }
+            let outcome = self.attempt(phase, t, p);
+            slots.release(p);
+            tried.push(p.name.clone());
+            match outcome {
+                Attempt::Ok => {
+                    if let Some(s) = &store {
+                        let _ = s.profile_success(&p.name);
+                        let _ = s.finish_task(&scan, &t.id, true);
+                    }
+                    return Ok(());
+                }
+                Attempt::Failover { error, hard } => {
+                    if let Some(s) = &store {
+                        let _ = s.profile_failure(&p.name, &error, hard, unix_now());
+                        let _ = s.open_tasks_reopen(&scan, &t.id);
+                    }
+                    self.events.emit(
+                        "failover",
+                        serde_json::json!({ "task": t.id, "profile": p.name, "error": error }),
+                    );
+                    last_err = error;
+                }
+                Attempt::Failed(error) => {
+                    if let Some(s) = &store {
+                        let _ = s.profile_failure(&p.name, &error, false, unix_now());
+                        let _ = s.finish_task(&scan, &t.id, false);
+                    }
+                    bail!("{error}");
+                }
+            }
+        }
+    }
+
+    fn attempt(&self, phase: &str, t: &Task, p: &Profile) -> Attempt {
+        let argv = shell_words(&p.command);
+        if argv.is_empty() {
+            return Attempt::Failover {
+                error: format!("{}: empty command", p.name),
+                hard: true,
+            };
+        }
+        let runs_dir = self.workdir.join("runs");
+        let _ = std::fs::create_dir_all(&runs_dir);
+        let store = self.events.store.clone();
+        let run = store.as_ref().and_then(|s| {
+            s.start_run(
+                &self.events.scan,
+                &t.id,
+                phase,
+                &p.name,
+                &runs_dir.join("pending.jsonl"),
+            )
+            .ok()
+        });
+        let transcript = runs_dir.join(format!(
+            "{}-{}.jsonl",
+            run.unwrap_or(0),
+            crate::scan::sanitize(&t.id)
+        ));
+        let started = Instant::now();
+        let child = Command::new(&argv[0])
+            .args(&argv[1..])
+            .current_dir(&self.workdir)
+            .env("PARSENTRY_TASK", &t.id)
+            .env("PARSENTRY_PROMPT_FILE", &t.file)
+            .env("PARSENTRY_WORKDIR", &self.workdir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                let err = format!("{}: cannot start {}: {e}", p.name, argv[0]);
+                if let (Some(s), Some(r)) = (&store, run) {
+                    let _ = s.end_run(r, "failover", None, 0, &Usage::default(), Some(&err));
+                }
+                return Attempt::Failover {
+                    error: err,
+                    hard: true,
+                };
+            }
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let prompt = t.prompt.clone();
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(prompt.as_bytes());
+            });
+        }
+        let stderr = child.stderr.take().unwrap();
+        let err_t = std::thread::spawn(move || {
+            let mut tail = String::new();
+            for l in std::io::BufReader::new(stderr)
+                .lines()
+                .map_while(Result::ok)
+            {
+                tail.push_str(&l);
+                tail.push('\n');
+                if tail.len() > 8000 {
+                    tail.drain(..tail.len() - 4000);
+                }
+            }
+            tail
+        });
+        let mut parser = StreamParser::default();
+        let mut raw = std::fs::File::create(&transcript).ok();
+        for line in std::io::BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+        {
+            if let Some(f) = raw.as_mut() {
+                let _ = writeln!(f, "{line}");
+            }
+            for b in parser.feed(&line) {
+                self.events.transcript(Activity {
+                    task: Some(&t.id),
+                    run,
+                    kind: b.kind,
+                    tool: b.tool.as_deref(),
+                    tool_use_id: b.tool_use_id.as_deref(),
+                    is_error: b.is_error,
+                    summary: b.summary,
+                    detail: b.detail,
+                });
+            }
+        }
+        let status = child.wait();
+        let stderr_tail = err_t.join().unwrap_or_default();
+        let code = status.as_ref().ok().and_then(|s| s.code());
+        let ok = status.map(|s| s.success()).unwrap_or(false) && !parser.result_error;
+        let latency = started.elapsed().as_millis();
+        let err_text = (!ok).then(|| {
+            let tail = parser.last_error.clone().unwrap_or_else(|| {
+                stderr_tail
+                    .trim()
+                    .lines()
+                    .rev()
+                    .take(5)
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            });
+            format!("{} exited {:?}: {}", p.name, code, tail)
+        });
+        let before_first_tool = parser.tool_calls == 0;
+        let status_s = if ok {
+            "ok"
+        } else if before_first_tool {
+            "failover"
+        } else {
+            "error"
+        };
+        if let (Some(s), Some(r)) = (&store, run) {
+            let _ = s.end_run(
+                r,
+                status_s,
+                code,
+                latency,
+                &parser.usage,
+                err_text.as_deref(),
+            );
+            let _ = s.set_transcript(r, &transcript);
+        }
+        match err_text {
+            None => Attempt::Ok,
+            Some(e) if before_first_tool => {
+                let l = format!("{e}\n{stderr_tail}").to_lowercase();
+                let hard = [
+                    "usage limit",
+                    "rate limit",
+                    "credit",
+                    "quota",
+                    "401",
+                    "unauthorized",
+                    "authentication",
+                    "not logged in",
+                    "invalid api key",
+                ]
+                .iter()
+                .any(|w| l.contains(w));
+                Attempt::Failover { error: e, hard }
+            }
+            Some(e) => Attempt::Failed(e),
+        }
+    }
+}
+
+enum Attempt {
+    Ok,
+    Failover { error: String, hard: bool },
+    Failed(String),
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// One transcript block derived from a harness stream line.
+#[derive(Debug, PartialEq)]
+pub struct Block {
+    pub kind: &'static str,
+    pub tool: Option<String>,
+    pub tool_use_id: Option<String>,
+    pub is_error: bool,
+    pub summary: String,
+    pub detail: Option<String>,
+}
+
+/// Parses Claude Code `stream-json`, Codex `exec --json`, and plain text.
+#[derive(Default)]
+pub struct StreamParser {
+    pub usage: Usage,
+    pub tool_calls: usize,
+    pub result_error: bool,
+    pub last_error: Option<String>,
+}
+
+fn first_line(s: &str) -> String {
+    let l = s.trim().lines().next().unwrap_or("");
+    if l.chars().count() > 200 {
+        format!("{}…", l.chars().take(200).collect::<String>())
+    } else {
+        l.to_string()
+    }
+}
+
+fn block(kind: &'static str, summary: String, detail: Option<String>) -> Block {
+    Block {
+        kind,
+        tool: None,
+        tool_use_id: None,
+        is_error: false,
+        summary,
+        detail,
+    }
+}
+
+impl StreamParser {
+    pub fn feed(&mut self, line: &str) -> Vec<Block> {
+        let line = line.trim();
+        if line.is_empty() {
+            return vec![];
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return vec![block("log", first_line(line), Some(line.to_string()))];
+        };
+        let ty = v["type"].as_str().unwrap_or("");
+        match ty {
+            // ---- Claude Code stream-json ----
+            "system" => {
+                if let Some(m) = v["model"].as_str() {
+                    self.usage.model = Some(m.into());
+                }
+                if let Some(s) = v["session_id"].as_str() {
+                    self.usage.session = Some(s.into());
+                }
+                vec![]
+            }
+            "assistant" | "user" => {
+                let mut out = Vec::new();
+                for c in v["message"]["content"].as_array().into_iter().flatten() {
+                    match c["type"].as_str().unwrap_or("") {
+                        "text" => {
+                            let t = c["text"].as_str().unwrap_or("");
+                            out.push(block("text", first_line(t), Some(t.into())));
+                        }
+                        "thinking" => {
+                            let t = c["thinking"].as_str().unwrap_or("");
+                            if !t.is_empty() {
+                                out.push(block("thinking", first_line(t), Some(t.into())));
+                            }
+                        }
+                        "tool_use" => {
+                            self.tool_calls += 1;
+                            let name = c["name"].as_str().unwrap_or("tool").to_string();
+                            let input = &c["input"];
+                            let hint = [
+                                "file_path",
+                                "command",
+                                "pattern",
+                                "path",
+                                "description",
+                                "url",
+                            ]
+                            .iter()
+                            .find_map(|k| input[k].as_str())
+                            .unwrap_or("");
+                            out.push(Block {
+                                kind: "tool_use",
+                                tool: Some(name.clone()),
+                                tool_use_id: c["id"].as_str().map(String::from),
+                                is_error: false,
+                                summary: first_line(&format!("{name} {hint}")),
+                                detail: Some(input.to_string()),
+                            });
+                        }
+                        "tool_result" => {
+                            let text = match &c["content"] {
+                                Value::String(s) => s.clone(),
+                                Value::Array(a) => a
+                                    .iter()
+                                    .filter_map(|x| x["text"].as_str())
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                                other => other.to_string(),
+                            };
+                            out.push(Block {
+                                kind: "tool_result",
+                                tool: None,
+                                tool_use_id: c["tool_use_id"].as_str().map(String::from),
+                                is_error: c["is_error"].as_bool().unwrap_or(false),
+                                summary: first_line(&text),
+                                detail: Some(text.chars().take(20_000).collect()),
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                out
+            }
+            "result" => {
+                let u = &v["usage"];
+                self.usage.input_tokens = u["input_tokens"].as_i64().unwrap_or(0);
+                self.usage.output_tokens = u["output_tokens"].as_i64().unwrap_or(0);
+                self.usage.cache_read = u["cache_read_input_tokens"].as_i64().unwrap_or(0);
+                self.usage.cache_write = u["cache_creation_input_tokens"].as_i64().unwrap_or(0);
+                self.usage.cost_usd = v["total_cost_usd"].as_f64();
+                let is_error = v["is_error"].as_bool().unwrap_or(false)
+                    || v["subtype"].as_str().is_some_and(|s| s != "success");
+                let text = v["result"].as_str().unwrap_or("").to_string();
+                if is_error {
+                    self.result_error = true;
+                    self.last_error = Some(first_line(&text));
+                }
+                vec![Block {
+                    kind: "result",
+                    tool: None,
+                    tool_use_id: None,
+                    is_error,
+                    summary: first_line(&text),
+                    detail: Some(text),
+                }]
+            }
+            // ---- Codex exec --json ----
+            "thread.started" => {
+                self.usage.session = v["thread_id"].as_str().map(String::from);
+                vec![]
+            }
+            "item.started" | "item.completed" => {
+                let it = &v["item"];
+                let id = it["id"].as_str().map(String::from);
+                match (ty, it["type"].as_str().unwrap_or("")) {
+                    ("item.completed", "agent_message") => {
+                        let t = it["text"].as_str().unwrap_or("");
+                        vec![block("text", first_line(t), Some(t.into()))]
+                    }
+                    ("item.completed", "reasoning") => {
+                        let t = it["text"].as_str().unwrap_or("");
+                        vec![block("thinking", first_line(t), Some(t.into()))]
+                    }
+                    (
+                        "item.started",
+                        kind @ ("command_execution" | "file_change" | "mcp_tool_call"
+                        | "web_search"),
+                    ) => {
+                        self.tool_calls += 1;
+                        let hint = it["command"]
+                            .as_str()
+                            .or(it["query"].as_str())
+                            .unwrap_or("");
+                        vec![Block {
+                            kind: "tool_use",
+                            tool: Some(kind.into()),
+                            tool_use_id: id,
+                            is_error: false,
+                            summary: first_line(&format!("{kind} {hint}")),
+                            detail: Some(it.to_string()),
+                        }]
+                    }
+                    (
+                        "item.completed",
+                        "command_execution" | "file_change" | "mcp_tool_call" | "web_search",
+                    ) => {
+                        let out = it["aggregated_output"]
+                            .as_str()
+                            .map(String::from)
+                            .unwrap_or_else(|| it.to_string());
+                        let failed = it["status"].as_str() == Some("failed")
+                            || it["exit_code"].as_i64().is_some_and(|c| c != 0);
+                        vec![Block {
+                            kind: "tool_result",
+                            tool: None,
+                            tool_use_id: id,
+                            is_error: failed,
+                            summary: first_line(&out),
+                            detail: Some(out.chars().take(20_000).collect()),
+                        }]
+                    }
+                    _ => vec![],
+                }
+            }
+            "turn.completed" => {
+                let u = &v["usage"];
+                self.usage.input_tokens += u["input_tokens"].as_i64().unwrap_or(0);
+                self.usage.cache_read += u["cached_input_tokens"].as_i64().unwrap_or(0);
+                self.usage.output_tokens += u["output_tokens"].as_i64().unwrap_or(0);
+                vec![]
+            }
+            "turn.failed" | "error" => {
+                let msg = v["error"]["message"]
+                    .as_str()
+                    .or(v["message"].as_str())
+                    .unwrap_or("error")
+                    .to_string();
+                self.result_error = true;
+                self.last_error = Some(first_line(&msg));
+                vec![Block {
+                    kind: "result",
+                    tool: None,
+                    tool_use_id: None,
+                    is_error: true,
+                    summary: first_line(&msg),
+                    detail: Some(msg),
+                }]
+            }
+            _ => vec![],
+        }
+    }
+}
+
+/// Minimal POSIX-ish word splitting with single and double quotes.
+pub fn shell_words(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut any = false;
+    for c in s.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => cur.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                any = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if any || !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                    any = false;
+                }
+            }
+            (None, c) => cur.push(c),
+        }
+    }
+    if any || !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_words() {
+        assert_eq!(
+            shell_words("claude -p --x 'a b' \"c\""),
+            vec!["claude", "-p", "--x", "a b", "c"]
+        );
+        assert_eq!(shell_words("  "), Vec::<String>::new());
+    }
+
+    #[test]
+    fn parses_claude_stream() {
+        let mut p = StreamParser::default();
+        assert!(
+            p.feed(
+                r#"{"type":"system","subtype":"init","model":"claude-opus-5-5","session_id":"s1"}"#
+            )
+            .is_empty()
+        );
+        let b = p.feed(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Reading inputs"},{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"/x/controls.md"}}]}}"#);
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[1].summary, "Read /x/controls.md");
+        assert_eq!(b[1].tool_use_id.as_deref(), Some("tu1"));
+        let r = p.feed(r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":[{"type":"text","text":"Controls"}]}]}}"#);
+        assert_eq!(r[0].kind, "tool_result");
+        p.feed(r#"{"type":"result","subtype":"success","is_error":false,"result":"done","total_cost_usd":0.42,"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}}"#);
+        assert_eq!(
+            p.usage,
+            Usage {
+                model: Some("claude-opus-5-5".into()),
+                session: Some("s1".into()),
+                input_tokens: 10,
+                output_tokens: 20,
+                cache_read: 30,
+                cache_write: 40,
+                cost_usd: Some(0.42)
+            }
+        );
+        assert_eq!(p.tool_calls, 1);
+        assert!(!p.result_error);
+    }
+
+    #[test]
+    fn parses_codex_stream() {
+        let mut p = StreamParser::default();
+        p.feed(r#"{"type":"thread.started","thread_id":"t1"}"#);
+        let b = p.feed(r#"{"type":"item.started","item":{"id":"i1","type":"command_execution","command":"cat a.md"}}"#);
+        assert_eq!(b[0].kind, "tool_use");
+        let b = p.feed(r#"{"type":"item.completed","item":{"id":"i1","type":"command_execution","aggregated_output":"x","exit_code":1,"status":"failed"}}"#);
+        assert!(b[0].is_error);
+        p.feed(r#"{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":2,"output_tokens":3}}"#);
+        assert_eq!(
+            (
+                p.usage.input_tokens,
+                p.usage.cache_read,
+                p.usage.output_tokens
+            ),
+            (5, 2, 3)
+        );
+        assert_eq!(p.feed("plain text")[0].kind, "log");
+    }
+}

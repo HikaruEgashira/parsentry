@@ -3,8 +3,11 @@
 Parsentry v4 は仕様駆動の脅威モデリングスキャナ。任意の入力 (統制・仕様書・IaC・CI・API 定義・コード) から、
 エージェントが脅威モデルを TLA+ で書き、TLC が要件ごとの性質を全状態で検査し、反例を finding にする。
 
-- `worker/` — Rust の CLI 兼ワーカー (`parsentry`)。状態機械・TLC 実行・評価・出力
-- `web/` — Bun の Web UI と API。ワーカーをスキャンごとの子プロセスとして起動し NDJSON を SSE に流す
+手元で動き、手元のハーネス (Claude Code / Codex CLI) を使う (ledger と同じ local-first)。
+
+- `worker/` — Rust の CLI 兼ワーカー (`parsentry`)。状態機械・TLC 実行・評価・出力・ハーネス pool
+- `web/` — Bun の手元の画面 (loopback 専用)。worker の SQLite を読み、スキャンは worker を detached で起動する
+- `SKILL.md` — エージェントの操作手順 (skill モードではエージェント自身がハーネス)
 - `examples/release-pipeline` — 動作確認用の入力。hotfix 経路が検査を飛ばす設計上のリスクを持つ
 - `tests/fixtures` — e2e 用のエージェント代役と、その例に対する脅威モデル
 
@@ -23,6 +26,18 @@ conformance : locations を持つ脅威ごとに prompt.md / result.json。key =
 report      : findings.json / findings.sarif.json / evaluation.json / evaluation-log.yaml / report.md
 ```
 
+状態: `$PARSENTRY_HOME/parsentry.db` (`worker/src/store.rs`) が唯一の正本。web はここを読むだけで、
+イベントは `events::Events::emit` の 1 箇所から activity に書く (artex の emitActivity と同じ)。
+SSE は activity を seq で tail し、`id:` と Last-Event-ID で再開する。
+
+ハーネス (`worker/src/harness.rs`、artex の llmpool + llmrec 相当):
+- profile は `harness.yaml` か PATH の claude / codex。優先度順、profile ごとの同時実行数
+- failover は最初のツール呼び出しより前の失敗だけ (以後はファイルを書いた可能性があるため報告)
+- circuit breaker: 3 回連続失敗か認証・上限の失敗で 1m → 5m → 30m (profile_health)
+- run ごとに model / tokens / cost / latency / status を runs に、stream (Claude stream-json, Codex
+  exec --json) を text / thinking / tool_use / tool_result / result の activity に、生の stream を
+  `<workdir>/runs/*.jsonl` に残す
+
 finding の規則と要件評価は `worker/src/findings.rs`。期待 pass のモデルの違反 = 設計リスク、
 期待 violation の健全性モデルが合格 = 性質が空虚、対応付けの欠落 = 証拠不足。
 
@@ -30,9 +45,9 @@ finding の規則と要件評価は `worker/src/findings.rs`。期待 pass の�
 
 - TLC jar は固定版 (`tlc::TLA2TOOLS_SHA256`) を検証してから使う
 - 脅威モデル内のパスは `model::safe_rel` で作業ディレクトリ外を拒否する
-- Web API: 非 loopback では token 必須、token なしでは Host を loopback に限定 (DNS rebinding)、
-  状態を変える要求は `x-parsentry: 1` ヘッダ必須 (CSRF)、ローカルパスは `PARSENTRY_INPUT_ROOTS` 配下のみ、
-  エージェントのコマンドはサーバ設定のみ (要求からは受け取らない)、配信するファイルは許可リスト
+- Web: loopback 以外での listen を拒否、Host を loopback に限定 (DNS rebinding)、状態を変える要求は
+  `x-parsentry: 1` ヘッダ必須 (CSRF)、`-` で始まる入力を拒否、ハーネスのコマンドは要求から受け取らない、
+  配信するファイルは許可リスト
 - SARIF の CWE は常に配列 (エージェントではなくワーカーが SARIF を組み立てる)
 
 ## After Code Changes

@@ -5,14 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Parsentry</title>
     <link rel="stylesheet" href="./style.css" />
+    <script>
+      try { const t = localStorage.getItem("parsentry-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
   </head>
   <body>
-    <header>
-      <a href="/" class="brand">parsentry</a>
-      <span class="tag">spec-driven threat modeling</span>
-      <button id="token-btn" class="ghost" hidden>API token</button>
-    </header>
-    <main id="app"></main>
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand"><span class="brand-mark">P</span>parsentry</div>
+        <div class="nav-label">Workspace</div>
+        <nav class="nav" id="nav"></nav>
+        <div class="sidebar-foot"><span>local · loopback</span><button class="btn outline sm" id="theme">◐</button></div>
+      </aside>
+      <div class="content">
+        <div class="topbar"><div class="crumbs" id="crumbs"></div></div>
+        <main class="page" id="app"></main>
+      </div>
+    </div>
     <script type="module" src="./app.ts"></script>
   </body>
 </html>

@@ -11,7 +11,13 @@ fn root() -> PathBuf {
 }
 
 fn bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_parsentry"))
+    let mut c = Command::new(env!("CARGO_BIN_EXE_parsentry"));
+    // Isolate the local state database per test process.
+    c.env(
+        "PARSENTRY_HOME",
+        std::env::temp_dir().join(format!("parsentry-e2e-{}", std::process::id())),
+    );
+    c
 }
 
 fn tlc_available() -> bool {
@@ -106,6 +112,48 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     assert_eq!(res("RP-03.01"), "Needs Review");
     for f in ["findings.sarif.json", "evaluation-log.yaml", "report.md"] {
         assert!(work.path().join(f).is_file(), "{f}");
+    }
+
+    // The local store recorded the scan, the harness runs with usage, and the transcript.
+    let db = std::env::temp_dir()
+        .join(format!("parsentry-e2e-{}", std::process::id()))
+        .join("parsentry.db");
+    let q = |sql: &str| {
+        let o = Command::new("sqlite3").arg(&db).arg(sql).output();
+        o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    if Command::new("sqlite3").arg("-version").output().is_ok() {
+        let id = work
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(
+            q(&format!(
+                "SELECT status || ' ' || result FROM scans WHERE id = '{id}'"
+            )),
+            "complete Failed"
+        );
+        assert_eq!(
+            q(&format!(
+                "SELECT count(*) FROM runs WHERE scan = '{id}' AND status = 'ok' AND model = 'fake-model' AND input_tokens = 100"
+            )),
+            "3"
+        );
+        assert_eq!(
+            q(&format!(
+                "SELECT count(*) > 0 FROM activity WHERE scan = '{id}' AND kind = 'tool_use'"
+            )),
+            "1"
+        );
+        assert_eq!(
+            q(&format!(
+                "SELECT group_concat(state) FROM tasks WHERE scan = '{id}' AND state != 'done'"
+            )),
+            ""
+        );
     }
 
     // A second run is served from state: no agent round, same result.

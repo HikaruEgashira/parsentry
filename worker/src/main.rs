@@ -2,12 +2,13 @@
 
 mod events;
 mod findings;
+mod harness;
 mod input;
 mod model;
 mod prompt;
 mod report;
-mod runtime;
 mod scan;
+mod store;
 mod tlc;
 
 use anyhow::{Result, bail};
@@ -28,8 +29,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Run the next phase of a scan. Without --agent, print the prompt for the
-    /// calling agent and exit; with --agent, drive that CLI until complete.
+    /// Run a scan. By default print the next phase's prompt for the calling agent
+    /// (agent-skill mode). With --harness, drive the local harness pool until complete.
     Scan {
         /// Inputs: paths (files or directories), owner/repo, or git URLs. Mix freely.
         #[arg(required = true)]
@@ -37,7 +38,10 @@ enum Cmd {
         /// Work directory holding the scan state (default: user cache dir).
         #[arg(long, env = "PARSENTRY_WORKDIR")]
         workdir: Option<PathBuf>,
-        /// Agent command that reads a prompt on stdin, e.g. "claude -p --permission-mode acceptEdits".
+        /// Drive the local harnesses ($PARSENTRY_HOME/harness.yaml, or claude / codex on PATH).
+        #[arg(long)]
+        harness: bool,
+        /// Ad-hoc harness command that reads a prompt on stdin (implies --harness).
         #[arg(long, env = "PARSENTRY_AGENT")]
         agent: Option<String>,
         /// Parallel agent processes for conformance reviews.
@@ -73,6 +77,11 @@ enum Cmd {
     Setup,
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
+    /// Show the harness profiles parsentry would use, and their health.
+    Harness {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() {
@@ -87,6 +96,7 @@ fn real_main() -> Result<()> {
         Cmd::Scan {
             inputs,
             workdir,
+            harness,
             agent,
             jobs,
             max_rounds,
@@ -96,61 +106,40 @@ fn real_main() -> Result<()> {
             fail_on_error,
         } => {
             let workdir = workdir.unwrap_or_else(|| scan::default_workdir(&inputs));
-            let rerun = if agent.is_some() {
+            std::fs::create_dir_all(&workdir)?;
+            let drive = harness || agent.is_some();
+            let profiles = if drive {
+                harness::profiles(agent.as_deref())?
+            } else {
+                vec![]
+            };
+            let rerun = if drive {
                 String::new()
             } else {
                 rerun_command(&inputs, &workdir)
             };
+            let store = std::sync::Arc::new(store::Store::open_default()?);
+            let scan_id = scan::scan_id(&workdir);
+            store.upsert_scan(&scan_id, &workdir, &inputs)?;
             let s = scan::Scan {
                 inputs,
-                events: events::Events::new(Some(workdir.join("events.jsonl")), json),
+                events: events::Events::new(Some(store.clone()), scan_id.clone(), json),
                 workdir,
                 rerun,
-                fetch_tlc: fetch_tlc || agent.is_some(),
+                fetch_tlc: fetch_tlc || drive,
                 tlc_timeout: Duration::from_secs(tlc_timeout),
             };
-            let mut rounds = 0;
-            loop {
-                match s.step()? {
-                    scan::Step::Complete(sum) => {
-                        if !json {
-                            println!("{}", std::fs::read_to_string(&sum.report)?);
-                            println!(
-                                "Evaluation: {} · {} findings ({} error) · {}",
-                                sum.result,
-                                sum.findings,
-                                sum.errors,
-                                s.workdir.display()
-                            );
-                            println!("{}", scan::COMPLETE);
-                        }
-                        if fail_on_error && sum.result == "Failed" {
-                            std::process::exit(1);
-                        }
-                        return Ok(());
-                    }
-                    scan::Step::Agent { phase, prompts } => {
-                        let Some(agent) = &agent else {
-                            // Agent-skill mode: the caller is the agent.
-                            if prompts.len() == 1 {
-                                println!("{}", prompts[0].prompt);
-                            } else {
-                                let list: Vec<_> = prompts
-                                    .iter()
-                                    .map(|t| (t.id.clone(), t.file.clone()))
-                                    .collect();
-                                println!("{}", prompt::orchestrator(&list, &s.rerun));
-                            }
-                            return Ok(());
-                        };
-                        rounds += 1;
-                        if rounds > max_rounds {
-                            bail!("gave up after {max_rounds} agent rounds in phase {phase}");
-                        }
-                        runtime::run(agent, &prompts, jobs, &s.events)?;
-                    }
-                }
+            let pool = harness::Pool {
+                profiles,
+                events: &s.events,
+                workdir: s.workdir.clone(),
+                jobs,
+            };
+            let result = drive_scan(&s, &pool, drive, max_rounds, json, fail_on_error);
+            if let Err(e) = &result {
+                let _ = store.scan_state(&scan_id, "failed", None, Some(&format!("{e:#}")));
             }
+            result
         }
         Cmd::Check {
             module,
@@ -193,6 +182,34 @@ fn real_main() -> Result<()> {
             println!("tla2tools {} at {}", tlc::TLA2TOOLS_VERSION, jar.display());
             Ok(())
         }
+        Cmd::Harness { json } => {
+            let store = store::Store::open_default()?;
+            let profiles = harness::profiles(None).unwrap_or_default();
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({ "config": harness::config_path(), "configured": harness::config_path().is_file(), "profiles": profiles })
+                );
+                return Ok(());
+            }
+            println!("config: {}", harness::config_path().display());
+            for p in profiles {
+                let open = store.profile_open_until(&p.name)?;
+                println!(
+                    "{:<10} prio={} max={} {}  {}",
+                    p.name,
+                    p.priority,
+                    p.max_concurrent,
+                    if open > 0 {
+                        format!("tripped until {open}")
+                    } else {
+                        "healthy".into()
+                    },
+                    p.command
+                );
+            }
+            Ok(())
+        }
         Cmd::Workdir { inputs } => {
             println!("{}", scan::default_workdir(&inputs).display());
             Ok(())
@@ -219,4 +236,74 @@ fn rerun_command(inputs: &[String], workdir: &std::path::Path) -> String {
         c.push_str(&q(i));
     }
     c
+}
+
+fn drive_scan(
+    s: &scan::Scan,
+    pool: &harness::Pool,
+    drive: bool,
+    max_rounds: u32,
+    json: bool,
+    fail_on_error: bool,
+) -> Result<()> {
+    let store = s.events.store.as_ref().expect("store");
+    let mut rounds = 0;
+    loop {
+        match s.step()? {
+            scan::Step::Complete(sum) => {
+                store.scan_result(
+                    &s.events.scan,
+                    &sum.result,
+                    sum.requirements,
+                    sum.findings,
+                    sum.errors,
+                )?;
+                if !json {
+                    println!("{}", std::fs::read_to_string(&sum.report)?);
+                    println!(
+                        "Evaluation: {} · {} findings ({} error) · {}",
+                        sum.result,
+                        sum.findings,
+                        sum.errors,
+                        s.workdir.display()
+                    );
+                    println!("{}", scan::COMPLETE);
+                }
+                if fail_on_error && sum.result == "Failed" {
+                    std::process::exit(1);
+                }
+                return Ok(());
+            }
+            scan::Step::Agent { phase, prompts } => {
+                if !drive {
+                    // Agent-skill mode: the caller is the agent; record the tasks so the UI shows them.
+                    store.open_tasks(
+                        &s.events.scan,
+                        phase,
+                        &prompts
+                            .iter()
+                            .map(|t| (t.id.clone(), t.file.clone()))
+                            .collect::<Vec<_>>(),
+                    )?;
+                    store.scan_state(&s.events.scan, "waiting", Some(phase), None)?;
+                    if prompts.len() == 1 {
+                        println!("{}", prompts[0].prompt);
+                    } else {
+                        let list: Vec<_> = prompts
+                            .iter()
+                            .map(|t| (t.id.clone(), t.file.clone()))
+                            .collect();
+                        println!("{}", prompt::orchestrator(&list, &s.rerun));
+                    }
+                    return Ok(());
+                }
+                rounds += 1;
+                if rounds > max_rounds {
+                    bail!("gave up after {max_rounds} agent rounds in phase {phase}");
+                }
+                store.scan_state(&s.events.scan, "running", Some(phase), None)?;
+                pool.run(phase, &prompts)?;
+            }
+        }
+    }
 }

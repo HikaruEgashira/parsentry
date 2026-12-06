@@ -463,6 +463,14 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A scan's id is its work directory's name.
+pub fn scan_id(workdir: &Path) -> String {
+    workdir
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "scan".into())
+}
+
 /// The default work directory for a set of inputs.
 pub fn default_workdir(inputs: &[String]) -> PathBuf {
     let mut sorted = inputs.to_vec();
@@ -478,9 +486,8 @@ pub fn default_workdir(inputs: &[String]) -> PathBuf {
         })
         .unwrap_or_else(|| "scan".into());
     let h = &input::sha256(sorted.join("\n").as_bytes())[..10];
-    dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("parsentry")
+    crate::store::home()
+        .join("scans")
         .join(format!("{}-{h}", sanitize(&label)))
 }
 

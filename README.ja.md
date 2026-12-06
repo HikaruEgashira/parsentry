@@ -34,9 +34,14 @@
 
 ```bash
 parsentry setup    # 固定版の tla2tools.jar を取得し SHA-256 を検証する (Java 11 以降)
-parsentry scan --agent "claude -p --permission-mode acceptEdits" plan/controls.md ./landing-zone
+parsentry scan --harness plan/controls.md ./landing-zone
 ```
 
-`--agent` を省くと、次のフェーズのプロンプトを出力して終了する (agent skill として使う形)。エージェントは `PARSENTRY_SCAN_COMPLETE` が出るまで `parsentry scan` を再実行する。
+手元で動き、手元のハーネス (Claude Code / Codex CLI) を使う。API キーは持たない。
 
-Web UI は `web/` にあり、Bun で動く。リポジトリの指定、ファイルやフォルダのアップロード、フェーズと TLC の実行状況の表示、要件・finding・反例 (状態ごとの列、変化した値を強調)・脅威モデル・仕様の閲覧ができる。設定は [README.md](README.md#web-ui) を参照。
+- `--harness` を付けると、ハーネスの profile (PATH 上の claude / codex、または `$PARSENTRY_HOME/harness.yaml`) を優先度順に使い、最後まで進める。最初のツール呼び出しより前に失敗した実行だけを次の profile に回し、認証や上限の失敗はその profile を 1 分 → 5 分 → 30 分止める。実行ごとにモデル、トークン、費用、所要時間、transcript を記録する。
+- 付けないと、次のフェーズのプロンプトを出力して終了する。エージェントが [SKILL.md](SKILL.md) の手順で操作し、`PARSENTRY_SCAN_COMPLETE` まで `parsentry scan` を再実行する。
+
+状態は `$PARSENTRY_HOME` の SQLite 1 つ (scans / tasks / runs / activity / profile health) と、スキャンごとの作業ディレクトリに置く。
+
+Web UI (`web/`, Bun) はこの状態を表示する手元の画面で、loopback だけで開く。ダッシュボード、スキャン (要件・finding・反例・エージェントのセッション・脅威モデル・仕様)、実行記録、ハーネスの健全性と使用量を見られる。

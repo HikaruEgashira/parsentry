@@ -1,5 +1,5 @@
-// Integration tests: the real Rust worker with a stand-in agent.
-// Build the worker first: `cargo build` (PARSENTRY_BIN overrides the path).
+// Integration tests: the web screen over the real Rust worker, with a
+// stand-in harness. Build the worker first: `cargo build`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,8 +8,10 @@ import { createServer } from "../src/server";
 
 const root = resolve(import.meta.dir, "../..");
 const bin = process.env.PARSENTRY_BIN ?? join(root, "target/debug/parsentry");
-const data = mkdtempSync(join(tmpdir(), "parsentry-web-"));
+const home = mkdtempSync(join(tmpdir(), "parsentry-web-"));
+// The spawned worker inherits these: the stand-in harness and its fixture.
 process.env.FIXTURE_MODEL = join(root, "tests/fixtures/release-pipeline-model");
+process.env.PARSENTRY_AGENT = join(root, "tests/fixtures/fake-agent.sh");
 
 let srv: ReturnType<typeof createServer>;
 let base: string;
@@ -17,42 +19,37 @@ const H = { "x-parsentry": "1" };
 
 beforeAll(() => {
   if (!existsSync(bin)) throw new Error(`worker binary not found at ${bin}; run cargo build`);
-  srv = createServer({
-    host: "127.0.0.1",
-    port: 0,
-    token: null,
-    dataDir: data,
-    bin,
-    agent: join(root, "tests/fixtures/fake-agent.sh"),
-    maxConcurrent: 2,
-    inputRoots: [join(root, "examples")],
-    maxUploadBytes: 1024 * 1024,
-  });
+  srv = createServer({ host: "127.0.0.1", port: 0, home, bin });
   base = srv.server.url.href.replace(/\/$/, "");
 });
 
-afterAll(async () => {
-  await srv.runner.shutdown();
+afterAll(() => {
   srv.server.stop(true);
-  rmSync(data, { recursive: true, force: true });
+  srv.close();
+  rmSync(home, { recursive: true, force: true });
 });
 
 async function waitDone(id: string) {
   for (let i = 0; i < 300; i++) {
-    const d = await (await fetch(`${base}/api/scans/${id}`)).json();
-    if (!["queued", "running"].includes(d.scan.status)) return d;
+    const r = await fetch(`${base}/api/scans/${encodeURIComponent(id)}`);
+    if (r.ok) {
+      const d = await r.json();
+      if (!["running"].includes(d.scan.status)) return d;
+    }
     await Bun.sleep(100);
   }
   throw new Error("scan did not finish");
 }
 
-test("serves the UI", async () => {
-  const r = await fetch(`${base}/`);
-  expect(r.status).toBe(200);
-  expect(await r.text()).toContain("parsentry");
+test("serves the screen", async () => {
+  for (const p of ["/", "/records", "/harness"]) {
+    const r = await fetch(`${base}${p}`);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain("parsentry");
+  }
 });
 
-test("scan of an allowed path runs to a Failed evaluation with a counterexample", async () => {
+test("a scan runs with the local harness and is rendered from the shared store", async () => {
   const r = await fetch(`${base}/api/scans`, {
     method: "POST",
     headers: { ...H, "content-type": "application/json" },
@@ -65,23 +62,37 @@ test("scan of an allowed path runs to a Failed evaluation with a counterexample"
   expect(d.scan.result).toBe("Failed");
   const v = d.findings.find((f: any) => f.rule === "spec/property-violated");
   expect(v.spec.property).toBe("DeployRequiresPassingChecks");
-  expect(v.trace.length).toBeGreaterThan(2);
+  expect(d.tasks.every((t: any) => t.state === "done")).toBe(true);
+  expect(d.runs.length).toBe(3);
+  expect(d.runs[0]).toMatchObject({ status: "ok", model: "fake-model", input_tokens: 100 });
 
-  const md = await fetch(`${base}/api/scans/${id}/files/report.md`);
-  expect(await md.text()).toContain("DeployRequiresPassingChecks");
   const spec = await fetch(`${base}/api/scans/${id}/files/model/spec/Pipeline.tla`);
   expect(await spec.text()).toContain("MODULE Pipeline");
-  // Only allow-listed outputs are served.
   expect((await fetch(`${base}/api/scans/${id}/files/inputs.json`)).status).toBe(404);
   expect((await fetch(`${base}/api/scans/${id}/files/..%2F..%2Fparsentry.db`)).status).toBe(404);
 
-  // Events replay over SSE after completion.
-  const ev = await fetch(`${base}/api/scans/${id}/events`);
-  const reader = ev.body!.pipeThrough(new TextDecoderStream()).getReader();
-  let text = "";
-  while (!text.includes("event: ready")) text += (await reader.read()).value ?? "";
-  await reader.cancel();
-  expect(text).toContain('"type":"complete"');
+  // SSE replays the activity with ids, and resumes after Last-Event-ID.
+  const read = async (headers: Record<string, string> = {}) => {
+    const ev = await fetch(`${base}/api/scans/${id}/stream`, { headers });
+    const reader = ev.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    while (!text.includes("event: ready")) text += (await reader.read()).value ?? "";
+    await reader.cancel();
+    return text;
+  };
+  const all = await read();
+  expect(all).toContain('"kind":"tool_use"');
+  expect(all).toContain('"kind":"complete"');
+  const ids = [...all.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
+  const tail = await read({ "last-event-id": String(ids.at(-2)) });
+  expect([...tail.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]))).toEqual([ids.at(-1)!]);
+
+  const runs = await (await fetch(`${base}/api/runs`)).json();
+  expect(runs.length).toBeGreaterThanOrEqual(3);
+  const hs = await (await fetch(`${base}/api/harness`)).json();
+  expect(hs.usage[0]).toMatchObject({ profile: "agent", model: "fake-model" });
+  const sum = await (await fetch(`${base}/api/summary`)).json();
+  expect(sum.runs.n).toBeGreaterThanOrEqual(3);
 });
 
 test("uploaded files are scanned", async () => {
@@ -92,37 +103,21 @@ test("uploaded files are scanned", async () => {
   const r = await fetch(`${base}/api/scans`, { method: "POST", headers: H, body: fd });
   expect(r.status).toBe(202);
   const d = await waitDone((await r.json()).id);
-  expect([d.scan.status, d.scan.message]).toEqual(["complete", null]);
+  expect(d.scan.status).toBe("complete");
   const corpus = await (await fetch(`${base}/api/scans/${d.scan.id}/files/corpus.json`)).json();
-  expect(corpus.map((a: any) => a.kind).sort()).toEqual(["controls", "pipeline", "specification"].sort());
+  expect(corpus.map((a: any) => a.kind).sort()).toEqual(["controls", "pipeline", "specification"]);
 });
 
-test("rejects paths outside the input roots, bad inputs, and CSRF", async () => {
+test("rejects option-like inputs, CSRF and DNS rebinding", async () => {
   const post = (body: unknown, headers: Record<string, string> = { ...H, "content-type": "application/json" }) =>
     fetch(`${base}/api/scans`, { method: "POST", headers, body: JSON.stringify(body) });
-  expect((await post({ inputs: ["/etc"] })).status).toBe(400);
-  expect((await post({ inputs: ["file:///etc/passwd"] })).status).toBe(400);
   expect((await post({ inputs: ["--upload-pack=touch /tmp/x"] })).status).toBe(400);
   expect((await post({ inputs: [] })).status).toBe(400);
-  // No custom header: a cross-site form post.
-  expect((await post({ inputs: ["a/b"] }, { "content-type": "application/json" })).status).toBe(401);
-  // DNS rebinding: non-loopback Host without a token.
-  const r = await fetch(`${base}/api/scans`, { headers: { host: "evil.example" } });
-  expect(r.status).toBe(401);
+  expect((await post({ inputs: ["a/b"] }, { "content-type": "application/json" })).status).toBe(403);
+  expect((await post({ inputs: ["a/b"] }, { ...H, "content-type": "text/plain" })).status).toBe(415);
+  expect((await fetch(`${base}/api/scans`, { headers: { host: "evil.example" } })).status).toBe(403);
 });
 
-test("refuses a public bind without a token", () => {
-  expect(() =>
-    createServer({
-      host: "0.0.0.0",
-      port: 0,
-      token: null,
-      dataDir: data,
-      bin,
-      agent: null,
-      maxConcurrent: 1,
-      inputRoots: [],
-      maxUploadBytes: 1,
-    }),
-  ).toThrow(/PARSENTRY_API_TOKEN/);
+test("refuses a non-loopback bind", () => {
+  expect(() => createServer({ host: "0.0.0.0", port: 0, home, bin })).toThrow(/local screen/);
 });

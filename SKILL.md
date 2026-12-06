@@ -3,29 +3,82 @@ name: parsentry
 description: >
   Use this skill when the user wants a threat model or a security / governance
   assessment of a system from its controls, specifications, design documents,
-  infrastructure, pipelines or code. Parsentry has the agent write the threat
-  model as a TLA+ specification, model-checks every requirement with TLC, and
-  reports design risks with counterexample traces. Triggers: threat model,
-  security design review, controls assessment, SOC 2 / ISO evidence, formal
-  verification of a design, "parsentry", 脅威モデリング, 統制評価, 仕様のリスク.
+  infrastructure, pipelines or code. Parsentry has you write the threat model
+  as a TLA+ specification, model-checks every requirement with TLC, and reports
+  design risks with counterexample traces. Triggers: threat model, security
+  design review, controls assessment, SOC 2 / ISO evidence, formal verification
+  of a design, "parsentry", 脅威モデリング, 統制評価, 仕様のリスク.
 compatibility: Requires parsentry CLI (cargo install parsentry), Java 11+, and git.
 metadata:
   author: HikaruEgashira
   version: "4.0"
-allowed-tools: Bash(parsentry:*) Read Write Edit Agent Glob Grep
+allowed-tools: Bash(parsentry:*) Read Write Edit Agent Glob Grep TaskCreate TaskUpdate
 ---
 
 # Parsentry
 
-`parsentry scan <inputs…>` is the only command. Inputs are any mix of paths, `owner/repo` and git URLs.
-Run `parsentry setup` once if TLC is not installed.
+Parsentry runs on this machine. Its state (scans, tasks, runs, activity) is in the local
+store that the web screen (`bun web/src/server.ts`, http://127.0.0.1:8765) renders. You are
+the harness: parsentry prints what to do, you do it, parsentry checks it.
 
-Each run prints the prompt for the next phase. Do what the prompt says — it names every file to read
-and to write — then run the command the prompt ends with. Repeat until the output contains
-`PARSENTRY_SCAN_COMPLETE`, then summarise `report.md` for the user: the evaluation, each Failed
-requirement with its counterexample in one sentence, and the non-conformances.
+## Goal
 
-Phases: **model** (write `threat-model.json` and TLA+ specs) → **fix** (only if TLC cannot parse the
-spec) → **conformance** (one subagent per listed prompt, in parallel) → report.
+Restate the goal first: which inputs describe the system, and what the user wants to know
+(e.g. "can the release pipeline satisfy the change-management controls?"). Every phase
+serves that question.
 
-Never weaken a property to make TLC pass. A violation is the result the user wants to see.
+## Progress todos
+
+At the start, create one task per phase with TaskCreate — `model`, `check`, `conformance`,
+`report` — and keep their status current with TaskUpdate. The first task's description starts
+with `目標:` and restates the goal.
+
+## Loop
+
+1. Run `parsentry setup` once if TLC is missing (`parsentry scan` reports it).
+2. Run `parsentry scan <inputs…>`. Inputs are any mix of paths, `owner/repo` and git URLs.
+3. Do exactly what the printed prompt says. It names every file to read and to write with
+   absolute paths, and ends with the command to run next.
+4. Run that command. Repeat until the output contains `PARSENTRY_SCAN_COMPLETE`.
+
+The command decides the phase from state; never pick a phase yourself, never edit files under
+the work directory other than the ones a prompt tells you to write.
+
+## Phases
+
+- **model** — Write `threat-model.json` and the TLA+ modules and configs. If the prompt lists
+  problems with the current model, fix every one in a single pass.
+  - Model the design the inputs describe, including the paths they mention in passing
+    (hotfixes, manual overrides, break-glass access, drift remediation).
+  - Model each guard as a CONSTANT, set the `expect: pass` config to the values the
+    implementation actually uses, and add one sanity model per guard that TLC must refute.
+  - **Never weaken a property, remove it from a config, or change constants away from the
+    implementation to make TLC pass.** A violation is the result the user needs.
+- **fix** — Only syntax, undefined symbols, unbounded state spaces and mismatched constants.
+  The same "never weaken" rule applies.
+- **conformance** — The output lists one prompt file per threat. Launch one subagent per
+  prompt, in parallel, named `parsentry_<threat id>_conformance` (lowercase, `_` for other
+  characters). Open each brief with the goal and pass the prompt file path rather than its
+  text. Each subagent writes the result file its prompt names. You own their results: read
+  every result file and check each cited artifact and line yourself before re-running.
+  Re-run a failed review with a fresh subagent given the original prompt and the prior result.
+
+## Report
+
+When `PARSENTRY_SCAN_COMPLETE` appears, read `report.md` from the printed work directory and
+tell the user:
+
+1. The evaluation (Passed / Failed / Needs Review / Not Run counts).
+2. Each Failed requirement: the violated property and its counterexample in one sentence
+   (the steps that lead to the violation), and whether conformance confirmed it in code.
+3. Non-conformances with `artifact:line`.
+4. What evidence is missing (Needs Review), so the user knows what to provide next.
+
+Point to `findings.sarif.json` and `evaluation-log.yaml` for tooling, and to the web screen for
+the counterexample tables.
+
+## Unattended runs
+
+`parsentry scan --harness <inputs…>` drives the local harness pool (claude / codex on PATH, or
+`$PARSENTRY_HOME/harness.yaml`) without you. Use it when the user asks for a background scan;
+then watch progress with the web screen or `parsentry harness` instead of re-running `scan`.
