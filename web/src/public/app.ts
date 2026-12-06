@@ -422,7 +422,7 @@ const PALETTE = ["#d97706", "#2563eb", "#059669", "#7c3aed", "#db2777", "#0891b2
 const chip = (name: string) => {
   let x = 0;
   for (const c of name) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  return h("span", { class: "chip", style: `background:${name === "model" ? "#d97706" : PALETTE[x % PALETTE.length]}` }, name);
+  return h("span", { class: "chip", style: `--cc:${name === "model" ? "#d97706" : PALETTE[x % PALETTE.length]}` }, name);
 };
 const table = (head: (string | [string, string])[], rows: Child[][]) =>
   h(
