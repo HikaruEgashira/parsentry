@@ -186,6 +186,7 @@ fn worst<'a>(it: impl Iterator<Item = &'a str>) -> &'static str {
     ["Passed", "Not Run", "Needs Review", "Failed"][w]
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn markdown(
     model: &ThreatModel,
     results: &[RequirementResult],
@@ -194,14 +195,28 @@ pub fn markdown(
     frameworks: &[crate::frameworks::CriterionResult],
     assets: Option<&[crate::inventory::AssetResult]>,
     lang: &str,
+    tr: &crate::translate::Tr,
 ) -> String {
-    let (jm, jf);
-    let (model, findings) = if lang == "ja" {
-        jm = japanese_model(model);
+    let (jm, jf, jr);
+    let (model, findings, results) = if lang == "ja" {
+        jm = crate::translate::japanese_model(model, tr);
         jf = findings.iter().map(japanese_finding).collect::<Vec<_>>();
-        (&jm, jf.as_slice())
+        jr = results
+            .iter()
+            .map(|r| {
+                let mut r = r.clone();
+                if let Some(t) = r.text_ja.clone() {
+                    r.text = t;
+                }
+                if !r.reasons_ja.is_empty() {
+                    r.reasons = r.reasons_ja.clone();
+                }
+                r
+            })
+            .collect::<Vec<_>>();
+        (&jm, jf.as_slice(), jr.as_slice())
     } else {
-        (model, findings)
+        (model, findings, results)
     };
     let mut s = markdown_en(model, results, findings, previous);
     if let Some(assets) = assets {
@@ -255,25 +270,6 @@ pub fn markdown(
     if lang == "ja" { localize_ja(&s) } else { s }
 }
 
-/// The model with its Japanese text in the main fields (English where none was written).
-fn japanese_model(m: &ThreatModel) -> ThreatModel {
-    let mut m = m.clone();
-    if let Some(s) = m.ja.as_ref().and_then(|j| j.summary.clone()) {
-        m.summary = s;
-    }
-    for t in &mut m.threats {
-        if let Some(j) = &t.ja {
-            if let Some(x) = &j.title {
-                t.title = x.clone();
-            }
-            if let Some(x) = &j.description {
-                t.description = x.clone();
-            }
-        }
-    }
-    m
-}
-
 fn japanese_finding(f: &Finding) -> Finding {
     let mut f = f.clone();
     if let Some(j) = &f.ja {
@@ -292,7 +288,20 @@ fn japanese_finding(f: &Finding) -> Finding {
 fn localize_ja(s: &str) -> String {
     const T: &[(&str, &str)] = &[
         ("# Parsentry report: ", "# Parsentry レポート: "),
+        ("**Evaluation: Passed**", "**評価: 適合**"),
+        ("**Evaluation: Failed**", "**評価: 不適合**"),
+        ("**Evaluation: Needs Review**", "**評価: 要確認**"),
+        ("**Evaluation: Not Run**", "**評価: 未実行**"),
         ("**Evaluation: ", "**評価: "),
+        (" Passed, ", " 適合、"),
+        (" Failed, ", " 不適合、"),
+        (" Needs Review, ", " 要確認、"),
+        (" Not Run\n", " 未実行\n"),
+        ("| Passed |", "| 適合 |"),
+        ("| Failed |", "| 不適合 |"),
+        ("| Needs Review |", "| 要確認 |"),
+        ("| Not Run |", "| 未実行 |"),
+        ("| Not Addressed |", "| 対象外 |"),
         (" requirements: ", " 件の要件: "),
         (
             "## Requirements\n\n| Requirement | Result | Why |",

@@ -410,12 +410,9 @@ impl Scan {
         for (id, r) in &reviews {
             all.extend(findings::from_review(&model, id, r));
         }
-        let assets = inventory
+        let mut assets = inventory
             .as_ref()
             .map(|inv| findings::assets(&model, inv, &asset_reviews, &mut all));
-        if let Some(a) = &assets {
-            std::fs::write(self.p("assets.json"), serde_json::to_string_pretty(a)?)?;
-        }
         // People's triage wins: a finding marked false positive no longer counts.
         if let Some(store) = &self.events.store {
             let verdicts = store.verdicts(&self.events.scan)?;
@@ -431,7 +428,59 @@ impl Scan {
                 }
             }
         }
-        let results = findings::evaluate(&model, &check.runs, &all);
+        let mut results = findings::evaluate(&model, &check.runs, &all);
+
+        // ---- translate ---------------------------------------------------
+        // Every artifact is bilingual: whatever still lacks Japanese is
+        // translated in one task before the report is written.
+        let tr_path = self.p("translations.json");
+        let mut tr = crate::translate::load(&tr_path);
+        let evidence: Vec<&str> = assets
+            .iter()
+            .flatten()
+            .flat_map(|a| a.verdicts.iter().map(|v| v.evidence.as_str()))
+            .collect();
+        let need = crate::translate::needed(&model, &all, &results, &evidence, &tr);
+        if !need.is_empty() {
+            let k = key_of(need.iter().cloned());
+            let pf = self.p("translate.prompt.md");
+            let attempted = read(&self.p("translate.key")).as_deref() == Some(&k)
+                && self.p("translate.result.json").is_file()
+                && newer(&self.p("translate.result.json"), &pf);
+            if attempted {
+                // Take what the agent wrote, even if partial; English stays where it gave none.
+                for (en, ja) in crate::translate::load(&self.p("translate.result.json")) {
+                    tr.insert(en, ja);
+                }
+                std::fs::write(&tr_path, serde_json::to_string_pretty(&tr)?)?;
+            } else {
+                let text = crate::translate::prompt(&need, &self.p("translate.result.json"))
+                    + &self.extra();
+                std::fs::write(&pf, &text)?;
+                std::fs::write(self.p("translate.key"), &k)?;
+                let _ = std::fs::remove_file(self.p("translate.result.json"));
+                self.events.emit(
+                    "phase",
+                    serde_json::json!({ "phase": "translate", "strings": need.len() }),
+                );
+                return Ok(Step::Agent {
+                    phase: "translate",
+                    prompts: vec![Task {
+                        id: "translate".into(),
+                        prompt: text,
+                        file: pf,
+                    }],
+                });
+            }
+        }
+        crate::translate::apply_findings(&mut all, &tr);
+        crate::translate::apply_results(&mut results, &all, &tr);
+        if let Some(a) = &mut assets {
+            for v in a.iter_mut().flat_map(|a| a.verdicts.iter_mut()) {
+                v.evidence_ja = crate::translate::get(&tr, &v.evidence);
+            }
+            std::fs::write(self.p("assets.json"), serde_json::to_string_pretty(a)?)?;
+        }
         let fw = crate::frameworks::evaluate(&self.frameworks, &model, &results);
         std::fs::write(
             self.p("frameworks.json"),
@@ -466,6 +515,7 @@ impl Scan {
                 &fw,
                 assets.as_deref(),
                 lang,
+                &tr,
             );
             std::fs::write(self.p(&format!("report.{lang}.md")), &md)?;
             if lang == self.lang {

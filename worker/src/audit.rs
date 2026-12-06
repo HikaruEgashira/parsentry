@@ -183,12 +183,12 @@ details summary {{ font-weight: 600; }}
 <div class="kicker">Parsentry</div>
 <h1>{title}</h1>
 <p class="sys">{sys}</p>
-<div><span class="verdict {tone}">{lbl_eval}: {overall}</span></div>
+<div><span class="verdict {tone}">{lbl_eval}: {overall_l}</span></div>
 <div class="stats">
 <div class="stat"><b>{nreq}</b><span>{lbl_req}</span></div>
-<div class="stat"><b class="ok">{np}</b><span>Passed</span></div>
-<div class="stat"><b class="bad">{nf}</b><span>Failed</span></div>
-<div class="stat"><b class="warn">{nr}</b><span>Needs Review</span></div>
+<div class="stat"><b class="ok">{np}</b><span>{lbl_pass}</span></div>
+<div class="stat"><b class="bad">{nf}</b><span>{lbl_fail}</span></div>
+<div class="stat"><b class="warn">{nr}</b><span>{lbl_review}</span></div>
 <div class="stat"><b>{findings}</b><span>{lbl_find}</span></div>
 </div>
 <div class="meta"><dl>
@@ -211,6 +211,15 @@ details summary {{ font-weight: 600; }}
         title = l.t("Audit report", "監査報告書"),
         sys = esc(&system),
         lbl_eval = l.t("Evaluation", "評価"),
+        overall_l = match overall {
+            "Passed" => l.t("Passed", "適合"),
+            "Failed" => l.t("Failed", "不適合"),
+            "Needs Review" => l.t("Needs Review", "要確認"),
+            _ => l.t("Not Run", "未実行"),
+        },
+        lbl_pass = l.t("Passed", "適合"),
+        lbl_fail = l.t("Failed", "不適合"),
+        lbl_review = l.t("Needs Review", "要確認"),
         nreq = reqs.len(),
         lbl_req = l.t("Requirements", "要件"),
         np = count("Passed"),

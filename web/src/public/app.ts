@@ -29,7 +29,7 @@ type Finding = {
   location: { artifact: string; line: number | null } | null;
   cwe: string[];
 };
-type ReqResult = { requirement: string; text: string; result: string; reasons: string[]; findings: string[] };
+type ReqResult = { requirement: string; text: string; result: string; reasons: string[]; findings: string[]; text_ja?: string; reasons_ja?: string[] };
 type Task = { id: string; phase: string; state: string; profile: string | null; attempts: number };
 type Run = {
   id: number;
@@ -85,6 +85,10 @@ import logo from "./logo.svg" with { type: "text" };
 const JA: Record<string, string> = {
   Skip: "閉じる",
   "uploaded files": "アップロードしたファイル",
+  View: "表示",
+  Download: "ダウンロード",
+  File: "ファイル",
+  "not written by this scan": "このスキャンでは作成されていません",
   "below score": "スコア不足",
   stale: "更新なし",
   unreadable: "読めない",
@@ -453,7 +457,8 @@ window.addEventListener("popstate", route);
 window.addEventListener("hashchange", () => STATIC && route());
 document.addEventListener("click", (e) => {
   const a = (e.target as HTMLElement).closest("a");
-  if (a && a.origin === location.origin && !a.target && !a.getAttribute("href")?.startsWith("#")) {
+  // Only in-app links route here: not downloads, blob: URLs or other protocols.
+  if (a && a.origin === location.origin && /^https?:$/.test(a.protocol) && !a.target && !a.hasAttribute("download") && !a.getAttribute("href")?.startsWith("#")) {
     e.preventDefault();
     navigate(a.pathname);
   }
@@ -814,7 +819,7 @@ function overview(d: Detail): Node {
         "div",
         {},
         h("div", { class: "card-b" }, h("div", { class: "bar" }, seg("Failed", "var(--destructive)"), seg("Needs Review", "var(--warning)"), seg("Not Run", "var(--muted-foreground)"), seg("Passed", "var(--success)")), h("div", { class: "meta", style: "margin-top:6px" }, `${by("Passed")} passed · ${by("Failed")} failed · ${by("Needs Review")} need review · ${by("Not Run")} not run`)),
-        table([t("Requirement"), t("Result"), t("Why")], d.evaluation.map((r) => [h("div", {}, h("b", { class: "mono" }, r.requirement), h("div", {}, r.text)), badge(r.result), h("span", { class: "sub" }, r.reasons.join("; "))])),
+        table([t("Requirement"), t("Result"), t("Why")], d.evaluation.map((r) => [h("div", {}, h("b", { class: "mono" }, r.requirement), h("div", {}, (lang === "ja" && r.text_ja) || r.text)), badge(r.result), h("span", { class: "sub" }, (lang === "ja" && r.reasons_ja?.length ? r.reasons_ja : r.reasons).join("; "))])),
       ),
     ),
   );
@@ -863,7 +868,7 @@ function assetsView(d: Detail): Node {
               a.verdicts.length
                 ? table(
                     [t("Requirement"), t("Result"), t("Evidence"), t("Location")],
-                    a.verdicts.map((v) => [h("b", { class: "mono" }, v.requirement), badge(v.verdict), v.evidence, v.artifact ? h("code", {}, `${v.artifact}${v.line ? `:${v.line}` : ""}`) : "—"]),
+                    a.verdicts.map((v) => [h("b", { class: "mono" }, v.requirement), badge(v.verdict), (lang === "ja" && v.evidence_ja) || v.evidence, v.artifact ? h("code", {}, `${v.artifact}${v.line ? `:${v.line}` : ""}`) : "—"]),
                   )
                 : h("p", { class: "sub" }, t("No requirement applies to this asset.")),
             ),
@@ -987,7 +992,7 @@ function threatsView(d: Detail): Node {
     h(
       "div",
       { class: "grid cols-2" },
-      card(t("Requirements"), table([t("Id"), t("Text"), t("Source")], (m.requirements ?? []).map((r: any) => [h("b", { class: "mono" }, r.id), r.text, h("span", { class: "sub mono" }, r.source ? `${r.source.artifact} ${r.source.locator ?? ""}` : "")]))),
+      card(t("Requirements"), table([t("Id"), t("Text"), t("Source")], (m.requirements ?? []).map((r: any) => [h("b", { class: "mono" }, r.id), (lang === "ja" && d.evaluation?.find((e: ReqResult) => e.requirement === r.id)?.text_ja) || r.text, h("span", { class: "sub mono" }, r.source ? `${r.source.artifact} ${r.source.locator ?? ""}` : "")]))),
       card(t("Actors & boundaries"), table([t("Id"), t("Name"), t("Trust")], [...(m.actors ?? []).map((a: any) => [h("b", { class: "mono" }, a.id), a.name, badge(a.trust === "untrusted" ? "high" : a.trust === "partial" ? "medium" : "low")]), ...(m.boundaries ?? []).map((b: any) => [h("b", { class: "mono" }, b.id), b.name, h("span", { class: "sub" }, "boundary")])])),
     ),
   );
@@ -1020,13 +1025,44 @@ function tlcBadge(expect: string, outcome: string): string {
 
 function outputsView(id: string): Node {
   const files = ["report.md", "report.en.md", "report.ja.md", "findings.sarif.json", "evaluation-log.yaml", "findings.json", "evaluation.json", "corpus.json"];
+  const base = `/api/scans/${encodeURIComponent(id)}/files/`;
+  // The API needs the x-parsentry header, so files are fetched, not linked.
+  const get = (f: string) => fetch(dataUrl(base + f), { headers: { "x-parsentry": "1" } });
+  const save = async (f: string) => {
+    const r = await get(f);
+    if (!r.ok) return void (pre.textContent = `${f}: ${r.status === 404 ? t("not written by this scan") : r.status}`);
+    const url = URL.createObjectURL(await r.blob());
+    const a = h("a", { href: url, download: `${id}-${f}` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
   const pre = h("pre", {}, t("Select an output."));
+  const auditBtn = h("button", { class: "btn sm", onclick: () => auditReport(id, auditBtn) }, t("Audit report (PDF)"));
   return card(
     t("Outputs"),
-    h("div", { class: "card-b" }, h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" }, ...files.map((f) => h("button", { class: "btn outline sm", onclick: async () => {
-      const r = await fetch(dataUrl(`/api/scans/${encodeURIComponent(id)}/files/${f}`));
-      pre.textContent = r.ok ? await r.text() : `(${r.status})`;
-    } }, f))), pre),
+    h(
+      "div",
+      { class: "card-b" },
+      h("div", { style: "margin-bottom:10px" }, auditBtn),
+      table(
+        [t("File"), ""],
+        files.map((f) => [
+          h("code", {}, f),
+          h(
+            "span",
+            { style: "display:flex;gap:6px;justify-content:flex-end" },
+            h("button", { class: "btn outline sm", onclick: async () => {
+              const r = await get(f);
+              pre.textContent = r.ok ? await r.text() : `${f}: ${r.status === 404 ? t("not written by this scan") : r.status}`;
+            } }, t("View")),
+            h("button", { class: "btn outline sm", onclick: () => save(f) }, t("Download")),
+          ),
+        ]),
+      ),
+      pre,
+    ),
   );
 }
 
