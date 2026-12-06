@@ -377,12 +377,12 @@ pub fn office_text(path: &Path) -> Option<String> {
     let mut z = zip::ZipArchive::new(f).ok()?;
     let mut names: Vec<String> = z
         .file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
         .filter(|n| {
-            n == &"word/document.xml"
+            n == "word/document.xml"
                 || (n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
-                || n == &"xl/sharedStrings.xml"
+                || n == "xl/sharedStrings.xml"
         })
-        .map(String::from)
         .collect();
     names.sort_by_key(|n| {
         n.trim_start_matches("ppt/slides/slide")
