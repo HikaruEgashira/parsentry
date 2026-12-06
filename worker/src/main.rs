@@ -1,7 +1,6 @@
 //! parsentry v4 — spec-driven threat modeling scanner.
 
 mod audit;
-mod digest;
 mod discover;
 mod events;
 mod findings;
@@ -31,6 +30,90 @@ use std::time::Duration;
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum PathOp {
+    /// Add a node (or update its label/state) and link it from another node.
+    Add {
+        #[arg(long)]
+        scan: Option<String>,
+        #[arg(long, env = "PARSENTRY_TASK")]
+        task: Option<String>,
+        /// Short stable id, unique within the scan (reuse it to update the node).
+        #[arg(long)]
+        id: String,
+        /// goal | intent | fact | finding | hint
+        #[arg(long)]
+        kind: String,
+        /// One line.
+        #[arg(long)]
+        label: String,
+        /// Node it came from (default: this task's node, else the current phase).
+        #[arg(long)]
+        from: Option<String>,
+        /// spawns | yields | proves | derived_from
+        #[arg(long, default_value = "spawns")]
+        rel: String,
+        /// open | confirmed | dismissed | done
+        #[arg(long)]
+        state: Option<String>,
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// Link two existing nodes.
+    Link {
+        #[arg(long)]
+        scan: Option<String>,
+        from: String,
+        to: String,
+        #[arg(long, default_value = "spawns")]
+        rel: String,
+    },
+    /// Print the path so far (ids to link to and reuse).
+    Show {
+        #[arg(long)]
+        scan: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+const NODE_KINDS: &[&str] = &["goal", "intent", "fact", "finding", "hint"];
+const RELS: &[&str] = &["spawns", "yields", "proves", "derived_from", "next"];
+const BROADCAST_KINDS: &[&str] = &["intent", "fact", "hint", "decision", "question"];
+
+/// The scan a broadcast or path call is about: --scan, else the environment the harness sets.
+fn scan_of(st: &store::Store, scan: Option<String>) -> Result<String> {
+    let arg = scan
+        .or_else(|| std::env::var("PARSENTRY_SCAN").ok())
+        .or_else(|| std::env::var("PARSENTRY_WORKDIR").ok())
+        .ok_or_else(|| anyhow::anyhow!("which scan? pass --scan <id|workdir>"))?;
+    st.scan_id(&arg)
+}
+
+fn record(
+    st: &store::Store,
+    scan: &str,
+    task: Option<&str>,
+    kind: &str,
+    tool: &str,
+    summary: String,
+) -> Result<()> {
+    st.activity(
+        scan,
+        store::Activity {
+            task,
+            run: None,
+            kind,
+            tool: Some(tool),
+            tool_use_id: None,
+            is_error: false,
+            summary,
+            detail: None,
+        },
+    )?;
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -103,15 +186,26 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Print a scan's facts as JSON for an agent to write the one-screen summary
-    /// (`summary.<lang>.md` in the work directory) from.
-    Digest {
-        /// Scan id (or a unique prefix), its work directory, or `latest`.
-        #[arg(default_value = "latest")]
-        scan: String,
-        /// Text language: en | ja (default: harness.yaml language, else en).
-        #[arg(long, env = "PARSENTRY_LANG")]
-        lang: Option<String>,
+    /// Post a judgement to the scan's broadcast. Agents call this as they work so people can
+    /// follow the scan live: what they set out to check, what they established, what they decided.
+    Broadcast {
+        /// Scan id (or prefix) or work directory [env: PARSENTRY_SCAN, PARSENTRY_WORKDIR].
+        #[arg(long)]
+        scan: Option<String>,
+        /// The agent task posting [env: PARSENTRY_TASK].
+        #[arg(long, env = "PARSENTRY_TASK")]
+        task: Option<String>,
+        /// intent | fact | hint | decision | question
+        #[arg(long, default_value = "fact")]
+        kind: String,
+        /// One line.
+        text: Vec<String>,
+    },
+    /// Grow or read the scan's exploration path: nodes for what was found worth exploring,
+    /// edges for how one led to another.
+    Path {
+        #[command(subcommand)]
+        op: PathOp,
     },
     /// Read a scan's results: the evaluation per requirement and the findings.
     Results {
@@ -456,13 +550,146 @@ fn real_main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Digest { scan, lang } => {
-            let lang = lang
-                .or_else(harness::configured_language)
-                .unwrap_or_else(|| "en".into());
-            let d = digest::digest(&resolve_scan(&scan)?, &lang)?;
-            println!("{}", serde_json::to_string_pretty(&d)?);
-            Ok(())
+        Cmd::Broadcast {
+            scan,
+            task,
+            kind,
+            text,
+        } => {
+            if !BROADCAST_KINDS.contains(&kind.as_str()) {
+                bail!("unknown kind {kind}: use {}", BROADCAST_KINDS.join(", "));
+            }
+            let text = text.join(" ");
+            if text.trim().is_empty() {
+                bail!("nothing to broadcast");
+            }
+            let st = store::Store::open_default()?;
+            let id = scan_of(&st, scan)?;
+            record(
+                &st,
+                &id,
+                task.as_deref(),
+                "broadcast",
+                &kind,
+                text.trim().to_string(),
+            )
+        }
+        Cmd::Path { op } => {
+            let st = store::Store::open_default()?;
+            match op {
+                PathOp::Add {
+                    scan,
+                    task,
+                    id,
+                    kind,
+                    label,
+                    from,
+                    rel,
+                    state,
+                    note,
+                } => {
+                    if !NODE_KINDS.contains(&kind.as_str()) {
+                        bail!("unknown kind {kind}: use {}", NODE_KINDS.join(", "));
+                    }
+                    if !RELS.contains(&rel.as_str()) {
+                        bail!("unknown rel {rel}: use {}", RELS.join(", "));
+                    }
+                    let sid = scan_of(&st, scan)?;
+                    let (nodes, _) = st.path(&sid)?;
+                    let has = |n: &str| nodes.iter().any(|x| x.0 == n);
+                    let from = match from {
+                        Some(f) if has(&f) => Some(f),
+                        Some(f) => bail!("no node {f}: see `parsentry path show`"),
+                        None => task
+                            .as_ref()
+                            .map(|t| format!("task:{t}"))
+                            .filter(|n| has(n))
+                            .or(st.path_last_phase(&sid)?),
+                    };
+                    let fresh = st.path_node(
+                        &sid,
+                        &id,
+                        &kind,
+                        &label,
+                        state.as_deref(),
+                        task.as_deref(),
+                        note.as_deref(),
+                    )?;
+                    if let Some(f) = &from {
+                        st.path_edge(&sid, f, &id, &rel)?;
+                    }
+                    let what = if fresh { "+" } else { "~" };
+                    record(
+                        &st,
+                        &sid,
+                        task.as_deref(),
+                        "path",
+                        &kind,
+                        format!(
+                            "{what} {id} {label}{}{}",
+                            state.map(|s| format!(" [{s}]")).unwrap_or_default(),
+                            from.map(|f| format!(" ← {f}")).unwrap_or_default()
+                        ),
+                    )?;
+                    println!("{id}");
+                    Ok(())
+                }
+                PathOp::Link {
+                    scan,
+                    from,
+                    to,
+                    rel,
+                } => {
+                    if !RELS.contains(&rel.as_str()) {
+                        bail!("unknown rel {rel}: use {}", RELS.join(", "));
+                    }
+                    let sid = scan_of(&st, scan)?;
+                    let (nodes, _) = st.path(&sid)?;
+                    for n in [&from, &to] {
+                        if !nodes.iter().any(|x| &x.0 == n) {
+                            bail!("no node {n}: see `parsentry path show`");
+                        }
+                    }
+                    st.path_edge(&sid, &from, &to, &rel)?;
+                    record(
+                        &st,
+                        &sid,
+                        None,
+                        "path",
+                        "link",
+                        format!("{from} —{rel}→ {to}"),
+                    )
+                }
+                PathOp::Show { scan, json } => {
+                    let sid = scan_of(&st, scan)?;
+                    let (nodes, edges) = st.path(&sid)?;
+                    if json {
+                        let n: Vec<_> = nodes.iter().map(|(id, k, l, s, t)| serde_json::json!({"id": id, "kind": k, "label": l, "state": s, "task": t})).collect();
+                        let e: Vec<_> = edges
+                            .iter()
+                            .map(|(a, b, r)| serde_json::json!({"from": a, "to": b, "rel": r}))
+                            .collect();
+                        println!("{}", serde_json::json!({"nodes": n, "edges": e}));
+                        return Ok(());
+                    }
+                    for (id, k, l, s, _) in &nodes {
+                        let from: Vec<_> = edges
+                            .iter()
+                            .filter(|e| &e.1 == id)
+                            .map(|e| format!("{}({})", e.0, e.2))
+                            .collect();
+                        println!(
+                            "{id:<28} {k:<8} {s:<10} {l}{}",
+                            if from.is_empty() {
+                                String::new()
+                            } else {
+                                format!("  ← {}", from.join(", "))
+                            }
+                        );
+                    }
+                    Ok(())
+                }
+            }
         }
         Cmd::Results {
             scan,

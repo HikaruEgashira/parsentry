@@ -55,6 +55,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
             "FIXTURE_MODEL",
             r.join("tests/fixtures/release-pipeline-model"),
         )
+        .env("PARSENTRY_EXE", env!("CARGO_BIN_EXE_parsentry"))
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -163,26 +164,32 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     let errs: Vec<serde_json::Value> = serde_json::from_slice(&o.stdout).unwrap();
     assert!(!errs.is_empty() && errs.iter().all(|f| f["level"] == "error"));
 
-    // The digest gives the agent the facts and the path for the one-screen summary.
+    // The exploration path: phases chain, tasks hang from their phase, and the agent's own
+    // node (added through the CLI during its run) hangs from its task.
     let o = bin()
-        .args(["digest", "--lang", "ja"])
+        .args(["path", "show", "--json", "--scan"])
         .arg(work.path())
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let dg: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
-    assert!(
-        dg["write_summary_to"]
-            .as_str()
+    let path: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let edge = |a: &str, b: &str| {
+        path["edges"]
+            .as_array()
             .unwrap()
-            .ends_with("summary.ja.md")
-    );
-    assert!(dg["requirements"].as_array().is_some_and(|r| !r.is_empty()));
-    assert!(dg["findings_by_level"]["error"].as_u64().unwrap() > 0);
-    assert!(
-        dg["stages"].as_array().is_some_and(|s| !s.is_empty()),
-        "stages from the store"
-    );
+            .iter()
+            .any(|e| e["from"] == a && e["to"] == b)
+    };
+    assert!(edge("phase:model", "phase:conformance"), "{path}");
+    assert!(edge("phase:conformance", "task:T2"), "{path}");
+    assert!(edge("task:T2", "deploy-always"), "{path}");
+    let o = bin()
+        .args(["broadcast", "--kind", "nope", "--scan"])
+        .arg(work.path())
+        .arg("x")
+        .output()
+        .unwrap();
+    assert!(!o.status.success(), "unknown broadcast kinds are refused");
 
     // The local store recorded the scan, the harness runs with usage, and the transcript.
     let db = std::env::temp_dir()
@@ -223,6 +230,13 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
                 "SELECT group_concat(state) FROM tasks WHERE scan = '{id}' AND state != 'done'"
             )),
             ""
+        );
+        assert_eq!(
+            q(&format!(
+                "SELECT task || ' ' || tool || ' ' || summary FROM activity WHERE scan = '{id}' AND kind = 'broadcast'"
+            )),
+            "T2 intent check whether deploy can run without checks",
+            "the agent's broadcast is on the scan's stream, attributed to its task"
         );
     }
 

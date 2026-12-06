@@ -37,7 +37,7 @@ export function configFromEnv(env = process.env): Config {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Files under a scan's work directory the API may serve. */
 const SERVABLE =
-  /^(report(\.(en|ja))?\.md|summary\.(en|ja)\.md|audit-report\.(en|ja)\.(html|pdf)|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
+  /^(report(\.(en|ja))?\.md|audit-report\.(en|ja)\.(html|pdf)|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -212,7 +212,15 @@ export function createServer(cfg: Config) {
       "SELECT id, task, phase, profile, model, started, ended, latency_ms, status, input_tokens, output_tokens, cache_read, cache_write, cost_usd, error FROM runs WHERE scan = $id ORDER BY id",
       { id },
     );
-    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback, frameworks, assets });
+    // The exploration path (worker seeds phases and tasks; agents add the rest). Older stores lack the tables.
+    let path: { nodes: unknown[]; edges: unknown[] } = { nodes: [], edges: [] };
+    try {
+      path = {
+        nodes: all("SELECT id, kind, label, state, task, note, ts FROM path_nodes WHERE scan = $id ORDER BY ts, rowid", { id }),
+        edges: all("SELECT src, dst, rel FROM path_edges WHERE scan = $id ORDER BY ts, rowid", { id }),
+      };
+    } catch {}
+    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback, frameworks, assets, path });
   }
 
   async function serveFile(id: string, rel: string): Promise<Response> {

@@ -86,7 +86,7 @@ impl Scan {
             .as_ref()
             .and_then(|s| s.lessons(&self.events.scan, 30).ok())
             .unwrap_or_default();
-        prompt::context(&self.lang, &lessons)
+        prompt::context(&self.lang, &lessons, &self.workdir)
     }
 
     pub fn step(&self) -> Result<Step> {

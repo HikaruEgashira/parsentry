@@ -73,6 +73,27 @@ CREATE TABLE IF NOT EXISTS activity (
   detail TEXT
 );
 CREATE INDEX IF NOT EXISTS activity_scan ON activity(scan, seq);
+-- Exploration path: what the scan set out to look at and what it found, as a graph.
+-- The worker adds a node per phase and per agent task; agents add the rest with `parsentry path`.
+CREATE TABLE IF NOT EXISTS path_nodes (
+  scan TEXT NOT NULL,
+  id TEXT NOT NULL,
+  kind TEXT NOT NULL,            -- phase | task | goal | intent | fact | finding | hint
+  label TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open',
+  task TEXT,
+  note TEXT,
+  ts TEXT NOT NULL,
+  PRIMARY KEY (scan, id)
+);
+CREATE TABLE IF NOT EXISTS path_edges (
+  scan TEXT NOT NULL,
+  src TEXT NOT NULL,
+  dst TEXT NOT NULL,
+  rel TEXT NOT NULL,             -- next | spawns | yields | proves | derived_from
+  ts TEXT NOT NULL,
+  PRIMARY KEY (scan, src, dst, rel)
+);
 CREATE TABLE IF NOT EXISTS drafts (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -202,39 +223,92 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Agent runs of the scan rooted at `workdir`, oldest first:
-    /// (task, phase, started, latency_ms, status, cost_usd, model).
-    #[allow(clippy::type_complexity)]
-    pub fn runs_of(
-        &self,
-        workdir: &Path,
-    ) -> Result<
-        Vec<(
-            String,
-            String,
-            String,
-            Option<i64>,
-            String,
-            Option<f64>,
-            Option<String>,
-        )>,
-    > {
+    /// Resolve a scan given its id, a unique id prefix, or its work directory.
+    pub fn scan_id(&self, arg: &str) -> Result<String> {
         let c = self.c();
+        let abs = std::fs::canonicalize(arg)
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
         let mut st = c.prepare(
-            "SELECT r.task, r.phase, r.started, r.latency_ms, r.status, r.cost_usd, r.model FROM runs r JOIN scans s ON s.id = r.scan WHERE s.workdir = ?1 ORDER BY r.started",
+            "SELECT id FROM scans WHERE id = ?1 OR workdir = ?1 OR workdir = ?2 OR id LIKE ?1 || '%' ORDER BY (id = ?1 OR workdir = ?1 OR workdir = ?2) DESC, updated DESC",
         )?;
-        let rows = st.query_map([workdir.display().to_string()], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-                r.get(6)?,
-            ))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let ids: Vec<String> = st
+            .query_map(params![arg, abs], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        match ids.as_slice() {
+            [] => anyhow::bail!("no scan {arg}: see `parsentry scans`"),
+            [one, ..] => Ok(one.clone()),
+        }
+    }
+
+    /// Add or update a node of the exploration path. Returns true when it is new.
+    #[allow(clippy::too_many_arguments)]
+    pub fn path_node(
+        &self,
+        scan: &str,
+        id: &str,
+        kind: &str,
+        label: &str,
+        state: Option<&str>,
+        task: Option<&str>,
+        note: Option<&str>,
+    ) -> Result<bool> {
+        let c = self.c();
+        let fresh = c.execute(
+            "INSERT OR IGNORE INTO path_nodes (scan, id, kind, label, state, task, note, ts) VALUES (?1, ?2, ?3, ?4, COALESCE(?5, 'open'), ?6, ?7, ?8)",
+            params![scan, id, kind, label, state, task, note, crate::scan::now_rfc3339()],
+        )? > 0;
+        if !fresh {
+            c.execute(
+                "UPDATE path_nodes SET kind = ?3, label = ?4, state = COALESCE(?5, state), note = COALESCE(?6, note) WHERE scan = ?1 AND id = ?2",
+                params![scan, id, kind, label, state, note],
+            )?;
+        }
+        Ok(fresh)
+    }
+
+    pub fn path_edge(&self, scan: &str, src: &str, dst: &str, rel: &str) -> Result<()> {
+        self.c().execute(
+            "INSERT OR IGNORE INTO path_edges (scan, src, dst, rel, ts) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![scan, src, dst, rel, crate::scan::now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// The latest phase node, which new tasks and agent nodes hang from by default.
+    pub fn path_last_phase(&self, scan: &str) -> Result<Option<String>> {
+        let c = self.c();
+        Ok(c
+            .query_row(
+                "SELECT id FROM path_nodes WHERE scan = ?1 AND kind = 'phase' ORDER BY rowid DESC LIMIT 1",
+                [scan],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Nodes (id, kind, label, state, task) and edges (src, dst, rel) of the scan's path.
+    #[allow(clippy::type_complexity)]
+    pub fn path(
+        &self,
+        scan: &str,
+    ) -> Result<(
+        Vec<(String, String, String, String, Option<String>)>,
+        Vec<(String, String, String)>,
+    )> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT id, kind, label, state, task FROM path_nodes WHERE scan = ?1 ORDER BY ts, rowid")?;
+        let nodes = st
+            .query_map([scan], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut st =
+            c.prepare("SELECT src, dst, rel FROM path_edges WHERE scan = ?1 ORDER BY ts, rowid")?;
+        let edges = st
+            .query_map([scan], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok((nodes, edges))
     }
 
     pub fn open_default() -> Result<Self> {

@@ -225,3 +225,39 @@ pre { background: var(--muted); border: 1px solid var(--border); border-radius: 
 .md.tight > :last-child { margin-bottom: 0; }
 .md ol { margin: 0 0 8px; padding-left: 22px; }
 .md pre { font: 11.5px/1.5 var(--font-mono); background: var(--muted); padding: 8px; border-radius: 6px; overflow-x: auto; margin: 0 0 8px; }
+
+/* Exploration path graph: one lane per phase, growing to the right */
+.pgraph { position: relative; overflow-x: auto; display: grid; gap: 14px; padding-bottom: 4px; }
+.pedges { position: absolute; inset: 0 auto auto 0; pointer-events: none; overflow: visible; }
+.pedges path { fill: none; stroke: var(--border); stroke-width: 1.5; }
+.pedges path.r-next { stroke: var(--muted-foreground); stroke-dasharray: 3 3; }
+.pedges path.r-yields, .pedges path.r-proves { stroke: oklch(0.65 0.17 25 / 0.7); }
+.plane { display: flex; gap: 36px; align-items: flex-start; position: relative; }
+.pcol { display: grid; gap: 8px; min-width: 150px; max-width: 240px; }
+.pnode { all: unset; box-sizing: border-box; display: grid; gap: 2px; padding: 7px 10px; border: 1px solid var(--border); border-left: 3px solid var(--kc, var(--border)); border-radius: 8px; background: var(--background); font-size: 12.5px; position: relative; z-index: 1; }
+button.pnode { cursor: pointer; }
+button.pnode:hover { background: var(--muted); }
+.pnode .pk { font: 10px var(--font-mono); color: var(--kc, var(--muted-foreground)); text-transform: uppercase; letter-spacing: .04em; }
+.pnode .pl { font-weight: 500; overflow-wrap: anywhere; }
+.pnode.k-phase { font-size: 13px; background: var(--muted); }
+.pnode.st-dismissed { opacity: .55; }
+.pnode.st-dismissed .pl { text-decoration: line-through; }
+.pnode.st-confirmed { box-shadow: inset 0 0 0 1px var(--kc); }
+.pnode.live { animation: stage-pulse 1.6s ease-in-out infinite; }
+.k-phase { --kc: oklch(0.55 0.02 260); }
+.k-task { --kc: oklch(0.6 0.03 260); }
+.k-goal { --kc: oklch(0.62 0.15 155); }
+.k-intent { --kc: oklch(0.6 0.16 255); }
+.k-fact { --kc: oklch(0.7 0.15 75); }
+.k-finding { --kc: oklch(0.6 0.2 22); }
+.k-hint { --kc: oklch(0.58 0.18 300); }
+.plegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted-foreground); margin-bottom: 12px; }
+.plegend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--kc); margin-right: 5px; }
+
+/* Agent judgements in the broadcast */
+.bc-row.agent { background: color-mix(in oklch, var(--muted) 55%, transparent); border-radius: 6px; }
+.bc-chip { display: inline-block; font: 10.5px var(--font-mono); padding: 0 6px; border-radius: 4px; color: var(--kc, var(--muted-foreground)); background: color-mix(in oklch, var(--kc, var(--muted-foreground)) 14%, transparent); }
+.bc-chip.s-intent { --kc: oklch(0.6 0.16 255); } .bc-chip.s-fact { --kc: oklch(0.7 0.15 75); } .bc-chip.s-finding { --kc: oklch(0.6 0.2 22); }
+.bc-chip.s-hint { --kc: oklch(0.58 0.18 300); } .bc-chip.s-goal { --kc: oklch(0.62 0.15 155); } .bc-chip.s-decision { --kc: oklch(0.55 0.15 180); } .bc-chip.s-question { --kc: oklch(0.6 0.12 50); }
+.bc-text { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.bc-text .md { flex: 1; min-width: 0; }

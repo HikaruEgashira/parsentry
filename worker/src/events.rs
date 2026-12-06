@@ -23,6 +23,11 @@ impl Events {
 
     /// Scan-level event (phase, ingest, check, finding, complete).
     pub fn emit(&self, kind: &str, data: Value) {
+        if kind == "phase"
+            && let Some(p) = data["phase"].as_str()
+        {
+            self.path_phase(p);
+        }
         let summary = summarize(kind, &data);
         self.record(
             Activity {
@@ -37,6 +42,28 @@ impl Events {
             },
             &data,
         );
+    }
+
+    /// Seed the exploration path: phases chain one after another.
+    fn path_phase(&self, phase: &str) {
+        let Some(st) = &self.store else { return };
+        let id = format!("phase:{phase}");
+        let prev = st.path_last_phase(&self.scan).ok().flatten();
+        // A phase entered again (report after translation, a re-scan) keeps its place in the chain.
+        let fresh = st
+            .path_node(&self.scan, &id, "phase", phase, None, None, None)
+            .unwrap_or(false);
+        if let Some(prev) = prev.filter(|p| fresh && *p != id) {
+            let _ = st.path_edge(&self.scan, &prev, &id, "next");
+        }
+    }
+
+    /// Seed the exploration path: each agent task hangs from the phase that started it.
+    pub fn path_task(&self, task: &str, phase: &str) {
+        let Some(st) = &self.store else { return };
+        let id = format!("task:{task}");
+        let _ = st.path_node(&self.scan, &id, "task", task, None, Some(task), None);
+        let _ = st.path_edge(&self.scan, &format!("phase:{phase}"), &id, "spawns");
     }
 
     /// Transcript-level event from a harness run.

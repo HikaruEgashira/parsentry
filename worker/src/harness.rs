@@ -271,6 +271,7 @@ impl Pool<'_> {
         }
         let runs_dir = self.workdir.join("runs");
         let _ = std::fs::create_dir_all(&runs_dir);
+        self.events.path_task(&t.id, phase);
         let store = self.events.store.clone();
         let run = store.as_ref().and_then(|s| {
             s.start_run(
@@ -294,6 +295,7 @@ impl Pool<'_> {
             .env("PARSENTRY_TASK", &t.id)
             .env("PARSENTRY_PROMPT_FILE", &t.file)
             .env("PARSENTRY_WORKDIR", &self.workdir)
+            .env("PARSENTRY_SCAN", &self.events.scan)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
