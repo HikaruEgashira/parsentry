@@ -756,7 +756,8 @@ async function scanPage(id: string) {
     return graphView();
   };
   const graphView = (): Node => {
-    const nodes = d.path?.nodes ?? [];
+    // Dismissed leads are not shown: the map is what the scan stands on.
+    const nodes = (d.path?.nodes ?? []).filter((n) => n.state !== "dismissed");
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const edges = (d.path?.edges ?? []).filter((e) => byId.has(e.src) && byId.has(e.dst));
     const parent = new Map<string, string>();
