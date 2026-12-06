@@ -237,7 +237,6 @@ pass: "合格",
 "translate": "翻訳",
 "Japanese": "日本語",
 "agents": "エージェントの判断",
-"Agents add to the path as they find things to explore (parsentry path add). This scan has none yet; its stages are shown instead.": "エージェントは探索すべきものを見つけるたびに経路へ追加します (parsentry path add)。このスキャンにはまだないため、段階を表示しています。",
 "task": "タスク",
 "goal": "目標",
 "intent": "意図",
@@ -540,7 +539,7 @@ async function dashboard() {
   const form = h(
     "form",
     { class: "card-b" },
-    h("p", { class: "sub", style: "margin:0" }, t("Anything that describes the system: controls, specs, design docs (md, docx, pptx, pdf), IaC, CI, API definitions, repositories. Runs on this machine with your local harness.")),
+    "",
     h("label", {}, t("Paths or repositories, one per line")),
     inputs,
     h("label", {}, t("Frameworks")),
@@ -578,7 +577,7 @@ async function dashboard() {
   const kpi = (l: string, v: Child) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v));
   app.replaceChildren(
     h("h1", {}, t("Dashboard")),
-    h("div", { class: "sub" }, t("Spec-driven threat modeling on this machine")),
+    "",
     h(
       "div",
       { class: "kpis" },
@@ -726,8 +725,7 @@ async function scanPage(id: string) {
   const pathView = (): Node => {
     const nodes = d.path?.nodes ?? [];
     if (!nodes.some((n) => n.kind !== "phase" && n.kind !== "task")) {
-      const note = h("p", { class: "sub" }, t("Agents add to the path as they find things to explore (parsentry path add). This scan has none yet; its stages are shown instead."));
-      return nodes.length ? h("div", {}, graphView(), note) : h("div", {}, stagesView(), note);
+      return nodes.length ? graphView() : stagesView();
     }
     return graphView();
   };
@@ -1412,7 +1410,7 @@ async function discoveryPage() {
   const err = h("p", { class: "err-msg" });
   const alertErr = (x: unknown) => (err.textContent = String((x as Error).message));
   app.replaceChildren(
-    h("div", { style: "display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap" }, h("div", {}, h("h1", {}, t("Discovery")), h("div", { class: "sub" }, t("Scan candidates found from your local repositories and GitHub. Start the ones worth scanning."))), STATIC ? "" : run),
+    h("div", { style: "display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap" }, h("div", {}, h("h1", {}, t("Discovery")), ""), STATIC ? "" : run),
     err,
     h("div", { style: "height:16px" }),
     card(
@@ -1484,7 +1482,7 @@ function lastRun(r: DiscoverReport) {
         ),
         h("div", { style: "display:flex;gap:8px;align-items:center;margin-bottom:8px" }, h("b", {}, t("Passed over")), q),
         rows,
-        h("p", { class: "sub", style: "margin:10px 0 0" }, t("Run `parsentry discover --explain <repo>` for a repository's full score breakdown.")),
+        "",
       ),
     ),
   );
@@ -1498,7 +1496,7 @@ async function recordsPage() {
   if (!runs) return;
   app.replaceChildren(
     h("h1", {}, t("Records")),
-    h("div", { class: "sub", style: "margin-bottom:16px" }, t("Every harness run: model, latency, tokens, cost, outcome.")),
+    "",
     card(
       `${runs.length} runs`,
       runs.length
