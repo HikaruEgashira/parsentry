@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [docs/site/**, docs/images/**, logo.svg, .github/workflows/pages.yml]
+    paths: [docs/site/**, docs/images/**, docs/demo/**, logo.svg, logo-dark.svg, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions: {}
@@ -28,6 +28,7 @@ jobs:
           cp docs/site/index.html _site/
           cp logo.svg _site/
           cp docs/images/*.png _site/images/
+          cp -R docs/demo _site/demo
           touch _site/.nojekyll
       - name: Deploy to GitHub Pages
         timeout-minutes: 5

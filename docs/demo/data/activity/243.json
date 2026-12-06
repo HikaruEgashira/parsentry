@@ -1,0 +1,1 @@
+{"seq":243,"scan":"privacy-service-943ce0ddb2","task":null,"run":null,"ts":"2026-12-06T07:26:43Z","kind":"phase","tool":null,"tool_use_id":null,"is_error":0,"summary":"phase conformance","detail":"{\"pending\":[\"T1\",\"T2\",\"T3\",\"T4\",\"T5\",\"assets-api\"],\"phase\":\"conformance\"}"}

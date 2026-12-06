@@ -1,0 +1,1 @@
+{"seq":123,"scan":"release-pipeline-bd7eca64d8","task":"model","run":7,"ts":"2026-12-06T07:17:06Z","kind":"tool_result","tool":null,"tool_use_id":"toolu_0118SG3nEwMnZ3tZPTRjyYY4","is_error":1,"summary":"Contains backslash-escaped whitespace","detail":"Contains backslash-escaped whitespace"}

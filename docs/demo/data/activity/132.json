@@ -1,0 +1,1 @@
+{"seq":132,"scan":"release-pipeline-bd7eca64d8","task":"model","run":7,"ts":"2026-12-06T07:17:34Z","kind":"tool_result","tool":null,"tool_use_id":"toolu_01PvMA7MEQQ1hWLhjoyxALxh","is_error":1,"summary":"Contains brace with quote character (expansion obfuscation)","detail":"Contains brace with quote character (expansion obfuscation)"}

@@ -58,3 +58,8 @@ cd web && bun test        # target/debug/parsentry を使う
 ```
 
 e2e は Java と tla2tools.jar (`parsentry setup`) が要る。CI では欠けていれば失敗する。
+
+## Demo
+
+`docs/demo` は同梱の例を実際にスキャンした結果の読み取り専用スナップショット (Pages の /demo)。
+`PARSENTRY_HOME=<demo home> bun web/scripts/build-demo.ts docs/demo` で作り直す (端末の home パスは `~` に置換)。

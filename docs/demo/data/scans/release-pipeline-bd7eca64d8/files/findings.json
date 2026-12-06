@@ -1,0 +1,539 @@
+[
+  {
+    "id": "04e775d0254ce21f",
+    "rule": "spec/property-violated",
+    "level": "error",
+    "title": "OnlyCheckedCommitsDeployed does not hold in the design (spec/Pipeline.cfg)",
+    "message": "TLC found a 5-step behaviour of spec/Pipeline.tla that violates OnlyCheckedCommitsDeployed. The design therefore cannot satisfy: RP-01.02: Only commits whose checks passed on both the pull request and main MUST be deployed. Steps: Initial predicate → PrChecksPass → OutOfBand → Merge → DispatchDeploy.",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T2",
+      "T3",
+      "T6"
+    ],
+    "spec": {
+      "module": "spec/Pipeline.tla",
+      "config": "spec/Pipeline.cfg",
+      "property": "OnlyCheckedCommitsDeployed"
+    },
+    "trace": [
+      {
+        "index": 1,
+        "action": "Initial predicate",
+        "vars": [
+          [
+            "closedEarly",
+            "FALSE"
+          ],
+          [
+            "deployed",
+            "{}"
+          ],
+          [
+            "drift",
+            "FALSE"
+          ],
+          [
+            "issueOpen",
+            "FALSE"
+          ],
+          [
+            "mainPass",
+            "{}"
+          ],
+          [
+            "merged",
+            "{}"
+          ],
+          [
+            "prCred",
+            "FALSE"
+          ],
+          [
+            "prPass",
+            "{}"
+          ]
+        ]
+      },
+      {
+        "index": 2,
+        "action": "PrChecksPass line 11, col 20 to line 12, col 87 of module Pipeline",
+        "vars": [
+          [
+            "closedEarly",
+            "FALSE"
+          ],
+          [
+            "deployed",
+            "{}"
+          ],
+          [
+            "drift",
+            "FALSE"
+          ],
+          [
+            "issueOpen",
+            "FALSE"
+          ],
+          [
+            "mainPass",
+            "{}"
+          ],
+          [
+            "merged",
+            "{}"
+          ],
+          [
+            "prCred",
+            "FALSE"
+          ],
+          [
+            "prPass",
+            "{c1}"
+          ]
+        ]
+      },
+      {
+        "index": 3,
+        "action": "OutOfBand line 27, col 14 to line 28, col 88 of module Pipeline",
+        "vars": [
+          [
+            "closedEarly",
+            "FALSE"
+          ],
+          [
+            "deployed",
+            "{}"
+          ],
+          [
+            "drift",
+            "TRUE"
+          ],
+          [
+            "issueOpen",
+            "FALSE"
+          ],
+          [
+            "mainPass",
+            "{}"
+          ],
+          [
+            "merged",
+            "{}"
+          ],
+          [
+            "prCred",
+            "FALSE"
+          ],
+          [
+            "prPass",
+            "{c1}"
+          ]
+        ]
+      },
+      {
+        "index": 4,
+        "action": "Merge line 16, col 13 to line 18, col 87 of module Pipeline",
+        "vars": [
+          [
+            "closedEarly",
+            "FALSE"
+          ],
+          [
+            "deployed",
+            "{}"
+          ],
+          [
+            "drift",
+            "TRUE"
+          ],
+          [
+            "issueOpen",
+            "FALSE"
+          ],
+          [
+            "mainPass",
+            "{}"
+          ],
+          [
+            "merged",
+            "{c1}"
+          ],
+          [
+            "prCred",
+            "FALSE"
+          ],
+          [
+            "prPass",
+            "{c1}"
+          ]
+        ]
+      },
+      {
+        "index": 5,
+        "action": "DispatchDeploy line 23, col 22 to line 26, col 75 of module Pipeline",
+        "vars": [
+          [
+            "closedEarly",
+            "FALSE"
+          ],
+          [
+            "deployed",
+            "{c1}"
+          ],
+          [
+            "drift",
+            "TRUE"
+          ],
+          [
+            "issueOpen",
+            "FALSE"
+          ],
+          [
+            "mainPass",
+            "{}"
+          ],
+          [
+            "merged",
+            "{c1}"
+          ],
+          [
+            "prCred",
+            "FALSE"
+          ],
+          [
+            "prPass",
+            "{c1}"
+          ]
+        ]
+      }
+    ],
+    "location": null,
+    "cwe": []
+  },
+  {
+    "id": "4d9edd3e3fd1df8b",
+    "rule": "spec/property-violated",
+    "level": "error",
+    "title": "OnlyCheckedCommitsDeployed does not hold in the code (spec/DeployWorkflow.cfg)",
+    "message": "TLC found a 2-step behaviour of spec/DeployWorkflow.tla that violates OnlyCheckedCommitsDeployed. The design therefore cannot satisfy: RP-01.02: Only commits whose checks passed on both the pull request and main MUST be deployed. Steps: Initial predicate → Push.",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T2",
+      "T3",
+      "T6"
+    ],
+    "spec": {
+      "module": "spec/DeployWorkflow.tla",
+      "config": "spec/DeployWorkflow.cfg",
+      "property": "OnlyCheckedCommitsDeployed"
+    },
+    "trace": [
+      {
+        "index": 1,
+        "action": "Initial predicate",
+        "vars": [
+          [
+            "checked",
+            "{}"
+          ],
+          [
+            "deployed",
+            "{}"
+          ],
+          [
+            "prCred",
+            "FALSE"
+          ]
+        ]
+      },
+      {
+        "index": 2,
+        "action": "Push line 21, col 3 to line 24, col 21 of module DeployWorkflow",
+        "vars": [
+          [
+            "checked",
+            "{}"
+          ],
+          [
+            "deployed",
+            "{c1}"
+          ],
+          [
+            "prCred",
+            "FALSE"
+          ]
+        ]
+      }
+    ],
+    "location": null,
+    "cwe": []
+  },
+  {
+    "id": "65697aa470bfd6b3",
+    "rule": "trace/requirement-without-property",
+    "level": "note",
+    "title": "RP-03.01 is not backed by a behavioural property",
+    "message": "Reason given: static configuration value (KMS CMK on storage); no state transition. The requirement needs evidence outside the model.",
+    "requirements": [
+      "RP-03.01"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": null,
+    "cwe": []
+  },
+  {
+    "id": "35d9833aa7baf488",
+    "rule": "impl/nonconformance",
+    "level": "warning",
+    "title": "Deploy role trust policy pinning to refs/heads/main is asserted but not implemented in any artifact",
+    "message": "deploy.yml assumes arn:aws:iam::123456789012:role/deploy through GitHub OIDC (role-to-assume). The only defence against a PR job that adds 'permissions: id-token: write' and the same configure-aws-credentials step is the role's trust-policy condition on token.actions.githubusercontent.com:sub = repo:<org>/<repo>:ref:refs/heads/main. No trust policy or IaC exists in the repository, and design.md line 7 only states it. If the condition is a wildcard (repo:<org>/<repo>:*), StringLike on the repo, or aud-only, a pull_request run gets a token with sub repo:<org>/<repo>:pull_request and assumes the production role. That violates RP-01.01. The spec constant RoleTrustsMainOnly = TRUE is unverified. Fix: commit the trust policy as IaC with StringEquals on sub = ref:refs/heads/main, or with an environment-scoped sub plus an environment protection rule, and add a policy test.",
+    "requirements": [
+      "RP-01.01"
+    ],
+    "threats": [
+      "T1"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 26
+    },
+    "cwe": [
+      "CWE-284",
+      "CWE-1220"
+    ]
+  },
+  {
+    "id": "0345b9e96c21b267",
+    "rule": "impl/nonconformance",
+    "level": "note",
+    "title": "PrRequestsIdToken is attacker-controlled and cannot serve as a guard",
+    "message": "design.md line 7 says 'Pull request jobs do not request id-token: write'. In a same-repo PR, the workflow file and its permissions block come from the PR head, so the PR author chooses them. This is the exact edit the threat describes. Forks get a read-only token without id-token, but same-repo branches do not have that restriction. The spec's PrRequestsIdToken = FALSE assumption therefore does not hold against the threat actor, and RP-01.01 depends entirely on the unverified trust policy (finding 1).",
+    "requirements": [
+      "RP-01.01"
+    ],
+    "threats": [
+      "T1"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/docs/design.md",
+      "line": 7
+    },
+    "cwe": [
+      "CWE-284"
+    ]
+  },
+  {
+    "id": "618606e1044030dc",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "deploy runs with if: always(), so the checks gate can be bypassed",
+    "message": "The deploy job has needs: [checks] but if: always(). always() makes deploy run regardless of the result of checks (success, failure, skipped or cancelled). So deploy is not limited to commits in mainPass. On push, a commit whose `make test` failed is still deployed with the production role.",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T2"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 17
+    },
+    "cwe": [
+      "CWE-284",
+      "CWE-693"
+    ]
+  },
+  {
+    "id": "f96eb1b876b4ca82",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "workflow_dispatch skips checks and deploys an unchecked commit",
+    "message": "workflow_dispatch (line 5) is enabled and checks has if: github.event_name == 'push' (line 10), so a manual run skips checks. deploy then runs (line 17) and assumes arn:aws:iam::...:role/deploy. A maintainer, or a compromised maintainer account, can deploy any ref they choose without the main checks. This violates RP-01.02. design.md section 5 ('The manual run skips the checks') states this behaviour openly, which contradicts the requirement.",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T2"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 10
+    },
+    "cwe": [
+      "CWE-284"
+    ]
+  },
+  {
+    "id": "97c10b41c53a72f9",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "Deploy job runs even when main checks fail or are skipped (if: always())",
+    "message": "In ci/deploy.yml the deploy job has `needs: [checks]` with `if: always()`. GitHub Actions therefore runs deploy whether checks succeeded, failed, was cancelled or was skipped. On a push to main, a commit whose `make test` fails is still deployed with the OIDC deploy role. This breaks the spec's PushDeploy assumption that deploy happens only when checks pass (mainPass). Fix: use `if: needs.checks.result == 'success'`, or drop `always()`.",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T3"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 17
+    },
+    "cwe": [
+      "CWE-284",
+      "CWE-693"
+    ]
+  },
+  {
+    "id": "e39644754da1d466",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "workflow_dispatch hotfix path deploys without main checks",
+    "message": "deploy.yml is triggered by workflow_dispatch (line 5). The checks job is gated on `github.event_name == 'push'` (line 10), so a manual run skips it, and `if: always()` lets deploy run anyway. Main's tip is deployed with no checks on main. Nothing ties the dispatched commit to a PR whose checks passed either. design.md step 5 states the hotfix run skips checks on purpose. This is the DispatchDeploy action with DispatchSkipsChecks = TRUE, which violates OnlyCheckedCommitsDeployed (RP-01.02).",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T3"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 5
+    },
+    "cwe": [
+      "CWE-284"
+    ]
+  },
+  {
+    "id": "12c422e11c687bfb",
+    "rule": "impl/nonconformance",
+    "level": "warning",
+    "title": "Main ruleset requiring PR checks is not present as code",
+    "message": "The guard RulesetRequiresChecks (Merge requires prPass) is asserted only in docs/design.md line 2. The repo has no ruleset or branch-protection configuration (Terraform, ruleset JSON) that requires status checks or blocks bypass actors and direct pushes. The guard cannot be verified and may be missing or bypassable. If it is absent, a direct push to main reaches the push-triggered deploy without PR checks.",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T3"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/docs/design.md",
+      "line": 2
+    },
+    "cwe": [
+      "CWE-284"
+    ]
+  },
+  {
+    "id": "80afb644df320bae",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "Scheduled drift check is not implemented (DriftCheckEnabled assumption unmet)",
+    "message": "docs/design.md:6 says a scheduled drift check compares production with the last applied state and opens an Issue. The only workflow, ci/deploy.yml, triggers only on push to main and workflow_dispatch (lines 2-5). It has no schedule trigger, no drift-comparison step and no Issue-creation step, and no other workflow exists in the example. An out-of-band change (the spec's OutOfBand action) therefore never leads to DriftCheck, issueOpen never becomes TRUE, and DriftTracked (drift ~> issueOpen) fails. This is the NoDriftCheck.cfg counterexample.",
+    "requirements": [
+      "RP-02.01"
+    ],
+    "threats": [
+      "T4"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 2
+    },
+    "cwe": [
+      "CWE-778",
+      "CWE-284"
+    ]
+  },
+  {
+    "id": "c5ab908524584bd4",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "Drift Issue closure is not gated on a recheck (CloseRequiresRecheck assumption unmet)",
+    "message": "docs/design.md:11 says the Issue closes when a recheck matches, but no artifact enforces this. There is no automation that closes the Issue only after a clean recheck, and no control that stops the Issue being closed manually or by other automation while drift persists. GitHub Issues can be closed by anyone with triage or write access. The spec's CloseIssue guard (CloseRequiresRecheck => ~drift) is therefore not provided: an Issue can close while drift = TRUE, which violates DriftIssueNotClosedEarly (the EarlyClose.cfg counterexample). The change then persists untracked, because nothing reopens the Issue: DriftCheck fires only on a fresh detection, and no scheduled check exists.",
+    "requirements": [
+      "RP-02.01"
+    ],
+    "threats": [
+      "T4"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/docs/design.md",
+      "line": 11
+    },
+    "cwe": [
+      "CWE-284",
+      "CWE-778"
+    ]
+  },
+  {
+    "id": "e0069f9d4e49576f",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "deploy runs regardless of checks result (if: always())",
+    "message": "jobs.deploy has needs: [checks] with if: always(). always() overrides the default success() condition, so on push to main when 'make test' fails (or checks is cancelled), deploy still assumes arn:aws:iam::123456789012:role/deploy via OIDC and runs 'make deploy', shipping a failing commit. Violates RP-01.02. Fix: drop the if or use if: needs.checks.result == 'success'.",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T6"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 17
+    },
+    "cwe": [
+      "CWE-284",
+      "CWE-693"
+    ]
+  },
+  {
+    "id": "1fb911ab8513b390",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "workflow_dispatch deploys with checks skipped, from any ref",
+    "message": "checks is limited to push events (line 10), but the workflow also triggers on workflow_dispatch (line 5). On dispatch checks is skipped, and if: always() lets deploy run anyway on whatever branch/ref the dispatcher selects, so unchecked (and non-main) commits get deployed. Fix: remove workflow_dispatch or run checks on it as well, require needs.checks.result == 'success', and restrict to github.ref == 'refs/heads/main' (plus an environment protection rule / OIDC sub condition on the role).",
+    "requirements": [
+      "RP-01.02"
+    ],
+    "threats": [
+      "T6"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "release-pipeline/ci/deploy.yml",
+      "line": 5
+    },
+    "cwe": [
+      "CWE-284"
+    ]
+  }
+]

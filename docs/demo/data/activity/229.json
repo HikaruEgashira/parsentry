@@ -1,0 +1,1 @@
+{"seq":229,"scan":"privacy-service-943ce0ddb2","task":null,"run":null,"ts":"2026-12-06T07:26:38Z","kind":"check","tool":null,"tool_use_id":null,"is_error":0,"summary":"TLC spec/PrivacyNoMinimise.cfg running","detail":"{\"config\":\"spec/PrivacyNoMinimise.cfg\",\"module\":\"spec/Privacy.tla\",\"status\":\"running\"}"}

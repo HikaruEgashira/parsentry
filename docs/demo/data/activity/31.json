@@ -1,0 +1,1 @@
+{"seq":31,"scan":"release-pipeline-bd7eca64d8","task":null,"run":null,"ts":"2026-12-06T06:39:34Z","kind":"check","tool":null,"tool_use_id":null,"is_error":0,"summary":"TLC spec/Reachable.cfg running","detail":"{\"config\":\"spec/Reachable.cfg\",\"module\":\"spec/Pipeline.tla\",\"status\":\"running\"}"}

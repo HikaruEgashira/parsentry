@@ -1,0 +1,1 @@
+{"seq":61,"scan":"release-pipeline-bd7eca64d8","task":null,"run":null,"ts":"2026-12-06T06:40:01Z","kind":"check","tool":null,"tool_use_id":null,"is_error":0,"summary":"TLC spec/NoDriftCheck.cfg running","detail":"{\"config\":\"spec/NoDriftCheck.cfg\",\"module\":\"spec/Pipeline.tla\",\"status\":\"running\"}"}
