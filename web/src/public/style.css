@@ -1,4 +1,4 @@
-/* gh-intel design tokens (Linear editorial minimalism, gh-intel packages/web-beta/DESIGN.md).
+/* Design tokens (editorial minimalism).
    The accent marks primary actions, links, focus and the selected item only; colour otherwise
    carries status. Radius ≤ 8px, no gradients, shadows on popovers only. */
 :root {
@@ -174,7 +174,7 @@ pre { background: var(--muted); border: 1px solid var(--border); border-radius: 
 .tour-actions { display: flex; gap: 6px; align-items: center; }
 @media (prefers-reduced-motion: reduce) { .tour-ring, .tour-pop { transition: none; animation: none !important; } }
 
-/* Exploration path (artex: 探索経路) */
+/* Exploration path */
 .path { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
 .path-step { display: flex; align-items: stretch; gap: 8px; }
 .path-arrow { align-self: center; color: var(--muted-foreground); }
@@ -191,7 +191,7 @@ pre { background: var(--muted); border: 1px solid var(--border); border-radius: 
 @keyframes stage-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in oklch, var(--primary) 8%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .stage.live { animation: none; } }
 
-/* Broadcast (artex: ブロードキャスト) */
+/* Broadcast */
 .bc-day { font: 600 11px var(--font-mono); color: var(--muted-foreground); padding: 10px 0 4px; border-bottom: 1px solid var(--border); }
 .bc-row { display: grid; grid-template-columns: 64px 96px minmax(0, 1fr); gap: 8px; padding: 4px 0; font-size: 12.5px; }
 
@@ -268,3 +268,9 @@ button.pnode:hover { background: var(--muted); }
 .fgroup .gc b { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 .glevels { display: inline-flex; gap: 4px; }
 .fgroup > .finding { margin-left: 18px; }
+
+/* Records filters */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.filters input, .filters select { height: 30px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); font: inherit; padding: 0 8px; }
+.kpi .sub { font-size: 12px; margin-top: 2px; }
+td .mono, td.mono { white-space: nowrap; }

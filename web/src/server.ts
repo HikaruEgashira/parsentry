@@ -422,7 +422,7 @@ export function createServer(cfg: Config) {
         return json(
           all(
             `SELECT r.*, s.inputs FROM runs r LEFT JOIN scans s ON s.id = r.scan
-             ${scan ? "WHERE r.scan = $scan" : ""} ORDER BY r.id DESC LIMIT 500`,
+             ${scan ? "WHERE r.scan = $scan" : ""} ORDER BY r.id DESC LIMIT 5000`,
             scan ? { scan } : {},
           ),
         );

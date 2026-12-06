@@ -27,10 +27,10 @@ report      : findings.json / findings.sarif.json / evaluation.json / evaluation
 ```
 
 状態: `$PARSENTRY_HOME/parsentry.db` (`worker/src/store.rs`) が唯一の正本。web はここを読むだけで、
-イベントは `events::Events::emit` の 1 箇所から activity に書く (artex の emitActivity と同じ)。
+イベントは `events::Events::emit` の 1 箇所から activity に書く。
 SSE は activity を seq で tail し、`id:` と Last-Event-ID で再開する。
 
-ハーネス (`worker/src/harness.rs`、artex の llmpool + llmrec 相当):
+ハーネス (`worker/src/harness.rs`):
 - profile は `harness.yaml` か PATH の claude / codex。優先度順、profile ごとの同時実行数
 - failover は最初のツール呼び出しより前の失敗だけ (以後はファイルを書いた可能性があるため報告)
 - circuit breaker: 3 回連続失敗か認証・上限の失敗で 1m → 5m → 30m (profile_health)

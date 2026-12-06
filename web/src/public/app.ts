@@ -236,6 +236,15 @@ pass: "合格",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
 "Japanese": "日本語",
+"scan": "スキャン",
+"Search scan, task, model, error": "スキャン・タスク・モデル・エラーで検索",
+"All time": "全期間",
+"Totals": "集計",
+"Share": "割合",
+"day": "日",
+"profile": "プロファイル",
+"showing": "表示",
+"No runs match.": "条件に合う実行はありません。",
 "No grouping": "グループなし",
 "requirement": "要件",
 "threat": "脅威",
@@ -426,7 +435,7 @@ const short = (inputs: string[]) => {
   const list = (named.length ? named : what).map((i) => i.split("/").filter(Boolean).slice(-2).join("/"));
   return [list[0] ?? inputs[0] ?? "", list.length > 1 ? `+${list.length - 1}` : ""].filter(Boolean).join(" ");
 };
-// Stable colour per agent/task identity (artex: worker chips).
+// Stable colour per agent/task identity.
 const PALETTE = ["#d97706", "#2563eb", "#059669", "#7c3aed", "#db2777", "#0891b2", "#65a30d", "#dc2626"];
 const chip = (name: string) => {
   let x = 0;
@@ -893,7 +902,7 @@ async function scanPage(id: string) {
     return card(t("Exploration path"), h("div", { class: "card-b path" }, ...stages.map((st, i) => h("div", { class: "path-step" }, i ? h("span", { class: "path-arrow", "aria-hidden": "true" }, "→") : "", node(st, i)))));
   };
 
-  /** Transcript per task, grouped like artex: tool_use paired with its tool_result. */
+  /** Transcript per task: tool_use paired with its tool_result. */
   const sessionsView = (): Node => {
     const tasks = d.tasks.length ? d.tasks : [...new Set(activity.filter((a) => a.task).map((a) => a.task!))].map((t) => ({ id: t, phase: "", state: "", profile: null, attempts: 0 }));
     if (!tasks.length) return h("div", { class: "card empty" }, t("No agent sessions yet. In skill mode the calling agent's own transcript is not recorded here."));
@@ -1571,32 +1580,122 @@ async function recordsPage() {
   crumbs.replaceChildren(h("b", {}, t("Records")));
   const runs = await api<Run[]>("/api/runs").catch((x) => (fail(x), null));
   if (!runs) return;
-  app.replaceChildren(
-    h("h1", {}, t("Records")),
-    "",
-    card(
-      `${runs.length} runs`,
-      runs.length
-        ? table(
-            ["#", t("When"), t("Scan"), t("Task"), t("Profile"), t("Model"), t("Status"), [t("Latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"]],
-            runs.map((r) => [
-              h("span", { class: "mono sub" }, r.id),
-              h("span", { class: "sub" }, ago(r.started)),
-              r.scan ? h("a", { href: `/scans/${encodeURIComponent(r.scan)}` }, r.inputs ? short(JSON.parse(r.inputs)) : r.scan) : "—",
-              chip(r.task),
-              chip(r.profile),
-              h("span", { class: "mono" }, r.model ?? "—"),
-              h("span", { title: r.error ?? "" }, badge(r.status)),
-              num(ms(r.latency_ms)),
-              num(fmt(r.input_tokens)),
-              num(fmt(r.output_tokens)),
-              num(fmt(r.cache_read + r.cache_write)),
-              num(usd(r.cost_usd)),
-            ]),
-          )
-        : h("div", { class: "empty" }, t("No harness runs yet.")),
-    ),
+  const name = (r: Run) => (r.inputs ? short(JSON.parse(r.inputs)) : (r.scan ?? ""));
+  // Filters live in the URL so a filtered view can be linked and survives reloads.
+  const q = currentQuery();
+  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", phase: q.get("phase") ?? "", profile: q.get("profile") ?? "", model: q.get("model") ?? "", status: q.get("status") ?? "", since: q.get("since") ?? "", by: q.get("by") ?? "model" };
+  const sync = () => {
+    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "model")));
+    history.replaceState(null, "", `/records${u.size ? `?${u}` : ""}`);
+  };
+  const SINCE: Record<string, number> = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
+  const opts = (k: keyof Run | "name") => [...new Set(runs.map((r) => (k === "name" ? name(r) : String(r[k] ?? ""))).filter(Boolean))].sort();
+  const select = (key: "scan" | "phase" | "profile" | "model" | "status", label: string, values: [string, string][]) => {
+    const el = h("select", { onchange: () => ((f[key] = (el as HTMLSelectElement).value), draw()) }, h("option", { value: "" }, `${label}: ${t("all")}`), ...values.map(([v, l]) => h("option", { value: v }, l))) as HTMLSelectElement;
+    el.value = f[key];
+    return el;
+  };
+  const search = h("input", { type: "search", placeholder: t("Search scan, task, model, error"), value: f.q, style: "min-width:240px;flex:1" }) as HTMLInputElement;
+  search.addEventListener("input", () => ((f.q = search.value), draw()));
+  const since = h("select", { onchange: () => ((f.since = since.value), draw()) }, ...[["", t("All time")], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]].map(([v, l]) => h("option", { value: v }, l))) as HTMLSelectElement;
+  since.value = f.since;
+  const scans = [...new Map(runs.filter((r) => r.scan).map((r) => [r.scan!, name(r)])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const controls = h(
+    "div",
+    { class: "filters" },
+    search,
+    select("scan", t("Scan"), scans),
+    select("phase", t("Phase"), opts("phase").map((v) => [v, t(v)])),
+    select("profile", t("Profile"), opts("profile").map((v) => [v, v])),
+    select("model", t("Model"), opts("model").map((v) => [v, v])),
+    select("status", t("Status"), opts("status").map((v) => [v, t(v)])),
+    since,
   );
+  const kpis = h("div", { class: "kpis" });
+  const breakdown = h("div");
+  const list = h("div");
+  const draw = () => {
+    sync();
+    const now = Date.now();
+    const needle = f.q.trim().toLowerCase();
+    const rows = runs.filter(
+      (r) =>
+        (!f.scan || r.scan === f.scan) &&
+        (!f.phase || r.phase === f.phase) &&
+        (!f.profile || r.profile === f.profile) &&
+        (!f.model || r.model === f.model) &&
+        (!f.status || r.status === f.status) &&
+        (!f.since || now - Date.parse(r.started) <= SINCE[f.since]) &&
+        (!needle || [name(r), r.scan, r.task, r.phase, r.profile, r.model, r.error].some((x) => x?.toLowerCase().includes(needle))),
+    );
+    const sum = (xs: Run[], k: (r: Run) => number) => xs.reduce((a, r) => a + k(r), 0);
+    const total = (xs: Run[]) => ({
+      n: xs.length,
+      ok: xs.filter((r) => r.status === "ok").length,
+      in: sum(xs, (r) => r.input_tokens),
+      out: sum(xs, (r) => r.output_tokens),
+      cache: sum(xs, (r) => r.cache_read + r.cache_write),
+      cost: sum(xs, (r) => r.cost_usd ?? 0),
+      lat: xs.length ? sum(xs, (r) => r.latency_ms ?? 0) / Math.max(1, xs.filter((r) => r.latency_ms).length) : 0,
+    });
+    const T = total(rows);
+    kpis.replaceChildren(
+      ...([
+        [t("Runs"), `${fmt(T.n)}`, `${t("ok")} ${fmt(T.ok)} · ${t("failed")} ${fmt(T.n - T.ok)}`],
+        [t("Tokens (in / out)"), `${fmt(T.in)} / ${fmt(T.out)}`, `${t("Cache")} ${fmt(T.cache)}`],
+        [t("Cost"), usd(T.cost), T.n ? `${usd(T.cost / T.n)} / ${t("run")}` : ""],
+        [t("Avg latency"), ms(Math.round(T.lat)), ""],
+      ] as [string, string, string][]).map(([l, v, s2]) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v), s2 ? h("div", { class: "sub" }, s2) : "")),
+    );
+    // Totals per model / scan / phase / profile / day over the filtered runs.
+    const key = (r: Run) => (f.by === "scan" ? name(r) : f.by === "day" ? r.started.slice(0, 10) : f.by === "phase" ? t(r.phase) : f.by === "profile" ? r.profile : (r.model ?? "—"));
+    const groups = new Map<string, Run[]>();
+    for (const r of rows) groups.set(key(r), [...(groups.get(key(r)) ?? []), r]);
+    const ordered = [...groups.entries()].sort((a, b) => (f.by === "day" ? b[0].localeCompare(a[0]) : sum(b[1], (r) => r.cost_usd ?? 0) - sum(a[1], (r) => r.cost_usd ?? 0)));
+    const bySeg = h("div", { class: "seg" }, ...["model", "scan", "phase", "profile", "day"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), draw()) }, t(k))));
+    breakdown.replaceChildren(
+      card(
+        t("Totals"),
+        ordered.length
+          ? table(
+              [t(f.by), [t("Runs"), "num"], [t("failed"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"], [t("Share"), "num"]],
+              ordered.map(([k, xs]) => {
+                const g = total(xs);
+                return [h("span", { class: f.by === "model" || f.by === "day" ? "mono" : "" }, k), num(fmt(g.n)), num(fmt(g.n - g.ok)), num(fmt(g.in)), num(fmt(g.out)), num(fmt(g.cache)), num(usd(g.cost)), num(T.cost ? `${Math.round((g.cost / T.cost) * 100)}%` : "—")];
+              }),
+            )
+          : h("div", { class: "empty" }, "—"),
+        bySeg,
+      ),
+    );
+    const shown = rows.slice(0, 500);
+    list.replaceChildren(
+      card(
+        rows.length > shown.length ? `${fmt(rows.length)} ${t("runs")} · ${t("showing")} ${shown.length}` : `${fmt(rows.length)} ${t("runs")}`,
+        shown.length
+          ? table(
+              ["#", t("When"), t("Scan"), t("Task"), t("Profile"), t("Model"), t("Status"), [t("Latency"), "num"], [t("In"), "num"], [t("Out"), "num"], [t("Cache"), "num"], [t("Cost"), "num"]],
+              shown.map((r) => [
+                h("span", { class: "mono sub" }, r.id),
+                h("span", { class: "sub", title: r.started }, ago(r.started)),
+                r.scan ? h("a", { href: `/scans/${encodeURIComponent(r.scan)}` }, name(r)) : "—",
+                chip(r.task),
+                chip(r.profile),
+                h("span", { class: "mono" }, r.model ?? "—"),
+                h("span", { title: r.error ?? "" }, badge(r.status)),
+                num(ms(r.latency_ms)),
+                num(fmt(r.input_tokens)),
+                num(fmt(r.output_tokens)),
+                num(fmt(r.cache_read + r.cache_write)),
+                num(usd(r.cost_usd)),
+              ]),
+            )
+          : h("div", { class: "empty" }, runs.length ? t("No runs match.") : t("No harness runs yet.")),
+      ),
+    );
+  };
+  app.replaceChildren(h("h1", {}, t("Records")), controls, kpis, breakdown, h("div", { style: "height:16px" }), list);
+  draw();
 }
 
 // ---- harness ------------------------------------------------------------------
