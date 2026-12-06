@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct Events {
     pub store: Option<Arc<Store>>,
     pub scan: String,

@@ -312,7 +312,7 @@ parsentry path add --scan <id> --id x --kind fact --label "…"   # agents: grow
 parsentry report <workdir> --pdf      # audit report in English and Japanese (HTML + PDF)
 ```
 
-Profiles are tried in priority order with a per-profile concurrency limit. A run that fails before its
+Every run executes inside the agent sandbox (next section). Profiles are tried in priority order with a per-profile concurrency limit. A run that fails before its
 first tool call fails over to the next profile; auth and quota failures trip the profile for 1m → 5m →
 30m. Every run is recorded with model, tokens, cost and latency, and its transcript (text, thinking,
 tool calls and results) is kept. `--agent CMD` runs an ad-hoc harness; `--fail-on-error` exits 1 on a
@@ -323,14 +323,47 @@ Failed evaluation for CI gates; `--no-agent` runs without any harness (see Conti
 language: ja          # en | ja — agent-written text and reports (a scan's --lang overrides it)
 profiles:
   - name: claude
-    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits
+    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'
     priority: 0
     max_concurrent: 4
   - name: codex
-    command: codex exec --json --full-auto -
+    command: codex exec --json --sandbox danger-full-access -
     priority: 1
     max_concurrent: 2
+egress:               # destinations agents may reach besides their model API and url: inputs
+  - status.example.com:443
+  - "*.internal.example.com"
 ```
+
+### Agent sandbox
+
+Every harness run, `--agent` commands included, executes inside Anthropic's
+[sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`). The sandbox is required:
+when `srt` is missing, or cannot run a command here, the scan fails before any agent starts and the
+error says how to install it (`npm install -g @anthropic-ai/sandbox-runtime`; Linux also needs
+`bubblewrap`, `socat` and `ripgrep`; `PARSENTRY_SRT` points at a specific executable).
+`parsentry harness` shows the `srt` in use. For each run the worker writes srt settings beside the
+task's prompt and starts `srt --settings <file> -- <command>`.
+
+| | Policy |
+|---|---|
+| Write | the task's directory (a conformance review its `conformance/<id>/`; the model, fix, inventory and translate tasks the work directory, where everything that already exists other than their own output stays read-only), the run's `TMPDIR`, the parsentry database (for `broadcast` and `path`), and the agent CLI's state directory except its settings, hooks, MCP and instruction files |
+| Read | everything except credential stores: `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.git-credentials`, `~/.config/gcloud`, `~/.azure` and the macOS keychain. Claude Code keeps the keychain when it signs in through it (no `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`). Scan inputs are always readable |
+| Network | only through parsentry's proxy on loopback, started per run (srt's `httpProxyPort` / `socksProxyPort`). A destination is allowed when its `host:port` matches the allowlist: the agent's model API (Claude: `api.anthropic.com`, `console.anthropic.com`, `platform.claude.com`; Codex: `api.openai.com`, `chatgpt.com`, `auth.openai.com`), the host of each `url:` input, and `egress:` in harness.yaml. Entries use srt's grammar: `host`, `*.domain` (subdomains only), an IP literal, each with an optional `:port` (without one, any port). The decision is made on the CONNECT `host:port` without TLS interception; an allowed name that resolves to this host, link-local or a metadata address is refused unless the entry is that IP |
+
+The agent CLIs' own sandboxes are off in the detected profiles (macOS cannot nest one seatbelt
+profile in another); srt is the boundary. Inside it Claude Code may read and run shell commands without
+asking, since it reads the scan inputs outside its working directory and reports with `parsentry
+broadcast`, and it loads none of the user's MCP servers (`--strict-mcp-config`). Keep these flags in a
+custom harness.yaml.
+
+Every decision is a `guard` row on the scan, attributed to the task and run: `allow
+api.anthropic.com:443`, `deny example.com:443` (recorded at once), and `deny write /etc/x`. An allowed
+connection is recorded when it closes, with the bytes sent and received. Refused file access comes
+from the kernel's sandbox reports on macOS; on Linux srt keeps no such log, so a refused write is
+recorded when the agent's own output reports it (`Read-only file system`), and refused reads are not
+seen. The session transcript shows guard rows as one line each, and the **Sandbox** page streams
+them from every scan.
 
 State lives in `$PARSENTRY_HOME` (macOS `~/Library/Application Support/parsentry`, Linux
 `~/.local/share/parsentry`): one SQLite database (scans, tasks, runs, activity, profile health) and a
@@ -362,7 +395,8 @@ scripts/install-launchd.sh uninstall
 - **Scan** — requirements, findings with counterexample traces (one column per state, changed values
   highlighted), live agent sessions (tool calls paired with results, thinking, per-run usage), threat
   model, TLA+ spec and TLC runs, outputs.
-- **Records** — every harness run. **Harness** — profiles, health, usage by profile and model.
+- **Records** — every harness run. **Sandbox** — every connection and refused file access of every
+  agent run, live. **Harness** — profiles, health, usage by profile and model.
 
 ## Example
 

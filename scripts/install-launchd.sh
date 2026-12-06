@@ -6,8 +6,11 @@
 #   scripts/install-launchd.sh            # build the worker, install and load
 #   scripts/install-launchd.sh uninstall  # unload and remove
 #
+# Every agent run executes inside sandbox-runtime (srt); the script installs it when it is
+# missing (nix, else npm) and checks it with a sandboxed command before loading anything.
+#
 # Overrides: PARSENTRY_BUN, PARSENTRY_BIN (default: this checkout's release build),
-# PARSENTRY_HOME, PARSENTRY_PORT (8766), PARSENTRY_LABEL_PREFIX (dev.parsentry).
+# PARSENTRY_SRT, PARSENTRY_HOME, PARSENTRY_PORT (8766), PARSENTRY_LABEL_PREFIX (dev.parsentry).
 set -eu
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 dest="$HOME/Library/LaunchAgents"
@@ -44,8 +47,28 @@ port=${PARSENTRY_PORT:-8766}
 mkdir -p "$dest" "$home/logs"
 "$bin" setup >/dev/null || echo "install-launchd: warning: TLC is not ready (needs Java); scans will report Not Run" >&2
 
+# The agent sandbox is required: without srt no scan starts an agent.
+srt=${PARSENTRY_SRT:-$(command -v srt 2>/dev/null || true)}
+if [ -z "$srt" ] && command -v nix >/dev/null 2>&1; then
+  # A GC root under PARSENTRY_HOME keeps it; the user's nix profile is left alone.
+  nix build --no-warn-dirty --out-link "$home/sandbox-runtime" nixpkgs#sandbox-runtime &&
+    srt="$home/sandbox-runtime/bin/srt"
+fi
+if [ -z "$srt" ] && command -v npm >/dev/null 2>&1; then
+  npm install -g @anthropic-ai/sandbox-runtime && srt=$(command -v srt 2>/dev/null || true)
+fi
+[ -n "$srt" ] && [ -x "$srt" ] || {
+  echo "install-launchd: srt not found; install it with: npm install -g @anthropic-ai/sandbox-runtime" >&2; exit 1; }
+smoke=$(mktemp -d)
+printf '%s' '{"network":{"allowedDomains":[],"deniedDomains":[]},"filesystem":{"denyRead":[],"allowWrite":[],"denyWrite":[]}}' > "$smoke/settings.json"
+if ! "$srt" --settings "$smoke/settings.json" -- /bin/sh -c 'exit 0'; then
+  rm -rf "$smoke"; echo "install-launchd: srt at $srt cannot run a sandboxed command" >&2; exit 1
+fi
+rm -rf "$smoke"
+echo "sandbox: srt $("$srt" --version) at $srt"
+
 # launchd starts with a minimal PATH: carry the harnesses (claude, codex), java and git over.
-path="$(dirname "$bun"):$(dirname "$bin")"
+path="$(dirname "$bun"):$(dirname "$bin"):$(dirname "$srt")"
 for t in claude codex java git pdftotext; do
   p=$(command -v "$t" 2>/dev/null) && path="$path:$(dirname "$p")"
 done

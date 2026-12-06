@@ -328,3 +328,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .chart .key.s4::before { background: color-mix(in oklab, var(--brand) 16%, var(--background)); }
 .bars .axis { stroke: var(--border); }
 .bars text { font: 10px var(--font-sans); fill: var(--muted-foreground); }
+/* Sandbox: a guard row in a transcript is one compact line; the log is a plain table. */
+.guard-line { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.sandbox-log td { white-space: nowrap; }
+.sandbox-log td.mono { white-space: normal; word-break: break-all; }

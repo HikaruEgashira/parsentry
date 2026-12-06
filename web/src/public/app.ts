@@ -147,6 +147,16 @@ const JA: Record<string, string> = {
 "Progress": "進捗",
 "Properties": "性質",
 "Records": "実行記録",
+"Sandbox": "サンドボックス",
+"Network": "ネットワーク",
+"allow": "許可",
+"deny": "拒否",
+"Decision": "判定",
+"Target": "対象",
+"Sent": "送信",
+"Received": "受信",
+"No sandbox events yet.": "サンドボックスの記録はまだありません。",
+"Every agent run executes inside sandbox-runtime. Each connection it opens and each file access the sandbox refuses is listed here as it happens, newest first; bytes are counted when a connection closes.": "エージェントの実行はすべて sandbox-runtime の中で動きます。開いた接続と、サンドボックスが拒否したファイル操作を新しい順に流します。バイト数は接続が閉じた時点で数えます。",
 "Requirement": "要件",
 "Requirements": "要件",
 "Result": "結果",
@@ -423,6 +433,7 @@ function h<K extends keyof HTMLElementTagNameMap>(
 const TONE: Record<string, string> = {
   Failed: "t-err", error: "t-err", failed: "t-err", critical: "t-err", high: "t-err", violation: "t-err",
   "Needs Review": "t-warn", warning: "t-warn", medium: "t-warn", waiting: "t-warn", failover: "t-warn", stopped: "t-warn", canceled: "t-muted",
+  allow: "t-ok", deny: "t-err",
   Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
   running: "t-info", "Not Addressed": "t-warn", violates: "t-err", complies: "t-ok", unknown: "t-warn", "Not Applicable": "t-muted", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
 };
@@ -561,9 +572,10 @@ const ICONS: Record<string, string> = {
   records: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   discovery: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
   harness: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>',
+  sandbox: '<svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/></svg>',
 };
 function nav(active: string) {
-  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/discovery", t("Discovery"), "discovery"], ["/records", t("Records"), "records"], ["/harness", t("Harness"), "harness"]];
+  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/discovery", t("Discovery"), "discovery"], ["/records", t("Records"), "records"], ["/sandbox", t("Sandbox"), "sandbox"], ["/harness", t("Harness"), "harness"]];
   const n = document.getElementById("nav")!;
   n.replaceChildren(
     ...items.map(([href, label, icon]) => {
@@ -627,6 +639,9 @@ function route() {
   } else if (p === "/discovery") {
     nav("discovery");
     void discoveryPage();
+  } else if (p === "/sandbox") {
+    nav("sandbox");
+    void sandboxPage();
   } else if (p === "/harness") {
     nav("harness");
     void harnessPage();
@@ -1170,6 +1185,8 @@ function block(a: Activity, result?: Activity): Node {
       return h("div", { class: `result ${a.is_error ? "err" : ""}` }, md(a.summary, "md tight"));
     case "tool_result":
       return h("div", { class: a.is_error ? "err-msg" : "sub" }, a.summary);
+    case "guard":
+      return guardLine(a.summary);
     default:
       return h("div", { class: "sub mono" }, a.summary);
   }
@@ -1790,6 +1807,67 @@ async function discoveryPage() {
 
 type DiscoverReport = { at: string };
 
+// ---- sandbox -----------------------------------------------------------------
+
+/** A sandbox guard row from /api/sandbox. Bytes are null when they were not measured. */
+type Guard = { seq: number; scan: string; task: string | null; run: number | null; ts: string; guard: "net" | "fs"; decision: "allow" | "deny"; op: string | null; target: string; via: string | null; reason: string | null; bytes_up: number | null; bytes_down: number | null };
+const bytes = (n: number | null) => (n === null ? "" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+/** One guard row in a session transcript: `allow api.anthropic.com:443`, `deny write /etc/x`. */
+function guardLine(summary: string): Node {
+  const [decision, ...rest] = summary.split(" ");
+  return h("div", { class: "guard-line mono" }, badge(decision === "allow" ? "allow" : "deny"), h("span", {}, rest.join(" ")));
+}
+const MAX_GUARD_ROWS = 5000;
+
+async function sandboxPage() {
+  crumbs.replaceChildren(h("b", {}, t("Sandbox")));
+  const rows = await api<Guard[]>(`/api/sandbox?limit=${MAX_GUARD_ROWS}`).catch((x) => (fail(x), null));
+  if (!rows) return;
+  const row = (g: Guard) =>
+    h(
+      "tr",
+      {},
+      h("td", { class: "mono" }, g.ts.slice(0, 19).replace("T", " ")),
+      h("td", {}, h("a", { href: `/scans/${encodeURIComponent(g.scan)}?tab=sessions` }, g.scan)),
+      h("td", {}, g.task ? chip(g.task) : ""),
+      h("td", {}, t(g.guard === "fs" ? "File" : "Network")),
+      h("td", {}, badge(g.decision)),
+      h("td", { class: "mono" }, g.op ? `${g.op} ${g.target}` : g.target),
+      num(bytes(g.bytes_up)),
+      num(bytes(g.bytes_down)),
+    );
+  const body = h("tbody", {}, ...rows.map(row));
+  const empty = h("div", { class: "empty" }, t("No sandbox events yet."));
+  empty.hidden = rows.length > 0;
+  app.replaceChildren(
+    h("h1", {}, t("Sandbox"), " ", hint(t("Every agent run executes inside sandbox-runtime. Each connection it opens and each file access the sandbox refuses is listed here as it happens, newest first; bytes are counted when a connection closes."))),
+    h(
+      "div",
+      { class: "tbl-wrap" },
+      h(
+        "table",
+        { class: "sandbox-log" },
+        h("thead", {}, h("tr", {}, ...[t("Time"), t("Scan"), t("Task"), t("Kind"), t("Decision"), t("Target")].map((c) => h("th", {}, c)), h("th", { class: "num" }, t("Sent")), h("th", { class: "num" }, t("Received")))),
+        body,
+      ),
+    ),
+    empty,
+  );
+  if (STATIC) return;
+  // Live: tail every scan's guard rows; newest on top, the DOM capped.
+  const seen = new Set(rows.map((r) => r.seq));
+  const es = new EventSource(`/api/sandbox/stream?since=${rows[0]?.seq ?? 0}`);
+  es.addEventListener("activity", (e) => {
+    const g = JSON.parse((e as MessageEvent).data) as Guard;
+    if (seen.has(g.seq)) return;
+    seen.add(g.seq);
+    body.prepend(row(g));
+    empty.hidden = true;
+    while (body.childElementCount > MAX_GUARD_ROWS) body.lastElementChild?.remove();
+  });
+  cleanup = () => es.close();
+}
+
 // ---- records ------------------------------------------------------------------
 
 async function recordsPage() {
@@ -1952,7 +2030,7 @@ async function harnessPage() {
       ),
       card(
         "harness.yaml",
-        h("div", { class: "card-b" }, h("pre", {}, `language: ja        # en | ja: agent-written text and reports\nprofiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --full-auto -\n    priority: 1\n    max_concurrent: 2`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
+        h("div", { class: "card-b" }, h("pre", {}, `language: ja        # en | ja: agent-written text and reports\nprofiles:\n  - name: claude\n    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'\n    priority: 0\n    max_concurrent: 4\n  - name: codex\n    command: codex exec --json --sandbox danger-full-access -\n    priority: 1\n    max_concurrent: 2\negress:             # hosts agents may reach besides their model API\n  - status.example.com:443`), h("p", { class: "sub" }, t("Lower priority runs first. A run that fails before its first tool call fails over to the next profile; auth or quota errors trip the profile for 1m → 5m → 30m."))),
       ),
     ),
   );

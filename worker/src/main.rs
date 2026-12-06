@@ -13,6 +13,7 @@ mod model;
 mod net;
 mod prompt;
 mod report;
+mod sandbox;
 mod scan;
 mod scope;
 mod store;
@@ -606,13 +607,25 @@ fn real_main() -> Result<()> {
                 verified: Default::default(),
                 no_agent,
             };
-            let pool = harness::Pool {
-                profiles,
-                events: &s.events,
-                workdir: s.workdir.clone(),
-                jobs,
-            };
-            let result = drive_scan(&s, &pool, drive, max_rounds, json, fail_on_error);
+            // Every agent runs inside srt: without a working one the scan fails here,
+            // before any agent starts.
+            let result = if drive {
+                harness::configured_egress()
+                    .and_then(|egress| sandbox::Sandbox::prepare(&inputs, &s.workdir, &egress))
+                    .map(Some)
+            } else {
+                Ok(None)
+            }
+            .and_then(|sandbox| {
+                let pool = harness::Pool {
+                    profiles,
+                    events: &s.events,
+                    workdir: s.workdir.clone(),
+                    jobs,
+                    sandbox,
+                };
+                drive_scan(&s, &pool, drive, max_rounds, json, fail_on_error)
+            });
             if let Err(e) = &result {
                 let _ = store.scan_state(&scan_id, "failed", None, Some(&format!("{e:#}")));
             }
@@ -772,14 +785,29 @@ fn real_main() -> Result<()> {
         Cmd::Harness { json } => {
             let store = store::Store::open_default()?;
             let profiles = harness::profiles(None).unwrap_or_default();
+            let srt = sandbox::locate();
+            let sandbox_json = match &srt {
+                Ok(p) => {
+                    serde_json::json!({ "srt": p, "version": sandbox::version(p), "egress": harness::configured_egress().unwrap_or_default() })
+                }
+                Err(e) => serde_json::json!({ "srt": null, "error": format!("{e:#}") }),
+            };
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({ "config": harness::config_path(), "configured": harness::config_path().is_file(), "language": harness::configured_language().unwrap_or_else(|| "en".into()), "profiles": profiles })
+                    serde_json::json!({ "config": harness::config_path(), "configured": harness::config_path().is_file(), "language": harness::configured_language().unwrap_or_else(|| "en".into()), "profiles": profiles, "sandbox": sandbox_json })
                 );
                 return Ok(());
             }
             println!("config: {}", harness::config_path().display());
+            match &srt {
+                Ok(p) => println!(
+                    "sandbox: srt {} at {}",
+                    sandbox::version(p).unwrap_or_else(|| "?".into()),
+                    p.display()
+                ),
+                Err(e) => println!("sandbox: missing — {e:#}"),
+            }
             for p in profiles {
                 let open = store.profile_open_until(&p.name)?;
                 println!(
