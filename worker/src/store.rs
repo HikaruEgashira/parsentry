@@ -202,6 +202,41 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Agent runs of the scan rooted at `workdir`, oldest first:
+    /// (task, phase, started, latency_ms, status, cost_usd, model).
+    #[allow(clippy::type_complexity)]
+    pub fn runs_of(
+        &self,
+        workdir: &Path,
+    ) -> Result<
+        Vec<(
+            String,
+            String,
+            String,
+            Option<i64>,
+            String,
+            Option<f64>,
+            Option<String>,
+        )>,
+    > {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT r.task, r.phase, r.started, r.latency_ms, r.status, r.cost_usd, r.model FROM runs r JOIN scans s ON s.id = r.scan WHERE s.workdir = ?1 ORDER BY r.started",
+        )?;
+        let rows = st.query_map([workdir.display().to_string()], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn open_default() -> Result<Self> {
         Self::open(&home().join("parsentry.db"))
     }

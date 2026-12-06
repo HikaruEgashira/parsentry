@@ -37,7 +37,7 @@ export function configFromEnv(env = process.env): Config {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Files under a scan's work directory the API may serve. */
 const SERVABLE =
-  /^(report(\.(en|ja))?\.md|audit-report\.(en|ja)\.(html|pdf)|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
+  /^(report(\.(en|ja))?\.md|summary\.(en|ja)\.md|audit-report\.(en|ja)\.(html|pdf)|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });

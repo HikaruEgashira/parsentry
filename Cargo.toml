@@ -3,7 +3,7 @@ resolver = "3"
 members = ["worker"]
 
 [workspace.package]
-version = "4.1.0"
+version = "4.2.0"
 edition = "2024"
 license = "AGPL-3.0"
 repository = "https://github.com/HikaruEgashira/parsentry"
