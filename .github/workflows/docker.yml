@@ -3,13 +3,10 @@ name: Docker
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - .github/workflows/docker.yml
+    branches: [main]
+    paths: [Dockerfile, .dockerignore, .github/workflows/docker.yml, worker/**, web/**]
   push:
-    branches: [ main ]
+    branches: [main]
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -33,14 +30,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Build image
         timeout-minutes: 40
         run: |
           image="${IMAGE,,}"
           docker build --tag "$image:sha-${GITHUB_SHA::12}" --tag "$image:latest" .
-          docker run --rm "$image:latest" --help
-
+          docker run --rm --entrypoint parsentry "$image:latest" --version
+          docker run --rm -d --name smoke -e PARSENTRY_API_TOKEN=smoke -p 8765:8765 "$image:latest"
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:8765/api/health && break; sleep 1; done
+          docker rm -f smoke
       - name: Publish to ghcr.io
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         timeout-minutes: 5

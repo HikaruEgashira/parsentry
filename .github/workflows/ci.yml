@@ -1,11 +1,11 @@
-name: Rust CI
+name: CI
 
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [main]
   push:
-    branches: [ main ]
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,102 +18,91 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  lint:
-    name: Lint
-    runs-on: hikae-2vcpu-ubuntu-2404
-    timeout-minutes: 15
+  worker:
+    name: Worker (Rust)
+    runs-on: hikae-4vcpu-ubuntu-2404
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
+      - name: Checkout
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
           persist-credentials: false
-
-      - name: Install Rust toolchain
+      - name: Install Rust
         timeout-minutes: 5
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
           components: rustfmt, clippy
-
-      - name: Cache cargo registry
+      - name: Install Java (TLC)
         timeout-minutes: 5
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-lint-registry-${{ hashFiles('**/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-lint-registry-${{ hashFiles('**/Cargo.lock') }}-
-            ${{ runner.os }}-cargo-lint-registry-
-
-      - name: Cache cargo git index
-        timeout-minutes: 5
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-lint-git-${{ hashFiles('**/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-lint-git-${{ hashFiles('**/Cargo.lock') }}-
-            ${{ runner.os }}-cargo-lint-git-
-
-      - name: Check formatting
-        timeout-minutes: 5
-        run: cargo fmt --all -- --check
-
-      - name: Run clippy
-        timeout-minutes: 10
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-
-  build_and_test:
-    name: Build and Test
-    runs-on: hikae-4vcpu-ubuntu-2404
-    timeout-minutes: 30
-    steps:
-      - name: Free disk space
-        if: runner.environment == 'github-hosted'
-        timeout-minutes: 5
-        run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force || true
-          df -h
-
-      - name: Checkout repository
-        timeout-minutes: 5
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        timeout-minutes: 5
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-
-      - name: Cache cargo registry
+          distribution: temurin
+          java-version: "21"
+      - name: Cache cargo
         timeout-minutes: 5
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-          # target/ is excluded and the key omits github.sha: a per-commit
-          # ~1.2 GB target/ upload exceeded the step timeout during cache save.
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
-
-      - name: Build
-        timeout-minutes: 15
-        run: cargo build --locked
-
-      - name: Run tests
+      - name: Format
+        timeout-minutes: 2
+        run: cargo fmt --all --check
+      - name: Clippy
         timeout-minutes: 10
-        run: cargo test --locked --workspace
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Fetch pinned tla2tools.jar
+        timeout-minutes: 3
+        run: cargo run --locked -q -- setup
+      - name: Test
+        timeout-minutes: 15
+        run: cargo test --locked
+      - name: Upload worker binary
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker
+          path: target/debug/parsentry
+          retention-days: 1
+
+  web:
+    name: Web (Bun)
+    needs: worker
+    runs-on: hikae-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Bun
+        timeout-minutes: 3
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.2.21
+      - name: Install Java (TLC)
+        timeout-minutes: 5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Download worker binary
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: worker
+          path: bin
+      - name: Test
+        timeout-minutes: 10
+        working-directory: web
+        env:
+          PARSENTRY_BIN: ${{ github.workspace }}/bin/parsentry
+        run: |
+          chmod +x "$PARSENTRY_BIN"
+          "$PARSENTRY_BIN" setup
+          bun test
