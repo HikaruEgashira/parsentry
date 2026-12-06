@@ -28,6 +28,7 @@ type Finding = {
   trace: State[];
   location: { artifact: string; line: number | null } | null;
   cwe: string[];
+  ja?: { title?: string; description?: string; summary?: string; message?: string };
 };
 type ReqResult = { requirement: string; text: string; result: string; reasons: string[]; findings: string[]; text_ja?: string; reasons_ja?: string[] };
 type Task = { id: string; phase: string; state: string; profile: string | null; attempts: number };
@@ -63,7 +64,7 @@ type Activity = {
 type AssetResult = {
   asset: { id: string; kind: string; name: string; service?: string | null; location?: { artifact: string; locator: string } | null; personal_data: { handles: boolean; categories: string[]; operations: string[] }; description?: string };
   result: string;
-  verdicts: { asset: string; requirement: string; verdict: string; evidence: string; artifact?: string | null; line?: number | null }[];
+  verdicts: { asset: string; requirement: string; verdict: string; evidence: string; evidence_ja?: string; artifact?: string | null; line?: number | null }[];
   findings: string[];
 };
 type Detail = {
@@ -216,6 +217,25 @@ pass: "合格",
 "threats": "脅威",
 "spec": "仕様",
 "activity": "アクティビティ",
+"path": "探索経路",
+"broadcast": "ブロードキャスト",
+"Exploration path": "探索経路",
+"Broadcast": "ブロードキャスト",
+"violations": "違反",
+"runs": "回実行",
+"Open session": "セッションを開く",
+"interrupted": "中断",
+"all": "すべて",
+"run": "実行",
+"phase": "段階",
+"ingest": "取り込み",
+"check": "検査",
+"inventory": "棚卸し",
+"conformance": "適合性レビュー",
+"translate": "翻訳",
+"Japanese": "日本語",
+"model": "モデル",
+"finding": "検出事項",
 "outputs": "出力",
 "draft": "下書き",
 "started": "開始済み",
@@ -643,7 +663,7 @@ async function scanPage(id: string) {
       threats: d.model?.threats?.length,
       assets: d.assets?.length,
     };
-    const tabs = ["overview", "assets", "frameworks", "findings", "sessions", "threats", "spec", "activity", "outputs"];
+    const tabs = ["overview", "path", "broadcast", "assets", "frameworks", "findings", "sessions", "threats", "spec", "outputs"];
     body.replaceChildren(
       h(
         "div",
@@ -672,19 +692,134 @@ async function scanPage(id: string) {
         return threatsView(d);
       case "spec":
         return specView(d, id);
+      case "path":
+        return pathView();
       case "activity":
-        return card(
-          t("Activity"),
-          h(
-            "div",
-            { class: "card-b log" },
-            ...activity.filter((a) => !a.task).map((a) => h("div", {}, h("span", { class: "k" }, a.ts.slice(11, 19)), h("span", { class: "k" }, a.kind), h("span", {}, a.summary))),
-          ),
-        );
+      case "broadcast":
+        return broadcastView();
       case "outputs":
         return outputsView(id);
     }
     return h("div");
+  };
+
+  const openSession = (task: string) => {
+    tab = "sessions";
+    session = task;
+    render();
+  };
+  const runState = (r: Run) => (r.status === "running" && d.scan.status !== "running" ? "interrupted" : r.status);
+
+  /** Exploration path: the stages the scan walked, in order, with what each produced. */
+  const pathView = (): Node => {
+    const live = d.scan.status === "running";
+    const runs = [...d.runs].sort((a, b) => a.started.localeCompare(b.started));
+    const checks = activity.filter((a) => a.kind === "check");
+    const violations = checks.filter((a) => /violation/.test(a.summary)).length;
+    const tlc = checks.filter((a) => /running/.test(a.summary)).length;
+    type Stage = { key: string; runs: Run[]; at: string; out: Child[] };
+    const stages: Stage[] = [];
+    for (const r of runs) {
+      let st = stages.find((x) => x.key === r.phase);
+      if (!st) stages.push((st = { key: r.phase, runs: [], at: r.started, out: [] }));
+      st.runs.push(r);
+    }
+    if (tlc) {
+      const at = checks[0].ts;
+      const i = stages.findIndex((x) => x.at > at);
+      stages.splice(i < 0 ? stages.length : i, 0, { key: "check", runs: [], at, out: [] });
+    }
+    const counts: Record<string, Child[]> = {
+      inventory: [`${fmt(d.assets?.length ?? null)} ${t("assets")}`],
+      model: [`${fmt(d.model?.threats?.length ?? null)} ${t("threats")}`, `${fmt(d.model?.requirements?.length ?? null)} ${t("Requirements")}`],
+      check: [`${tlc} TLC`, `${violations} ${t("violations")}`],
+      conformance: [`${fmt(d.findings?.length ?? null)} ${t("findings")}`],
+      translate: [t("Japanese")],
+    };
+    if (!stages.length) return h("div", { class: "card empty" }, t("No agent sessions yet. In skill mode the calling agent's own transcript is not recorded here."));
+    const node = (st: Stage, i: number) => {
+      const states = st.runs.map(runState);
+      const running = live && i === stages.length - 1;
+      const failed = states.some((x) => x === "failed" || x === "error");
+      const dur = st.runs.reduce((a, r) => a + (r.latency_ms ?? 0), 0);
+      const cost = st.runs.reduce((a, r) => a + (r.cost_usd ?? 0), 0);
+      const tasks = [...new Set(st.runs.map((r) => r.task))];
+      return h(
+        "div",
+        { class: `stage${running ? " live" : ""}${failed ? " bad" : ""}` },
+        h("div", { class: "stage-h" }, h("span", { class: "stage-n" }, i + 1), h("b", {}, t(st.key)), h("span", { class: "sub mono" }, st.at.slice(11, 19))),
+        h("div", { class: "stage-out" }, ...(counts[st.key] ?? []).map((c) => h("span", {}, c))),
+        st.runs.length ? h("div", { class: "sub" }, `${st.runs.length} ${t("runs")} · ${ms(dur)} · ${usd(cost)}`) : "",
+        tasks.length > 1 || (tasks.length === 1 && tasks[0] !== st.key)
+          ? h(
+              "div",
+              { class: "stage-tasks" },
+              ...tasks.map((x) => {
+                const last = st.runs.filter((r) => r.task === x).at(-1)!;
+                return h("button", { class: `task-chip s-${runState(last)}`, title: `${x} · ${t(runState(last))}`, onclick: () => openSession(x) }, x);
+              }),
+            )
+          : st.runs.length
+            ? h("button", { class: "btn outline sm", onclick: () => openSession(tasks[0]) }, t("Open session"))
+            : "",
+      );
+    };
+    return card(t("Exploration path"), h("div", { class: "card-b path" }, ...stages.map((st, i) => h("div", { class: "path-step" }, i ? h("span", { class: "path-arrow", "aria-hidden": "true" }, "→") : "", node(st, i)))));
+  };
+
+  /** Broadcast: scan-level events as one stream, newest first; findings folded per burst. */
+  let bFilter = "all";
+  const broadcastView = (): Node => {
+    type Row = { ts: string; kind: string; text: Child; bad?: boolean; task?: string };
+    const rows: Row[] = [];
+    let burst: Activity[] = [];
+    const flush = () => {
+      if (!burst.length) return;
+      const lv = (l: string) => burst.filter((a) => a.summary.startsWith(`[${l}]`)).length;
+      rows.push({
+        ts: burst[0].ts,
+        kind: "finding",
+        bad: lv("error") > 0,
+        text: h("details", {}, h("summary", {}, `${burst.length} ${t("findings")} · error ${lv("error")} · warning ${lv("warning")} · note ${lv("note")}`), h("div", { class: "log" }, ...burst.map((a) => h("div", { class: "one" }, a.summary)))),
+      });
+      burst = [];
+    };
+    for (const a of activity.filter((a) => !a.task).sort((x, y) => x.seq - y.seq)) {
+      if (a.kind === "finding") {
+        burst.push(a);
+        continue;
+      }
+      flush();
+      rows.push({ ts: a.ts, kind: a.kind, text: a.summary, bad: a.is_error > 0 || /violation|fail/i.test(a.summary) });
+    }
+    flush();
+    for (const r of d.runs) {
+      const st = runState(r);
+      rows.push({ ts: r.started, kind: "run", task: r.task, bad: st !== "ok" && st !== "running", text: `${r.task} · ${r.profile}${r.model ? ` (${r.model})` : ""} · ${t(st)}${r.latency_ms ? ` · ${ms(r.latency_ms)}` : ""}${r.cost_usd ? ` · ${usd(r.cost_usd)}` : ""}` });
+    }
+    rows.sort((a, b) => b.ts.localeCompare(a.ts));
+    const kinds = ["all", ...new Set(rows.map((r) => r.kind))];
+    const shown = rows.filter((r) => bFilter === "all" || r.kind === bFilter);
+    let day = "";
+    const list: Node[] = [];
+    for (const r of shown) {
+      const dd = r.ts.slice(0, 10);
+      if (dd !== day) list.push(h("div", { class: "bc-day" }, (day = dd)));
+      list.push(
+        h(
+          "div",
+          { class: `bc-row k-${r.kind}${r.bad ? " bad" : ""}` },
+          h("span", { class: "mono sub" }, r.ts.slice(11, 19)),
+          h("span", { class: "bc-kind" }, t(r.kind)),
+          r.task ? h("span", {}, h("a", { href: "#", onclick: (e: Event) => (e.preventDefault(), openSession(r.task!)) }, r.text)) : h("span", {}, r.text),
+        ),
+      );
+    }
+    return card(
+      t("Broadcast"),
+      h("div", { class: "card-b" }, ...(list.length ? list : [h("div", { class: "empty" }, "—")])),
+      h("div", { class: "seg" }, ...kinds.map((k) => h("button", { class: k === bFilter ? "on" : "", onclick: () => ((bFilter = k), render()) }, t(k)))),
+    );
   };
 
   /** Transcript per task, grouped like artex: tool_use paired with its tool_result. */

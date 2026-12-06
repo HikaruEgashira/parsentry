@@ -181,3 +181,33 @@ pre { background: var(--muted); border: 1px solid var(--border); border-radius: 
 .tour-step { font-size: 12px; color: var(--muted-foreground); margin-bottom: 4px; }
 .tour-actions { display: flex; gap: 6px; align-items: center; }
 @media (prefers-reduced-motion: reduce) { .tour-ring, .tour-pop { transition: none; animation: none !important; } }
+
+/* Exploration path (artex: 探索経路) */
+.path { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.path-step { display: flex; align-items: stretch; gap: 8px; }
+.path-arrow { align-self: center; color: var(--muted-foreground); }
+.stage { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; min-width: 150px; max-width: 320px; display: grid; gap: 6px; align-content: start; background: var(--background); }
+.stage.live { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 20%, transparent); animation: stage-pulse 1.6s ease-in-out infinite; }
+.stage.bad { border-color: oklch(0.6 0.2 25); }
+.stage-h { display: flex; gap: 8px; align-items: baseline; }
+.stage-n { font: 11px var(--font-mono); color: var(--muted-foreground); }
+.stage-out { display: flex; flex-wrap: wrap; gap: 4px 10px; font-weight: 500; }
+.stage-tasks { display: flex; flex-wrap: wrap; gap: 4px; }
+.task-chip { font: 11px var(--font-mono); border: 1px solid var(--border); background: var(--muted); border-radius: 999px; padding: 1px 8px; cursor: pointer; color: inherit; }
+.task-chip.s-ok { border-color: oklch(0.7 0.15 150); }
+.task-chip.s-failed, .task-chip.s-error, .task-chip.s-interrupted { border-color: oklch(0.6 0.2 25); }
+@keyframes stage-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in oklch, var(--primary) 8%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .stage.live { animation: none; } }
+
+/* Broadcast (artex: ブロードキャスト) */
+.bc-day { font: 600 11px var(--font-mono); color: var(--muted-foreground); padding: 10px 0 4px; border-bottom: 1px solid var(--border); }
+.bc-row { display: grid; grid-template-columns: 64px 96px minmax(0, 1fr); gap: 8px; padding: 4px 0; font-size: 12.5px; border-left: 3px solid transparent; padding-left: 6px; }
+.bc-row.bad { border-left-color: oklch(0.6 0.2 25); }
+.bc-row.k-phase { font-weight: 600; }
+.bc-kind { font: 11px var(--font-mono); color: var(--muted-foreground); }
+.bc-row details summary { cursor: pointer; }
+.bc-row .log .one { display: block; }
+.seg { display: flex; flex-wrap: wrap; gap: 2px; }
+.seg button { font: inherit; font-size: 12px; border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); padding: 2px 8px; border-radius: 6px; cursor: pointer; }
+.seg button.on { background: var(--muted); color: var(--foreground); }
+@media (max-width: 520px) { .bc-row { grid-template-columns: 56px minmax(0, 1fr); } .bc-row .bc-kind { display: none; } }
