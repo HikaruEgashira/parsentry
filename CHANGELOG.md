@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### ✨ Features
+- `run` checks: optional `evidence` (`artifact`, `file`, `field`, `pass`) — a JSON field in a run's
+  artifact must hold a passing value, else the check fails even when the run succeeded.
+- `run` checks: `max_age` is optional; without it the latest completed run is judged at any age.
+- `run` checks: artifact names match by prefix (`evidence-` finds `evidence-<run_id>-<attempt>`).
+- `run` checks: `"if_no_token": "skip"` makes the check Not Run, with the reason, when no `GH_TOKEN` /
+  `GITHUB_TOKEN` is set.
+- The same check (same id and definition) may back several requirements; it runs once.
+
 ## [4.4.0] - 2026-12-07
 
 ### 💥 Breaking Changes

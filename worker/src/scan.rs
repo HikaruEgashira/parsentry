@@ -750,6 +750,7 @@ impl Scan {
             results: &results,
             now: crate::verify::parse_rfc3339(&now).unwrap_or(0),
             at: &now,
+            gh_token: crate::verify::gh_token_in_env(),
         };
         let outcomes = crate::verify::run_all(model, &ctx, |o| {
             self.events

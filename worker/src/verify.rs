@@ -6,7 +6,8 @@
 //! * `tftest`   — `<root>/tests/<file>#<run>`, a `terraform test` run. Results come from
 //!   `--check-results` (the `terraform test -json` output of CI), else `terraform test` runs here.
 //! * `run`      — the latest completed GitHub Actions run of a workflow (through `gh`), which must
-//!   have succeeded within `max_age`, optionally with an unexpired artifact.
+//!   have succeeded (within `max_age`, when given), optionally with an unexpired artifact and a JSON
+//!   field in an artifact that must hold one of the passing values.
 //! * `external` — evidence kept elsewhere; the requirement needs review.
 //!
 //! Anything short of a pass — a failure, a stale or missing run, missing evidence, a tool that
@@ -54,13 +55,39 @@ pub enum Kind {
         workflow: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         branch: Option<String>,
-        /// An artifact the run must still hold (the evidence).
+        /// An artifact the run must still hold (the evidence), matched by name prefix.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         artifact: Option<String>,
-        /// The run must have finished within this long, e.g. `24h`, `7d`.
-        max_age: String,
+        /// The run must have finished within this long, e.g. `24h`, `7d`. Absent: no limit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_age: Option<String>,
+        /// A JSON field in a file of an artifact that must hold one of the passing values.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence: Option<Evidence>,
+        /// `skip`: without `GH_TOKEN` / `GITHUB_TOKEN` the check is Not Run instead of Failed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_no_token: Option<IfNoToken>,
     },
     External,
+}
+
+/// Evidence a run left in an artifact: `field` of the JSON `file` must be one of `pass`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Evidence {
+    /// Artifact name prefix, e.g. `evidence-` for `evidence-<run_id>-<attempt>`.
+    pub artifact: String,
+    /// A JSON file inside the artifact, relative to its root.
+    pub file: String,
+    /// A field of that file; `a.b` reaches into objects.
+    pub field: String,
+    /// The values that pass (strings; numbers and booleans compare by their JSON text).
+    pub pass: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum IfNoToken {
+    Skip,
 }
 
 impl Kind {
@@ -80,6 +107,8 @@ pub enum Status {
     Passed,
     Failed,
     NeedsReview,
+    /// The check could not be attempted and its definition allows that (`if_no_token: skip`).
+    NotRun,
 }
 
 /// One check's result, as recorded in `verify.json`.
@@ -99,14 +128,23 @@ pub struct Outcome {
 /// Validation of the checks in a model. Returns every problem.
 pub fn validate(model: &ThreatModel) -> Vec<String> {
     let mut e = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen: BTreeMap<&str, &Check> = BTreeMap::new();
     for t in &model.traceability {
         for c in &t.checks {
             let at = format!("traceability {} check {}", t.requirement, c.id);
             if c.id.trim().is_empty() {
                 e.push(format!("traceability {}: a check has no id", t.requirement));
-            } else if !seen.insert(c.id.as_str()) {
-                e.push(format!("duplicate check id {}", c.id));
+            } else if let Some(prev) = seen.get(c.id.as_str()) {
+                // The same check shared by several requirements runs once; a different one is an error.
+                if *prev != c {
+                    e.push(format!(
+                        "duplicate check id {} with a different definition",
+                        c.id
+                    ));
+                }
+                continue;
+            } else {
+                seen.insert(c.id.as_str(), c);
             }
             match &c.kind {
                 Kind::Script { run, timeout, .. } => {
@@ -130,6 +168,8 @@ pub fn validate(model: &ThreatModel) -> Vec<String> {
                     repo,
                     workflow,
                     max_age,
+                    artifact,
+                    evidence,
                     ..
                 } => {
                     if repo.split('/').count() != 2 || repo.starts_with('-') {
@@ -138,10 +178,36 @@ pub fn validate(model: &ThreatModel) -> Vec<String> {
                     if workflow.trim().is_empty() || workflow.starts_with('-') {
                         e.push(format!("{at}: run needs workflow"));
                     }
-                    if parse_duration(max_age).is_none() {
+                    if let Some(m) = max_age
+                        && parse_duration(m).is_none()
+                    {
                         e.push(format!(
-                            "{at}: max_age {max_age} is not a duration like 24h or 7d"
+                            "{at}: max_age {m} is not a duration like 24h or 7d"
                         ));
+                    }
+                    if artifact.as_deref().is_some_and(|a| a.trim().is_empty()) {
+                        e.push(format!("{at}: artifact is empty"));
+                    }
+                    if let Some(ev) = evidence {
+                        if ev.artifact.trim().is_empty() {
+                            e.push(format!("{at}: evidence needs artifact"));
+                        }
+                        let f = Path::new(&ev.file);
+                        if ev.file.trim().is_empty()
+                            || f.is_absolute()
+                            || f.components()
+                                .any(|c| matches!(c, std::path::Component::ParentDir))
+                        {
+                            e.push(format!(
+                                "{at}: evidence file must be a path inside the artifact"
+                            ));
+                        }
+                        if ev.field.trim().is_empty() {
+                            e.push(format!("{at}: evidence needs field"));
+                        }
+                        if ev.pass.is_empty() {
+                            e.push(format!("{at}: evidence needs pass values"));
+                        }
                     }
                 }
                 Kind::External => {
@@ -307,14 +373,28 @@ pub struct Ctx<'a> {
     /// Seconds since the epoch.
     pub now: i64,
     pub at: &'a str,
+    /// Whether `gh` has a token in the environment (`GH_TOKEN` or `GITHUB_TOKEN`).
+    pub gh_token: bool,
+}
+
+/// Whether the environment holds a token for `gh`.
+pub fn gh_token_in_env() -> bool {
+    ["GH_TOKEN", "GITHUB_TOKEN"]
+        .iter()
+        .any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
 }
 
 /// Run every check of the model.
 pub fn run_all(model: &ThreatModel, ctx: &Ctx, mut each: impl FnMut(&Outcome)) -> Vec<Outcome> {
     let mut out = Vec::new();
+    // A check shared by several requirements (same id and definition) runs once.
+    let mut done: BTreeMap<String, (Status, String, Option<String>)> = BTreeMap::new();
     for t in &model.traceability {
         for c in &t.checks {
-            let (status, detail, evidence) = run_one(c, ctx);
+            let (status, detail, evidence) = done
+                .entry(c.id.clone())
+                .or_insert_with(|| run_one(c, ctx))
+                .clone();
             let o = Outcome {
                 requirement: t.requirement.clone(),
                 check: c.id.clone(),
@@ -418,17 +498,28 @@ fn run_one(c: &Check, ctx: &Ctx) -> (Status, String, Option<String>) {
             }
         }
         Kind::Run {
+            if_no_token: Some(IfNoToken::Skip),
+            ..
+        } if !ctx.gh_token => (
+            Status::NotRun,
+            "no GH_TOKEN or GITHUB_TOKEN; skipped (if_no_token: skip)".into(),
+            None,
+        ),
+        Kind::Run {
             repo,
             workflow,
             branch,
             artifact,
             max_age,
+            evidence,
+            ..
         } => gh_run(
             repo,
             workflow,
             branch.as_deref(),
             artifact.as_deref(),
-            max_age,
+            max_age.as_deref(),
+            evidence.as_ref(),
             ctx,
         ),
     }
@@ -444,7 +535,8 @@ fn gh_run(
     workflow: &str,
     branch: Option<&str>,
     artifact: Option<&str>,
-    max_age: &str,
+    max_age: Option<&str>,
+    evidence: Option<&Evidence>,
     ctx: &Ctx,
 ) -> (Status, String, Option<String>) {
     let fail = |d: String, ev: Option<String>| (Status::Failed, d, ev);
@@ -472,19 +564,22 @@ fn gh_run(
     let Some(t) = r["updatedAt"].as_str().and_then(parse_rfc3339) else {
         return fail("the latest run has no time".into(), url);
     };
-    let limit = parse_duration(max_age).unwrap_or_default().as_secs() as i64;
     let age = ctx.now - t;
-    if age > limit {
-        return fail(
-            format!(
-                "the latest successful run is {}h old, older than max_age {max_age}",
-                age / 3600
-            ),
-            url,
-        );
+    if let Some(max_age) = max_age {
+        let limit = parse_duration(max_age).unwrap_or_default().as_secs() as i64;
+        if age > limit {
+            return fail(
+                format!(
+                    "the latest successful run is {}h old, older than max_age {max_age}",
+                    age / 3600
+                ),
+                url,
+            );
+        }
     }
-    if let Some(name) = artifact {
-        let id = r["databaseId"].as_i64().unwrap_or(0);
+    let id = r["databaseId"].as_i64().unwrap_or(0);
+    let mut names: Vec<String> = Vec::new();
+    if artifact.is_some() || evidence.is_some() {
         let mut cmd = gh();
         cmd.args(["api", &format!("repos/{repo}/actions/runs/{id}/artifacts")]);
         let arts: serde_json::Value = match run_with_timeout(cmd, Duration::from_secs(60)) {
@@ -492,19 +587,97 @@ fn gh_run(
             Ok((_, out)) => return fail(tail(&out, "gh api artifacts failed"), url),
             Err(e) => return fail(format!("gh could not run: {e:#}"), url),
         };
-        let ok = arts["artifacts"].as_array().is_some_and(|a| {
-            a.iter()
-                .any(|x| x["name"] == name && x["expired"] != serde_json::Value::Bool(true))
-        });
-        if !ok {
-            return fail(format!("the run holds no unexpired artifact {name}"), url);
+        names = arts["artifacts"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|x| x["expired"] != serde_json::Value::Bool(true))
+                    .filter_map(|x| x["name"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    // Names are matched by prefix: `evidence-` finds `evidence-<run_id>-<attempt>`.
+    let find = |prefix: &str| names.iter().find(|n| n.starts_with(prefix)).cloned();
+    if let Some(name) = artifact
+        && find(name).is_none()
+    {
+        return fail(format!("the run holds no unexpired artifact {name}"), url);
+    }
+    let mut detail = format!("the latest run succeeded {}h ago", age.max(0) / 3600);
+    if let Some(ev) = evidence {
+        let Some(name) = find(&ev.artifact) else {
+            return fail(
+                format!(
+                    "the run holds no unexpired evidence artifact {}",
+                    ev.artifact
+                ),
+                url,
+            );
+        };
+        match read_evidence(repo, id, &name, ev) {
+            Ok(v) if ev.pass.contains(&v) => {
+                detail.push_str(&format!("; evidence {}:{} = {v}", ev.file, ev.field));
+            }
+            Ok(v) => {
+                return fail(
+                    format!(
+                        "evidence {name}/{} {} is {v}, not one of {}",
+                        ev.file,
+                        ev.field,
+                        ev.pass.join(", ")
+                    ),
+                    url,
+                );
+            }
+            Err(e) => return fail(format!("evidence {name}/{}: {e:#}", ev.file), url),
         }
     }
-    (
-        Status::Passed,
-        format!("the latest run succeeded {}h ago", age.max(0) / 3600),
-        url,
-    )
+    (Status::Passed, detail, url)
+}
+
+/// Download one artifact of a run and read `field` from its JSON `file`, as text.
+fn read_evidence(repo: &str, id: i64, name: &str, ev: &Evidence) -> Result<String> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = tempfile_dir()?.join(format!(
+        "evidence-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let mut cmd = gh();
+    cmd.args([
+        "run",
+        "download",
+        &id.to_string(),
+        "-R",
+        repo,
+        "-n",
+        name,
+        "-D",
+    ])
+    .arg(&dir);
+    let res = (|| {
+        match run_with_timeout(cmd, Duration::from_secs(300))? {
+            (Some(0), _) => {}
+            (_, out) => bail!("{}", tail(&out, "gh run download failed")),
+        }
+        let text = std::fs::read_to_string(dir.join(&ev.file))
+            .with_context(|| format!("no file {}", ev.file))?;
+        let json: serde_json::Value =
+            serde_json::from_str(&text).with_context(|| format!("{} is not JSON", ev.file))?;
+        let mut v = &json;
+        for k in ev.field.split('.') {
+            v = v.get(k).with_context(|| format!("no field {}", ev.field))?;
+        }
+        Ok(match v {
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        })
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    res
 }
 
 /// Run a command with a time limit; stdout and stderr together.
@@ -607,6 +780,7 @@ mod tests {
                 results,
                 now,
                 at: "2026-12-07T00:00:00Z",
+                gh_token: true,
             },
             |_| {},
         )
@@ -642,7 +816,14 @@ mod tests {
                     workflow: "w".into(),
                     branch: None,
                     artifact: None,
-                    max_age: "soon".into(),
+                    max_age: Some("soon".into()),
+                    evidence: Some(Evidence {
+                        artifact: "e-".into(),
+                        file: "../x.json".into(),
+                        field: "".into(),
+                        pass: vec![],
+                    }),
+                    if_no_token: None,
                 },
             ),
             check("e", Kind::External),
@@ -655,6 +836,9 @@ mod tests {
             "owner/repo",
             "max_age soon",
             "description of the evidence",
+            "evidence file must be a path inside the artifact",
+            "evidence needs field",
+            "evidence needs pass values",
         ] {
             assert!(e.contains(n), "missing {n} in\n{e}");
         }
@@ -748,15 +932,76 @@ mod tests {
         assert!(load_results(&[bad]).is_err());
     }
 
+    fn shared(id: &str, run: &str) -> ThreatModel {
+        let mut m = model(vec![script(id, run)]);
+        m.requirements.push(Requirement {
+            id: "R2".into(),
+            text: "t".into(),
+            ..Default::default()
+        });
+        m.traceability.push(Trace {
+            requirement: "R2".into(),
+            checks: vec![script(id, run)],
+            ..Default::default()
+        });
+        m
+    }
+
+    #[test]
+    fn a_check_shared_by_requirements_runs_once() {
+        let d = tempfile::tempdir().unwrap();
+        let m = shared("s", "echo x >> count");
+        assert!(validate(&m).is_empty(), "{:?}", validate(&m));
+        let o = run(&m, d.path(), &Results::default(), 0);
+        assert_eq!(
+            o.iter()
+                .map(|o| (o.requirement.as_str(), o.status))
+                .collect::<Vec<_>>(),
+            [("R1", Status::Passed), ("R2", Status::Passed)]
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("count")).unwrap(),
+            "x\n"
+        );
+        let mut m = shared("s", "true");
+        m.traceability[1].checks = vec![script("s", "false")];
+        assert!(validate(&m)[0].contains("duplicate check id s with a different definition"));
+    }
+
+    #[test]
+    fn run_checks_parse_without_max_age_and_with_evidence() {
+        let t: Trace = serde_json::from_str(
+            r#"{"requirement":"R1","checks":[{"id":"c","kind":"run","repo":"o/r","workflow":"drift.yml",
+              "if_no_token":"skip",
+              "evidence":{"artifact":"evidence-","file":"result.json","field":"status","pass":["clean"]}}]}"#,
+        )
+        .unwrap();
+        assert!(validate(&model(t.checks.clone())).is_empty());
+        let Kind::Run {
+            max_age,
+            evidence,
+            if_no_token,
+            ..
+        } = &t.checks[0].kind
+        else {
+            panic!()
+        };
+        assert!(max_age.is_none() && evidence.is_some());
+        assert_eq!(*if_no_token, Some(IfNoToken::Skip));
+    }
+
     #[test]
     fn runs_must_be_fresh_successful_and_hold_evidence() {
         let d = tempfile::tempdir().unwrap();
-        // A stand-in for gh: the run list and the artifacts come from files.
+        // A stand-in for gh: the run list, the artifacts and their contents come from files.
         let gh = d.path().join("gh");
         std::fs::write(
             &gh,
             format!(
-                "#!/bin/sh\ncase \"$1\" in run) cat {0}/runs.json ;; api) cat {0}/artifacts.json ;; esac\n",
+                "#!/bin/sh\ncase \"$1 $2\" in\n\
+                 'run list') cat {0}/runs.json ;;\n\
+                 'run download') for a; do dir=$a; done; cp {0}/result.json \"$dir/\" ;;\n\
+                 api*) cat {0}/artifacts.json ;;\nesac\n",
                 d.path().display()
             ),
         )
@@ -775,18 +1020,32 @@ mod tests {
         };
         std::fs::write(
             d.path().join("artifacts.json"),
-            r#"{"artifacts":[{"name":"evidence","expired":false}]}"#,
+            r#"{"artifacts":[{"name":"evidence-1-1","expired":false},{"name":"old","expired":true}]}"#,
         )
         .unwrap();
-        let rc = |artifact: Option<&str>| {
+        let result = |v: &str| {
+            std::fs::write(
+                d.path().join("result.json"),
+                format!(r#"{{"summary":{{"status":"{v}"}}}}"#),
+            )
+            .unwrap()
+        };
+        let rc = |artifact: Option<&str>, max_age: Option<&str>, ev: Option<&str>| {
             check(
                 "r",
                 Kind::Run {
                     repo: "o/r".into(),
-                    workflow: "w.yml".into(),
+                    workflow: "drift.yml".into(),
                     branch: Some("main".into()),
                     artifact: artifact.map(String::from),
-                    max_age: "24h".into(),
+                    max_age: max_age.map(String::from),
+                    evidence: ev.map(|a| Evidence {
+                        artifact: a.into(),
+                        file: "result.json".into(),
+                        field: "summary.status".into(),
+                        pass: vec!["clean".into(), "ok".into()],
+                    }),
+                    if_no_token: None,
                 },
             )
         };
@@ -796,17 +1055,97 @@ mod tests {
             unsafe { std::env::set_var("PARSENTRY_GH", &gh) };
             run(&model(vec![c]), d.path(), &Results::default(), now).remove(0)
         };
+        let day = Some("24h");
         runs("success", "2026-12-07T06:00:00Z");
-        let o = go(rc(Some("evidence")));
+        // An exact name and a prefix both find the artifact; an expired one does not count.
+        for a in ["evidence-1-1", "evidence-"] {
+            let o = go(rc(Some(a), day, None));
+            assert_eq!(o.status, Status::Passed, "{}", o.detail);
+            assert_eq!(o.evidence.as_deref(), Some("https://example.test/run/1"));
+        }
+        assert_eq!(go(rc(Some("other"), day, None)).status, Status::Failed);
+        assert_eq!(go(rc(Some("old"), day, None)).status, Status::Failed);
+        // Evidence: the field must hold a passing value, even when the run succeeded.
+        result("clean");
+        let o = go(rc(None, day, Some("evidence-")));
         assert_eq!(o.status, Status::Passed, "{}", o.detail);
-        assert_eq!(o.evidence.as_deref(), Some("https://example.test/run/1"));
-        assert_eq!(go(rc(Some("other"))).status, Status::Failed);
-        runs("success", "2026-12-05T06:00:00Z");
-        assert!(go(rc(None)).detail.contains("older than max_age"));
+        assert!(o.detail.contains("summary.status = clean"));
+        result("drifted");
+        let o = go(rc(None, day, Some("evidence-")));
+        assert_eq!(o.status, Status::Failed);
+        assert!(
+            o.detail.contains("is drifted, not one of clean, ok"),
+            "{}",
+            o.detail
+        );
+        let o = go(rc(None, day, Some("missing-")));
+        assert!(
+            o.detail.contains("no unexpired evidence artifact"),
+            "{}",
+            o.detail
+        );
+        std::fs::write(d.path().join("result.json"), r#"{"other":1}"#).unwrap();
+        assert!(
+            go(rc(None, day, Some("evidence-")))
+                .detail
+                .contains("no field")
+        );
+        // Without max_age any age passes; with it a stale run fails.
+        runs("success", "2025-01-01T00:00:00Z");
+        assert_eq!(go(rc(None, None, None)).status, Status::Passed);
+        assert!(
+            go(rc(None, day, None))
+                .detail
+                .contains("older than max_age")
+        );
         runs("failure", "2026-12-07T06:00:00Z");
-        assert!(go(rc(None)).detail.contains("concluded failure"));
+        assert!(
+            go(rc(None, None, None))
+                .detail
+                .contains("concluded failure")
+        );
         std::fs::write(d.path().join("runs.json"), "[]").unwrap();
-        assert!(go(rc(None)).detail.contains("no completed run"));
+        assert!(go(rc(None, None, None)).detail.contains("no completed run"));
         unsafe { std::env::remove_var("PARSENTRY_GH") };
+    }
+
+    #[test]
+    fn a_run_check_without_a_token_is_skipped_only_when_allowed() {
+        let d = tempfile::tempdir().unwrap();
+        let rc = |skip: bool| {
+            check(
+                "r",
+                Kind::Run {
+                    repo: "o/r".into(),
+                    workflow: "drift.yml".into(),
+                    branch: None,
+                    artifact: None,
+                    max_age: None,
+                    evidence: None,
+                    if_no_token: skip.then_some(IfNoToken::Skip),
+                },
+            )
+        };
+        let results = Results::default();
+        let ctx = Ctx {
+            base: d.path(),
+            results: &results,
+            now: 0,
+            at: "2026-12-07T00:00:00Z",
+            gh_token: false,
+        };
+        let o = run_all(&model(vec![rc(true)]), &ctx, |_| {});
+        assert_eq!(o[0].status, Status::NotRun);
+        assert!(o[0].detail.contains("no GH_TOKEN"));
+        // A result handed in by CI still decides the check.
+        let r = Results {
+            by_id: [("r".to_string(), ("pass".to_string(), "ci.json".to_string()))].into(),
+            ..Default::default()
+        };
+        let ctx = Ctx { results: &r, ..ctx };
+        assert_eq!(
+            run_all(&model(vec![rc(true)]), &ctx, |_| {})[0].status,
+            Status::Passed
+        );
     }
 }

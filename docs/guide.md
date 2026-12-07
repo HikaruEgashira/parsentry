@@ -199,6 +199,9 @@ and a model an agent wrote from untrusted inputs is refused if it carries any.
     { "id": "storage-tftest", "kind": "tftest", "test": "../infra/tests/storage.tftest.hcl#encrypted_at_rest" },
     { "id": "restore-drill", "kind": "run", "repo": "acme/ops", "workflow": "restore.yml",
       "branch": "main", "artifact": "restore-report", "max_age": "8d" },
+    { "id": "drift", "kind": "run", "repo": "o/r", "workflow": "drift.yml", "if_no_token": "skip",
+      "evidence": { "artifact": "evidence-", "file": "result.json", "field": "summary.status",
+                    "pass": ["clean"] } },
     { "id": "access-review", "kind": "external", "description": "the quarterly access review record" }
   ] }
 ```
@@ -207,8 +210,21 @@ and a model an agent wrote from untrusted inputs is refused if it carries any.
 |---|---|
 | `script` | `sh -c run` exits 0 (in `cwd`, default the model directory; `timeout` default 10m) |
 | `tftest` | the `terraform test` run `<root>/tests/<file>#<run>` passes: from `--check-results` (the `terraform test -json` output of CI), else `terraform test` runs in `<root>` |
-| `run` | the latest completed run of the workflow (through `gh`) succeeded within `max_age` and, if named, still holds the artifact |
+| `run` | the latest completed run of the workflow (through `gh`) succeeded — within `max_age` when given, else at any age — and, if named, still holds the artifact and its evidence passes |
 | `external` | never: the requirement needs review, with the description as the reason |
+
+For `run`, artifact names match by prefix (`evidence-` finds `evidence-<run_id>-<attempt>`; an exact
+name still matches) and expired artifacts do not count. `evidence` downloads the artifact (`gh run
+download`) and reads `field` (`a.b` reaches into objects) of the JSON `file`; the check passes only if the
+value is one of `pass` — a successful run with a failing or missing evidence is Failed. With
+`"if_no_token": "skip"`, a run check is Not Run (with the reason) when neither `GH_TOKEN` nor
+`GITHUB_TOKEN` is set, instead of failing; a result handed in through `--check-results` still decides it.
+A requirement with a Not Run check is Not Run, as under `--no-agent` when deterministic evidence is
+missing; it is never Passed.
+
+A check id is unique within the model, except that the same check (same id and definition) may back
+several requirements: it runs once and its result counts for each. The same id with a different
+definition is an error.
 
 Paths are relative to the model directory. Anything short of a pass — a failure, a stale or missing run,
 missing evidence, a tool that cannot run — is an `impl/check-failed` error and fails the requirement; it is
