@@ -60,6 +60,56 @@ pub enum Step {
 
 /// Assets per asset-review task.
 const ASSET_BATCH: usize = 10;
+/// Follow-up rounds after reviewing an exploration's result and transcript.
+const REVIEW_ROUNDS: u32 = 2;
+
+/// Gaps in an asset review: pairs without a verdict, verdicts without a cited line, assets whose
+/// defining file the agent never opened, and unknowns to dig into.
+fn audit_asset_review(
+    items: &[(&inventory::Asset, Vec<&crate::model::Requirement>)],
+    review: &AssetReview,
+    paths: &[(String, String)],
+    opened: &[String],
+) -> Vec<String> {
+    let mut gaps = Vec::new();
+    for (a, reqs) in items {
+        for q in reqs {
+            match review
+                .verdicts
+                .iter()
+                .find(|v| v.asset == a.id && v.requirement == q.id)
+            {
+                None => gaps.push(format!("{} × {}: no verdict", a.id, q.id)),
+                Some(v) if v.verdict == "unknown" => gaps.push(format!(
+                    "{} × {}: unknown — dig further (callers, filters, models, config) or name the missing input",
+                    a.id, q.id
+                )),
+                Some(v) if v.artifact.is_none() || v.line.is_none() => gaps.push(format!(
+                    "{} × {}: {} without artifact and line",
+                    a.id, q.id, v.verdict
+                )),
+                _ => {}
+            }
+        }
+        let file = a.location.as_ref().and_then(|l| {
+            paths
+                .iter()
+                .find(|(id, _)| id == &l.artifact)
+                .map(|(_, p)| p.clone())
+        });
+        if let Some(f) = file {
+            let parts: Vec<&str> = f.rsplit('/').take(2).collect();
+            let tail = match parts.as_slice() {
+                [name, dir] => format!("{dir}/{name}"),
+                _ => f.clone(),
+            };
+            if !opened.iter().any(|o| o.contains(&tail)) {
+                gaps.push(format!("{}: its file {f} was never opened", a.id));
+            }
+        }
+    }
+    gaps
+}
 
 #[derive(Debug, Clone)]
 pub struct Task {
@@ -511,26 +561,59 @@ impl Scan {
                         ),
                     );
                     let result = dir.join("result.json");
-                    let done = read(&dir.join("prompt.key")).as_deref() == Some(&k)
-                        && read(&result)
-                            .and_then(|s| serde_json::from_str::<AssetReview>(&s).ok())
-                            .is_some()
-                        && newer(&result, &dir.join("prompt.md"));
-                    if done {
-                        asset_reviews.push(serde_json::from_str(&read(&result).unwrap())?);
-                        continue;
-                    }
+                    let task_id = format!("assets-{}", sanitize(&group));
                     let paths: Vec<(String, String)> = corpus
                         .iter()
                         .filter(|a| locs.contains(&a.id.as_str()))
                         .map(|a| (a.id.clone(), a.path.display().to_string()))
                         .collect();
+                    let same_key = read(&dir.join("prompt.key")).as_deref() == Some(&k);
+                    let written = read(&result)
+                        .and_then(|s| serde_json::from_str::<AssetReview>(&s).ok())
+                        .filter(|_| newer(&result, &dir.join("prompt.md")));
+                    if let (true, Some(review)) = (same_key, written) {
+                        // Review the exploration: its result against the assets, and its transcript
+                        // against their code. Gaps send the task back with them, up to a limit.
+                        let opened = self
+                            .events
+                            .store
+                            .as_ref()
+                            .map(|s| s.tool_inputs(&self.events.scan, &task_id))
+                            .transpose()?
+                            .unwrap_or_default();
+                        let gaps = audit_asset_review(items, &review, &paths, &opened);
+                        let round: u32 = read(&dir.join("review.round"))
+                            .and_then(|s| s.trim().parse().ok())
+                            .unwrap_or(0);
+                        self.events.emit(
+                            "review",
+                            serde_json::json!({ "task": task_id, "round": round, "gaps": gaps.len() }),
+                        );
+                        if gaps.is_empty() || round >= REVIEW_ROUNDS {
+                            asset_reviews.push(review);
+                            continue;
+                        }
+                        std::fs::copy(&result, dir.join("previous.json"))?;
+                        std::fs::write(dir.join("review.round"), (round + 1).to_string())?;
+                        let text = prompt::asset_review(&group, items, &paths, &result)
+                            + &prompt::follow_up(round + 1, &dir.join("previous.json"), &gaps)
+                            + &self.extra();
+                        std::fs::write(dir.join("prompt.md"), &text)?;
+                        let _ = std::fs::remove_file(&result);
+                        pending.push(Task {
+                            id: task_id,
+                            prompt: text,
+                            file: dir.join("prompt.md"),
+                        });
+                        continue;
+                    }
                     let text = prompt::asset_review(&group, items, &paths, &result) + &self.extra();
                     std::fs::write(dir.join("prompt.md"), &text)?;
                     std::fs::write(dir.join("prompt.key"), &k)?;
+                    let _ = std::fs::remove_file(dir.join("review.round"));
                     let _ = std::fs::remove_file(&result);
                     pending.push(Task {
-                        id: format!("assets-{}", sanitize(&group)),
+                        id: task_id,
                         prompt: text,
                         file: dir.join("prompt.md"),
                     });

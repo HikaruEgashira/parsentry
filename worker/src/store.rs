@@ -450,6 +450,16 @@ impl Store {
     }
 
     /// Give a task back after a failover so the next profile can claim it.
+    /// The inputs of a task's tool calls, in order: what its agents opened and ran.
+    pub fn tool_inputs(&self, scan: &str, task: &str) -> Result<Vec<String>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT COALESCE(detail, summary) FROM activity WHERE scan = ?1 AND task = ?2 AND kind = 'tool_use' ORDER BY seq",
+        )?;
+        let rows = st.query_map(params![scan, task], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// A task's phase, prompt file, and its last run's profile and harness session.
     pub fn task_session(
         &self,

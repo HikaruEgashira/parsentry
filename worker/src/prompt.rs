@@ -380,6 +380,16 @@ Each asset is then reviewed against the requirements that apply to it.\n",
     )
 }
 
+/// Sent back after a review of the exploration found gaps.
+pub fn follow_up(round: u32, previous: &Path, gaps: &[String]) -> String {
+    format!(
+        "\n## Follow-up (round {round})\n\nA review of your previous result ({}) and of what you opened found these gaps. \
+Keep the verdicts that hold, close every gap below by reading the code, and write the complete result again.\n\n- {}\n",
+        previous.display(),
+        gaps.join("\n- ")
+    )
+}
+
 pub fn asset_review(
     group: &str,
     items: &[(&crate::inventory::Asset, Vec<&crate::model::Requirement>)],
