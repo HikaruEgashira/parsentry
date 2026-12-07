@@ -1553,7 +1553,7 @@ function threatsView(d: Detail): Node {
     h(
       "div",
       { class: "grid cols-2" },
-      card(t("Requirements"), table([t("Id"), t("Text"), t("Source")], (m.requirements ?? []).map((r: any) => [h("b", { class: "mono" }, r.id), (lang === "ja" && d.evaluation?.find((e: ReqResult) => e.requirement === r.id)?.text_ja) || r.text, h("span", { class: "sub mono" }, r.source ? `${r.source.artifact} ${r.source.locator ?? ""}` : "")]))),
+      card(t("Requirements"), table([t("Id"), t("Text"), t("Source")], (m.requirements ?? []).map((r: any) => [h("b", { class: "mono" }, r.id), (lang === "ja" && d.evaluation?.find((e: ReqResult) => e.requirement === r.id)?.text_ja) || r.text, h("span", { class: "sub mono wrap-any" }, r.source ? `${r.source.artifact} ${r.source.locator ?? ""}` : "")]))),
       card(t("Actors & boundaries"), table([t("Id"), t("Name"), t("Trust")], [...(m.actors ?? []).map((a: any) => [h("b", { class: "mono" }, a.id), a.name, badge(a.trust === "untrusted" ? "high" : a.trust === "partial" ? "medium" : "low")]), ...(m.boundaries ?? []).map((b: any) => [h("b", { class: "mono" }, b.id), b.name, h("span", { class: "sub" }, "boundary")])])),
     ),
   );

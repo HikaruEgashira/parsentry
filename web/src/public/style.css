@@ -355,3 +355,4 @@ table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhe
 .ograph .onode.picked text { font-weight: 700; }
 .ograph .onode.faint { opacity: 0.25; }
 .ograph .onode:focus-visible > :is(circle, rect, path) { stroke: var(--ring); stroke-width: 2; }
+.wrap-any { overflow-wrap: anywhere; }
