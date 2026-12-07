@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.5.0] - 2026-12-07
 
 ### ✨ Features
 - `run` checks: optional `evidence` (`artifact`, `file`, `field`, `pass`) — a JSON field in a run's
@@ -10,6 +10,8 @@
 - `run` checks: `"if_no_token": "skip"` makes the check Not Run, with the reason, when no `GH_TOKEN` /
   `GITHUB_TOKEN` is set.
 - The same check (same id and definition) may back several requirements; it runs once.
+- Findings across scans: the web `/findings` page and `parsentry results --all --json` list every scan's
+  findings once each, with the scans they appeared in and each requirement's latest result and history.
 
 ## [4.4.0] - 2026-12-07
 
