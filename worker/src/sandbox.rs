@@ -241,7 +241,7 @@ pub struct Policy {
 
 /// The files of the task directory a task writes. Everything else that already exists
 /// there (corpus, check results, transcripts, other tasks' outputs, prompts) is read-only.
-fn own_outputs(task: &str) -> &'static [&'static str] {
+pub fn own_outputs(task: &str) -> &'static [&'static str] {
     match task {
         "model" | "fix" => &["model"],
         "inventory" => &["inventory.json"],

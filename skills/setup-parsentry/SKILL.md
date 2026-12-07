@@ -35,9 +35,24 @@ scanning skill. Do every step yourself; stop only for something that needs the u
    unprivileged user namespaces: `sysctl kernel.apparmor_restrict_unprivileged_userns=0`). Check it:
    `srt -- sh -c 'echo ok'` prints `ok`, and `parsentry harness` shows `sandbox: srt <version>`.
    `scripts/install-launchd.sh` installs and checks it on macOS.
-6. **Harness.** `parsentry harness` must list at least one profile. To prefer a different harness or
-   limit concurrency, write `$PARSENTRY_HOME/harness.yaml` (the path is printed). Set `language: ja`
-   there when the user works in Japanese, so agent-written text and reports are Japanese by default.
+6. **Harness.** `parsentry harness` must list at least one profile. Without `$PARSENTRY_HOME/harness.yaml`
+   (the path is printed) the `claude` / `codex` on PATH are used. To set the order, write profiles with
+   `agent: claude | codex` and no `command`: parsentry adds the flags srt needs (Claude runs in its default
+   auto mode and loads none of the user's settings). Do not write permission or sandbox flags yourself.
+   When the harness signs in through a secret wrapper (e.g. `fdev secrets exec NAME --`), put it in
+   `env_exec:`: it runs outside srt, and only the variables it sets reach the agent. A wrapper that
+   prompts on a tty cannot run under launchd; make it non-interactive first (for gpg: pinentry-mac,
+   not `pinentry-mode loopback`). Set `language: ja` when the user works in Japanese.
+   ```yaml
+   language: ja
+   profiles:
+     - name: claude
+       agent: claude
+       env_exec: fdev secrets exec claude-code --   # optional
+       priority: 0
+   ```
+   Behind a TLS-inspecting proxy, export `NODE_EXTRA_CA_CERTS` (or `SSL_CERT_FILE`) before step 7 so
+   launchd and the agents get it.
 7. **Keep it running.** On macOS run `scripts/install-launchd.sh`: it loads `dev.parsentry.web`
    (the screen, restarted on exit and at login) and `dev.parsentry.discover` (discovery every 6 hours).
    On Linux, run `bun web/src/server.ts` under a systemd user unit with the same environment.

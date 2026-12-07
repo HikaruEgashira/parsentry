@@ -655,8 +655,16 @@ impl Pool<'_> {
         proxy.stop();
         let _ = std::fs::remove_dir_all(&tmp);
         let code = status.as_ref().ok().and_then(|s| s.code());
-        let ok = status.map(|s| s.success()).unwrap_or(false) && !parser.result_error;
         let latency = started.elapsed().as_millis();
+        let exited_ok = status.map(|s| s.success()).unwrap_or(false) && !parser.result_error;
+        // A refused tool call (e.g. no verdict from auto mode's classifier) can end the run in
+        // error after the task's output is written: that output is still checked downstream.
+        let wrote_output = sandbox::own_outputs(&t.id)
+            .iter()
+            .filter_map(|o| std::fs::metadata(sandbox::task_dir(&t.file).join(o)).ok())
+            .filter_map(|m| m.modified().ok())
+            .any(|m| m.elapsed().is_ok_and(|e| e.as_millis() <= latency));
+        let ok = exited_ok || (parser.tool_calls > 0 && wrote_output);
         // A honeytoken trip ends the task: no failover, no retry.
         if let Some(location) = trip.fired() {
             let err = format!(
