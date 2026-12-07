@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.5.1] - 2026-12-07
+
+### 🐛 Fixes
+- `run` check `evidence.field` indexes arrays (`failing.0.result`).
+
 ## [4.5.0] - 2026-12-07
 
 ### ✨ Features

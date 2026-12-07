@@ -263,7 +263,7 @@ and a model an agent wrote from untrusted inputs is refused if it carries any.
 
 For `run`, artifact names match by prefix (`evidence-` finds `evidence-<run_id>-<attempt>`; an exact
 name still matches) and expired artifacts do not count. `evidence` downloads the artifact (`gh run
-download`) and reads `field` (`a.b` reaches into objects) of the JSON `file`; the check passes only if the
+download`) and reads `field` (`a.b` reaches into objects, `a.0.b` into arrays) of the JSON `file`; the check passes only if the
 value is one of `pass`. Only an artifact made in the judged attempt counts (created after it started),
 so a rerun is not passed by an earlier attempt's evidence — a successful run with a failing or missing evidence is Failed. With
 `"if_no_token": "skip"`, a run check is Not Run (with the reason) when neither `GH_TOKEN` nor
@@ -328,7 +328,7 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "21" }
       - name: Install parsentry and CUE
-        env: { PARSENTRY_VERSION: v4.5.0, CUE_VERSION: v0.17.1 }
+        env: { PARSENTRY_VERSION: v4.5.1, CUE_VERSION: v0.17.1 }
         run: |
           mkdir -p "$HOME/.local/bin" && cd "$RUNNER_TEMP"
           base=https://github.com/HikaruEgashira/parsentry/releases/download/$PARSENTRY_VERSION
