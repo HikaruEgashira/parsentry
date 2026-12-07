@@ -1,5 +1,6 @@
 //! parsentry v4 — spec-driven threat modeling scanner.
 
+mod across;
 mod audit;
 mod discover;
 mod events;
@@ -262,6 +263,10 @@ enum Cmd {
         /// (default: the scan's previous evaluation, when there is one).
         #[arg(long, requires = "json", value_name = "FILE")]
         baseline: Option<PathBuf>,
+        /// With --json: every finished scan's results in one list. A finding is one entry by its
+        /// fingerprint with the scans it appeared in; each requirement carries its result over time.
+        #[arg(long, requires = "json", conflicts_with = "baseline")]
+        all: bool,
     },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
@@ -1021,7 +1026,11 @@ fn real_main() -> Result<()> {
             lang,
             json,
             baseline,
+            all,
         } => {
+            if all {
+                return results_all_json(level.as_deref(), rule.as_deref());
+            }
             let lang = lang
                 .or_else(harness::configured_language)
                 .unwrap_or_else(|| "en".into());
@@ -1215,6 +1224,35 @@ fn results_json(
         "findings": filtered_findings(&dir, level, rule)?,
     });
     println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
+}
+
+/// `results --all --json`: the results of every finished scan in the store, across scans.
+fn results_all_json(level: Option<&str>, rule: Option<&str>) -> Result<()> {
+    let st = store::Store::open_default()?;
+    let mut scans = vec![];
+    for (id, workdir, inputs, _status, _, _, _, updated) in st.scans()? {
+        let dir = PathBuf::from(&workdir);
+        if !dir.join("findings.json").is_file() {
+            continue;
+        }
+        scans.push(across::ScanResults {
+            target: inputs,
+            at: updated,
+            findings: serde_json::Value::Array(filtered_findings(&dir, level, rule)?),
+            evaluation: read_json(&dir.join("evaluation.json")),
+            verdicts: st
+                .verdicts(&id)?
+                .into_iter()
+                .map(|(k, (v, _))| (k, v))
+                .collect(),
+            id,
+        });
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&across::cross_scan(&scans))?
+    );
     Ok(())
 }
 
