@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.4.0] - 2026-12-07
+
+### 💥 Breaking Changes
+- Every agent run is sandboxed by sandbox-runtime (`srt`); there is no unsandboxed mode. Network requests and
+  denied file accesses are recorded and shown on the Harness page.
+
+### ✨ Features
+- Releases carry `SHA256SUMS` for the single binaries; the guide shows a pinned CI install of parsentry and
+  CUE v0.17.1.
+- Honeytokens: an agent run that reads one is stopped on the spot.
+- Web: bandwidth chart on the dashboard; discovery uses the records table.
+
+### 🐛 Fixes
+- Discovery no longer keeps stale GitHub drafts for repositories with a local clone.
+- Harness warns when a `harness.yaml` profile cannot work inside `srt`.
+
 ## [4.3.0] - 2026-12-07
 
 Continuous evaluation of hand-written controls: a Gemara catalog and TLA+ model you wrote, evaluated
