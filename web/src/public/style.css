@@ -238,6 +238,7 @@ button.pnode:hover { background: var(--muted); }
 .k-phase { --kc: oklch(0.55 0.02 260); }
 .k-task { --kc: oklch(0.6 0.03 260); }
 .k-goal { --kc: oklch(0.62 0.15 155); }
+.k-asset { --kc: oklch(0.65 0.12 250); }
 .k-intent { --kc: oklch(0.6 0.16 255); }
 .k-fact { --kc: oklch(0.7 0.15 75); }
 .k-finding { --kc: oklch(0.6 0.2 22); }

@@ -954,15 +954,27 @@ async function scanPage(id: string) {
   const pathView = (): Node => {
     const nodes = d.path?.nodes ?? [];
     if (!nodes.some((n) => n.kind !== "phase" && n.kind !== "task")) {
-      return nodes.length ? graphView() : stagesView();
+      return nodes.length || d.assets?.length ? graphView() : stagesView();
     }
     return graphView();
   };
   const graphView = (): Node => {
     // Dismissed leads are not shown: the map is what the scan stands on.
     const nodes = (d.path?.nodes ?? []).filter((n) => n.state !== "dismissed");
+    // Assets: one node per row of the asset table, hanging from the inventory that found them.
+    const inv = nodes.find((n) => n.kind === "task" && n.label === "inventory") ?? nodes.find((n) => n.id === "phase:inventory");
+    const assetNodes: PathNode[] = (d.assets ?? []).filter((a) => !assetsPdOnly || a.asset.personal_data?.handles).map((a) => ({
+      id: `asset:${a.asset.id}`,
+      kind: "asset",
+      label: a.asset.name,
+      state: a.result,
+      task: null,
+      note: [t(a.asset.kind), a.asset.service, a.asset.location ? `${a.asset.location.artifact} ${a.asset.location.locator}` : ""].filter(Boolean).join(" · "),
+      ts: "",
+    }));
+    nodes.push(...assetNodes);
     const byId = new Map(nodes.map((n) => [n.id, n]));
-    const edges = (d.path?.edges ?? []).filter((e) => byId.has(e.src) && byId.has(e.dst));
+    const edges = [...(d.path?.edges ?? []), ...(inv ? assetNodes.map((a) => ({ src: inv.id, dst: a.id, rel: "found" })) : [])].filter((e) => byId.has(e.src) && byId.has(e.dst));
     const parent = new Map<string, string>();
     for (const e of edges) if (e.rel !== "next" && !parent.has(e.dst)) parent.set(e.dst, e.src);
     const place = new Map<string, { lane: string; depth: number }>();
@@ -992,16 +1004,18 @@ async function scanPage(id: string) {
           ? runs.length
             ? `${runs.length} ${t("runs")} · ${ms(runs.reduce((a, r) => a + (r.latency_ms ?? 0), 0))} · ${usd(runs.reduce((a, r) => a + (r.cost_usd ?? 0), 0))}`
             : ""
-          : n.state !== "open"
+          : n.kind === "asset"
             ? t(n.state)
+            : n.state !== "open"
+              ? t(n.state)
             : "";
       const el = h(
-        n.kind === "task" ? "button" : "div",
+        n.kind === "task" || n.kind === "asset" ? "button" : "div",
         {
           class: `pnode k-${n.kind} st-${n.state}${live ? " live" : ""}`,
           "data-id": n.id,
           title: [n.label, n.note].filter(Boolean).join("\n"),
-          ...(n.kind === "task" ? { onclick: () => openSession(n.label) } : {}),
+          ...(n.kind === "task" ? { onclick: () => openSession(n.label) } : n.kind === "asset" ? { onclick: () => ((assetMode = "table"), render()) } : {}),
         },
         h("span", { class: "pk" }, t(n.kind)),
         h("span", { class: "pl" }, n.kind === "phase" ? t(n.label) : n.label),
@@ -1045,7 +1059,7 @@ async function scanPage(id: string) {
     };
     requestAnimationFrame(draw);
     new ResizeObserver(() => requestAnimationFrame(draw)).observe(wrap);
-    const legend = h("div", { class: "plegend" }, ...["phase", "task", "goal", "intent", "fact", "finding", "hint"].map((k) => h("span", { class: `k-${k}` }, h("i"), t(k))));
+    const legend = h("div", { class: "plegend" }, ...["phase", "task", "asset", "goal", "intent", "fact", "finding", "hint"].map((k) => h("span", { class: `k-${k}` }, h("i"), t(k))));
     return card(t("Exploration path"), h("div", { class: "card-b" }, legend, wrap));
   };
 
