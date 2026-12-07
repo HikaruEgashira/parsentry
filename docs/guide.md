@@ -400,11 +400,12 @@ Failed evaluation for CI gates; `--no-agent` runs without any harness (see Conti
 language: ja          # en | ja — agent-written text and reports (a scan's --lang overrides it)
 profiles:
   - name: claude
-    command: claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'
+    agent: claude       # parsentry's command for claude / codex
+    env_exec: fdev secrets exec claude-code --   # optional: run outside srt, its env goes to the agent
     priority: 0
     max_concurrent: 4
   - name: codex
-    command: codex exec --json --sandbox danger-full-access -
+    agent: codex
     priority: 1
     max_concurrent: 2
 egress:               # destinations agents may reach besides their model API and url: inputs

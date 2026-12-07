@@ -132,8 +132,8 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
 /// (macOS refuses a second seatbelt profile): their built-in sandbox is off and srt is the
 /// boundary. Claude may read and run shell commands without asking (inside srt; it reads
 /// the scan inputs outside its working directory and calls `parsentry broadcast`), and
-/// loads no MCP servers of the user's.
-pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode auto --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'"#;
+/// loads none of the user's settings (hooks, plugins, env) or MCP servers.
+pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode auto --setting-sources '' --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'"#;
 pub const CODEX_COMMAND: &str = "codex exec --json --sandbox danger-full-access -";
 
 /// Why a profile cannot work inside srt, with the command to use instead. Only `claude` and
