@@ -60,6 +60,40 @@ pub enum Step {
 
 /// Assets per asset-review task.
 const ASSET_BATCH: usize = 10;
+enum AuditStep {
+    Done,
+    Again,
+    Agent(Task),
+}
+
+/// The audit session's output.
+#[derive(Debug, Clone, Deserialize, Default)]
+struct AuditResult {
+    #[serde(default)]
+    sessions: Vec<AuditVerdict>,
+    #[serde(default)]
+    lessons: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AuditVerdict {
+    task: String,
+    /// ok | deepen | reexplore
+    action: String,
+    #[serde(default)]
+    reasons: Vec<String>,
+    #[serde(default)]
+    instructions: String,
+}
+
+/// The audit's instructions for a task, while newer than its result.
+fn audit_feedback(dir: &Path) -> Option<String> {
+    let f = dir.join("audit.feedback");
+    (f.is_file() && newer(&f, &dir.join("result.json")))
+        .then(|| read(&f))
+        .flatten()
+}
+
 /// Follow-up rounds after reviewing an exploration's result and transcript.
 const REVIEW_ROUNDS: u32 = 2;
 
@@ -193,6 +227,128 @@ impl Scan {
         self.p("model")
     }
 
+    /// Keep the previous result, count the round, and say what to fix.
+    fn follow_up(&self, dir: &Path, result: &Path, gaps: &[String]) -> Result<String> {
+        let round: u32 = read(&dir.join("review.round"))
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0);
+        std::fs::copy(result, dir.join("previous.json"))?;
+        std::fs::write(dir.join("review.round"), (round + 1).to_string())?;
+        let _ = std::fs::remove_file(dir.join("audit.feedback"));
+        let _ = std::fs::remove_file(result);
+        let text = prompt::follow_up(round + 1, &dir.join("previous.json"), gaps);
+        // The prompt file is rewritten by the caller's text through Task.file; keep it current.
+        Ok(text)
+    }
+
+    /// The audit session: `None` when its result covers the current explorations.
+    fn audit(&self, audited: &[(String, PathBuf)]) -> Result<AuditStep> {
+        let dir = self.p("audit");
+        std::fs::create_dir_all(&dir)?;
+        let k = key_of(audited.iter().map(|(id, d)| {
+            format!(
+                "{id} {}",
+                read(&d.join("result.json"))
+                    .map(|s| key_of(std::iter::once(s)))
+                    .unwrap_or_default()
+            )
+        }));
+        let result = dir.join("result.json");
+        if read(&dir.join("prompt.key")).as_deref() == Some(&k)
+            && let Some(a) =
+                read(&result).and_then(|s| serde_json::from_str::<AuditResult>(&s).ok())
+            && newer(&result, &dir.join("prompt.md"))
+        {
+            return Ok(if self.apply_audit(&a, audited)? > 0 {
+                AuditStep::Again
+            } else {
+                AuditStep::Done
+            });
+        }
+        let rounds: u32 = read(&dir.join("audit.round"))
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0);
+        if rounds > REVIEW_ROUNDS {
+            return Ok(AuditStep::Done);
+        }
+        std::fs::write(dir.join("audit.round"), (rounds + 1).to_string())?;
+        // What each session did: its runs, tool calls, sandbox log and result.
+        let store = self.events.store.as_ref();
+        let mut sessions = Vec::new();
+        for (id, d) in audited {
+            let (tools, guard) = match store {
+                Some(s) => (
+                    s.tool_inputs(&self.events.scan, id)?,
+                    s.guard_log(&self.events.scan, id)?,
+                ),
+                None => (vec![], vec![]),
+            };
+            let cut = |v: Vec<String>| -> Vec<String> {
+                v.into_iter()
+                    .map(|x| x.chars().take(400).collect())
+                    .take(200)
+                    .collect()
+            };
+            sessions.push(serde_json::json!({
+                "task": id,
+                "prompt": d.join("prompt.md"),
+                "result": d.join("result.json"),
+                "round": read(&d.join("review.round")).unwrap_or_else(|| "0".into()).trim(),
+                "tool_calls": cut(tools),
+                "sandbox_log": cut(guard),
+            }));
+        }
+        std::fs::write(
+            dir.join("sessions.json"),
+            serde_json::to_vec_pretty(&sessions)?,
+        )?;
+        let text = prompt::audit(&dir.join("sessions.json"), &result) + &self.extra();
+        std::fs::write(dir.join("prompt.md"), &text)?;
+        std::fs::write(dir.join("prompt.key"), &k)?;
+        let _ = std::fs::remove_file(&result);
+        Ok(AuditStep::Agent(Task {
+            id: "audit".into(),
+            prompt: text,
+            file: dir.join("prompt.md"),
+        }))
+    }
+
+    /// Lessons to memory; sessions to send back get their instructions as feedback.
+    fn apply_audit(&self, a: &AuditResult, audited: &[(String, PathBuf)]) -> Result<usize> {
+        if let Some(s) = &self.events.store {
+            for l in &a.lessons {
+                s.add_agent_lesson(&self.events.scan, l)?;
+            }
+        }
+        let mut sent = 0;
+        for v in a.sessions.iter().filter(|v| v.action != "ok") {
+            let Some((_, d)) = audited.iter().find(|(id, _)| id == &v.task) else {
+                continue;
+            };
+            let round: u32 = read(&d.join("review.round"))
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            if round >= REVIEW_ROUNDS {
+                continue;
+            }
+            std::fs::write(
+                d.join("audit.feedback"),
+                format!(
+                    "audit ({}): {} — {}",
+                    v.action,
+                    v.reasons.join("; "),
+                    v.instructions
+                ),
+            )?;
+            sent += 1;
+        }
+        self.events.emit(
+            "review",
+            serde_json::json!({ "task": "audit", "sessions": a.sessions.len(), "sent_back": sent, "lessons": a.lessons.len() }),
+        );
+        Ok(sent)
+    }
+
     fn extra(&self) -> String {
         let lessons = self
             .events
@@ -200,7 +356,13 @@ impl Scan {
             .as_ref()
             .and_then(|s| s.lessons(&self.events.scan, 30).ok())
             .unwrap_or_default();
-        prompt::context(&self.lang, &lessons, &self.workdir)
+        let agent = self
+            .events
+            .store
+            .as_ref()
+            .and_then(|s| s.agent_lessons(20).ok())
+            .unwrap_or_default();
+        prompt::context(&self.lang, &lessons, &self.workdir) + &prompt::agent_lessons(&agent)
     }
 
     pub fn step(&self) -> Result<Step> {
@@ -447,6 +609,7 @@ impl Scan {
 
         // ---- conformance -------------------------------------------------
         let mut pending = Vec::new();
+        let mut audited: Vec<(String, PathBuf)> = Vec::new();
         let mut reviews: Vec<(String, Review)> = Vec::new();
         // Threats whose review was skipped (--no-agent): neither run nor read from an earlier
         // run, so no LLM judgement enters the verdict.
@@ -483,9 +646,23 @@ impl Scan {
                     .is_some()
                 && newer(&result, &dir.join("prompt.md"));
             if done {
+                if let Some(fb) = audit_feedback(&dir) {
+                    let text = prompt::conformance(&model, t, &self.model_dir(), &result, &paths)
+                        + &self.follow_up(&dir, &result, &[fb])?
+                        + &self.extra();
+                    std::fs::write(dir.join("prompt.md"), &text)?;
+                    pending.push(Task {
+                        id: t.id.clone(),
+                        prompt: text,
+                        file: dir.join("prompt.md"),
+                    });
+                    continue;
+                }
+                audited.push((t.id.clone(), dir.clone()));
                 reviews.push((t.id.clone(), serde_json::from_str(&read(&result).unwrap())?));
                 continue;
             }
+            let _ = std::fs::remove_file(dir.join("review.round"));
             let text =
                 prompt::conformance(&model, t, &self.model_dir(), &result, &paths) + &self.extra();
             std::fs::write(dir.join("prompt.md"), &text)?;
@@ -581,7 +758,8 @@ impl Scan {
                             .map(|s| s.tool_inputs(&self.events.scan, &task_id))
                             .transpose()?
                             .unwrap_or_default();
-                        let gaps = audit_asset_review(items, &review, &paths, &opened);
+                        let mut gaps = audit_asset_review(items, &review, &paths, &opened);
+                        gaps.extend(audit_feedback(&dir));
                         let round: u32 = read(&dir.join("review.round"))
                             .and_then(|s| s.trim().parse().ok())
                             .unwrap_or(0);
@@ -590,16 +768,15 @@ impl Scan {
                             serde_json::json!({ "task": task_id, "round": round, "gaps": gaps.len() }),
                         );
                         if gaps.is_empty() || round >= REVIEW_ROUNDS {
+                            let _ = std::fs::remove_file(dir.join("audit.feedback"));
+                            audited.push((task_id.clone(), dir.clone()));
                             asset_reviews.push(review);
                             continue;
                         }
-                        std::fs::copy(&result, dir.join("previous.json"))?;
-                        std::fs::write(dir.join("review.round"), (round + 1).to_string())?;
                         let text = prompt::asset_review(&group, items, &paths, &result)
-                            + &prompt::follow_up(round + 1, &dir.join("previous.json"), &gaps)
+                            + &self.follow_up(&dir, &result, &gaps)?
                             + &self.extra();
                         std::fs::write(dir.join("prompt.md"), &text)?;
-                        let _ = std::fs::remove_file(&result);
                         pending.push(Task {
                             id: task_id,
                             prompt: text,
@@ -628,6 +805,24 @@ impl Scan {
                 phase: "conformance",
                 prompts: pending,
             });
+        }
+
+        // ---- audit -------------------------------------------------------
+        // An agent session reviews the explorations: their transcripts, results and the
+        // sandbox's file and network log. Misaligned or shallow sessions go back with its
+        // instructions; its lessons are kept for later scans.
+        if !self.no_agent && !audited.is_empty() {
+            match self.audit(&audited)? {
+                AuditStep::Agent(task) => {
+                    return Ok(Step::Agent {
+                        phase: "audit",
+                        prompts: vec![task],
+                    });
+                }
+                // Sessions sent back: their follow-ups are the next round.
+                AuditStep::Again => return self.step(),
+                AuditStep::Done => {}
+            }
         }
 
         // ---- report ------------------------------------------------------

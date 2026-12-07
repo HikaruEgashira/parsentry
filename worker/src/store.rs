@@ -450,6 +450,43 @@ impl Store {
     }
 
     /// Give a task back after a failover so the next profile can claim it.
+    /// The sandbox's log for a task: allowed and denied file and network access.
+    pub fn guard_log(&self, scan: &str, task: &str) -> Result<Vec<String>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT summary FROM activity WHERE scan = ?1 AND task = ?2 AND kind = 'guard' ORDER BY seq",
+        )?;
+        let rows = st.query_map(params![scan, task], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Remember a lesson from an audit of agent sessions (deduplicated).
+    pub fn add_agent_lesson(&self, scan: &str, lesson: &str) -> Result<()> {
+        let c = self.c();
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS agent_lessons (lesson TEXT PRIMARY KEY, scan TEXT NOT NULL, created TEXT NOT NULL)",
+            [],
+        )?;
+        c.execute(
+            "INSERT INTO agent_lessons (lesson, scan, created) VALUES (?1, ?2, ?3) ON CONFLICT(lesson) DO UPDATE SET created = ?3",
+            params![lesson.trim(), scan, crate::scan::now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// The most recent lessons from audits, newest first.
+    pub fn agent_lessons(&self, limit: usize) -> Result<Vec<String>> {
+        let c = self.c();
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS agent_lessons (lesson TEXT PRIMARY KEY, scan TEXT NOT NULL, created TEXT NOT NULL)",
+            [],
+        )?;
+        let mut st =
+            c.prepare("SELECT lesson FROM agent_lessons ORDER BY created DESC LIMIT ?1")?;
+        let rows = st.query_map(params![limit as i64], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// The inputs of a task's tool calls, in order: what its agents opened and ran.
     pub fn tool_inputs(&self, scan: &str, task: &str) -> Result<Vec<String>> {
         let c = self.c();

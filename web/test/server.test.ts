@@ -63,7 +63,7 @@ test("a scan runs with the local harness and is rendered from the shared store",
   const v = d.findings.find((f: any) => f.rule === "spec/property-violated");
   expect(v.spec.property).toBe("DeployRequiresPassingChecks");
   expect(d.tasks.every((t: any) => t.state === "done")).toBe(true);
-  expect(d.runs.length).toBe(4) // model, conformance, translation;
+  expect(d.runs.length).toBe(5); // model, conformance, audit, translation
   expect(d.runs[0]).toMatchObject({ status: "ok", model: "fake-model", input_tokens: 100 });
 
   const spec = await fetch(`${base}/api/scans/${id}/files/model/spec/Pipeline.tla`);
