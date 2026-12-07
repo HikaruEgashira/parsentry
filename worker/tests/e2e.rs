@@ -104,20 +104,28 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
 
     let read = |f: &str| std::fs::read_to_string(work.path().join(f)).unwrap();
     let findings: Vec<serde_json::Value> = serde_json::from_str(&read("findings.json")).unwrap();
-    let violated = findings
+    // Two specs violate the same invariant name; only Pipeline goes through Hotfix.
+    let violations: Vec<&serde_json::Value> = findings
         .iter()
-        .find(|f| f["rule"] == "spec/property-violated")
-        .expect("spec violation");
-    assert_eq!(violated["spec"]["property"], "DeployRequiresPassingChecks");
-    assert_eq!(violated["requirements"][0], "RP-01.02");
+        .filter(|f| f["rule"] == "spec/property-violated")
+        .collect();
+    assert!(!violations.is_empty(), "spec violation");
     assert!(
-        violated["trace"]
-            .as_array()
-            .unwrap()
+        violations
             .iter()
-            .any(|s| s["action"].as_str().unwrap().starts_with("Hotfix")),
-        "counterexample goes through the hotfix path"
+            .all(|f| f["spec"]["property"] == "DeployRequiresPassingChecks")
     );
+    let violated = violations
+        .iter()
+        .find(|f| {
+            f["trace"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["action"].as_str().unwrap().starts_with("Hotfix"))
+        })
+        .expect("counterexample goes through the hotfix path");
+    assert_eq!(violated["requirements"][0], "RP-01.02");
     assert!(
         findings
             .iter()
