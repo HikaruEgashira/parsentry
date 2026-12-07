@@ -83,6 +83,47 @@ type ScanRow = {
   lang?: string;
 };
 
+export type ScanResults = { id: string; target: string; at: string; findings: any[]; evaluation: any[]; verdicts: Record<string, string> };
+
+/** Results across scans, by the same rules as the worker's `results --all --json`
+ * (worker/src/across.rs): one entry per finding fingerprint with the scans it appeared in,
+ * `open` while the latest scan of one of its targets reports it, and each requirement's
+ * result per target over time. */
+export function crossScan(scans: ScanResults[]) {
+  const order = [...scans].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  const latest = new Map<string, string>();
+  for (const s of order) latest.set(s.target, s.id);
+  const live = new Set(latest.values());
+  const findings = new Map<string, any>();
+  const reqs = new Map<string, any>();
+  for (const s of order) {
+    for (const f of s.findings ?? []) {
+      if (typeof f?.id !== "string") continue;
+      const prev = findings.get(f.id) ?? { first_seen: s.at, scans: [], targets: [], verdict: null };
+      findings.set(f.id, {
+        ...f,
+        first_seen: prev.first_seen,
+        last_seen: s.at,
+        scans: [...prev.scans, s.id],
+        targets: prev.targets.includes(s.target) ? prev.targets : [...prev.targets, s.target],
+        verdict: s.verdicts[f.id] ?? prev.verdict,
+      });
+    }
+    for (const r of s.evaluation ?? []) {
+      if (typeof r?.requirement !== "string") continue;
+      const k = JSON.stringify([s.target, r.requirement]);
+      const prev = reqs.get(k) ?? { target: s.target, requirement: r.requirement, history: [] };
+      reqs.set(k, { ...prev, text: r.text, text_ja: r.text_ja, result: r.result, scan: s.id, history: [...prev.history, { scan: s.id, at: s.at, result: r.result }] });
+    }
+  }
+  const byKey = <T>(m: Map<string, T>) => [...m.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([, v]) => v);
+  return {
+    scans: order.map((s) => ({ id: s.id, target: s.target, at: s.at })),
+    findings: byKey(findings).map((f) => ({ ...f, status: f.scans.some((id: string) => live.has(id)) ? "open" : "resolved" })),
+    requirements: byKey(reqs),
+  };
+}
+
 export function createServer(cfg: Config) {
   if (!LOOPBACK.has(cfg.host)) {
     throw new Error(`parsentry web is a local screen: refusing to listen on ${cfg.host}`);
@@ -445,6 +486,7 @@ export function createServer(cfg: Config) {
       "/harness": index,
       "/sandbox": index,
       "/discovery": index,
+      "/findings": index,
       "/api/health": () => json({ ok: true }),
       "/monaco/:file": (req) => monacoAsset(req.params.file),
       "/api/complete": guard(complete),
@@ -464,6 +506,23 @@ export function createServer(cfg: Config) {
           ),
         }),
       ),
+      "/api/findings": guard(async () => {
+        const rows = all<ScanRow>("SELECT * FROM scans ORDER BY updated");
+        const scans = await Promise.all(
+          rows.map(async (r): Promise<ScanResults | null> => {
+            const findings = await readJson(join(r.workdir, "findings.json"));
+            if (!Array.isArray(findings)) return null;
+            const evaluation = await readJson(join(r.workdir, "evaluation.json"));
+            const assets = await readJson(join(r.workdir, "assets.json"));
+            const assetsOf = new Map<string, string[]>();
+            if (Array.isArray(assets)) for (const a of assets) for (const fid of a?.findings ?? []) assetsOf.set(fid, [...(assetsOf.get(fid) ?? []), String(a?.asset?.name ?? "")]);
+            for (const f of findings) if (f && typeof f === "object") f.assets = assetsOf.get(f.id) ?? [];
+            const verdicts = Object.fromEntries(all<{ finding: string; verdict: string }>("SELECT finding, verdict FROM feedback WHERE scan = $id", { id: r.id }).map((v) => [v.finding, v.verdict]));
+            return { id: r.id, target: r.inputs, at: r.updated, findings, evaluation: Array.isArray(evaluation) ? evaluation : [], verdicts };
+          }),
+        );
+        return json(crossScan(scans.filter((s): s is ScanResults => s !== null)));
+      }),
       "/api/scans/:id": guard((req) => scanDetail(req.params.id)),
       "/api/scans/:id/cancel": {
         POST: guard((req) => {

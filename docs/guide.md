@@ -132,6 +132,26 @@ parsentry discover --keyword "pci" --dry-run --json   # search only: nothing is 
 Each requirement is evaluated as **Passed**, **Failed**, **Needs Review** or **Not Run** and written to
 `evaluation-log.yaml`, a Gemara v1.6.0 EvaluationLog; the framework criteria go to `frameworks.json`.
 
+### Across scans
+
+A finding's id is a stable fingerprint, so the same risk keeps its id in every scan. The **Findings**
+page of the web UI and `parsentry results --all --json` list every scan's findings together, one entry
+per fingerprint, with the scans it appeared in. Scans of the same inputs are one target. A finding is
+`open` while the latest scan of one of its targets still reports it and `resolved` after that; the
+latest triage verdict is carried along. Each requirement shows its latest result per target and its
+result in every scan.
+
+```json
+{ "scans": [ { "id": "…", "target": "[\"./infra\"]", "at": "…" } ],
+  "findings": [ { "id": "99d9…", "rule": "…", "scans": ["…", "…"], "targets": ["…"],
+                  "first_seen": "…", "last_seen": "…", "status": "open", "verdict": null } ],
+  "requirements": [ { "target": "…", "requirement": "CC-01.02", "result": "Passed",
+                      "history": [ { "scan": "…", "at": "…", "result": "Failed" }, { "scan": "…", "at": "…", "result": "Passed" } ] } ] }
+```
+
+The page filters by text, scan, target, rule, level and status, and groups by requirement, threat,
+asset, rule, target, scan or level.
+
 ## Gemara schemas
 
 Parsentry bundles the Gemara v1.6.0 CUE schemas (Apache-2.0, `worker/schemas/gemara-v1.6.0`) and validates
@@ -335,6 +355,7 @@ parsentry harness                     # profiles in use: claude / codex on PATH,
 parsentry scan --harness docs/controls.md ./infra owner/service
 parsentry scans                       # recorded scans, newest first
 parsentry results latest --level error  # evaluation and findings (--json [--baseline f], --rule, --lang ja)
+parsentry results --all --json        # every scan's findings by fingerprint, requirements over time
 parsentry broadcast --scan <id> --kind intent "…"   # agents: post a judgement to the live broadcast
 parsentry path add --scan <id> --id x --kind fact --label "…"   # agents: grow the exploration path
 parsentry report <workdir> --pdf      # audit report in English and Japanese (HTML + PDF)

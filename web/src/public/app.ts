@@ -147,6 +147,19 @@ const JA: Record<string, string> = {
 "Progress": "進捗",
 "Properties": "性質",
 "Records": "実行記録",
+"unresolved": "未解消",
+"resolved": "解消",
+"target": "対象",
+"Finding": "検出事項",
+"Rule": "ルール",
+"Level": "重大度",
+"Last seen": "最終検出",
+"History": "推移",
+"Search finding, rule, requirement, file": "検出事項・ルール・要件・ファイルを検索",
+"No findings match.": "条件に合う検出事項はありません。",
+"No findings yet.": "検出事項はまだありません。",
+"Every scan's findings, one entry per fingerprint. Unresolved means the latest scan of its target still reports it.": "すべてのスキャンの検出事項を指紋で 1 件にまとめます。未解消は、対象の最新のスキャンがまだ報告しているものです。",
+"Each target's latest result per requirement, and its result in every scan.": "対象ごとの要件の最新の判定と、スキャンごとの推移です。",
 "Sandbox": "サンドボックス",
 "Network": "ネットワーク",
 "Honeytoken": "ハニートークン",
@@ -440,7 +453,7 @@ const TONE: Record<string, string> = {
   Failed: "t-err", error: "t-err", failed: "t-err", critical: "t-err", high: "t-err", violation: "t-err",
   "Needs Review": "t-warn", warning: "t-warn", medium: "t-warn", waiting: "t-warn", failover: "t-warn", stopped: "t-warn", canceled: "t-muted",
   allow: "t-ok", deny: "t-err", honeytoken: "t-err",
-  Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
+  unresolved: "t-warn", resolved: "t-ok", Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
   running: "t-info", "Not Addressed": "t-warn", violates: "t-err", complies: "t-ok", unknown: "t-warn", "Not Applicable": "t-muted", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
 };
 const badge = (s: string | null | undefined) => h("span", { class: `badge ${TONE[s ?? ""] ?? "t-muted"}` }, s ? t(s) : "—");
@@ -575,13 +588,14 @@ function disposeFields() {
 
 const ICONS: Record<string, string> = {
   dashboard: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
+  findings: '<svg viewBox="0 0 24 24"><path d="M12 3 3 20h18z"/><path d="M12 10v4M12 17v.5"/></svg>',
   records: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   discovery: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
   harness: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>',
   sandbox: '<svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/></svg>',
 };
 function nav(active: string) {
-  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/discovery", t("Discovery"), "discovery"], ["/records", t("Records"), "records"], ["/harness", t("Harness"), "harness"]];
+  const items: [string, string, string][] = [["/", t("Dashboard"), "dashboard"], ["/discovery", t("Discovery"), "discovery"], ["/findings", t("Findings"), "findings"], ["/records", t("Records"), "records"], ["/harness", t("Harness"), "harness"]];
   const n = document.getElementById("nav")!;
   n.replaceChildren(
     ...items.map(([href, label, icon]) => {
@@ -639,6 +653,9 @@ function route() {
   if (m) {
     nav("dashboard");
     void scanPage(decodeURIComponent(m[1]));
+  } else if (p === "/findings") {
+    nav("findings");
+    void crossFindingsPage();
   } else if (p === "/records") {
     nav("records");
     void recordsPage();
@@ -2058,6 +2075,179 @@ async function recordsPage() {
     );
   };
   app.replaceChildren(h("h1", {}, t("Records")), controls, wrap);
+  draw();
+}
+
+// ---- findings across scans ------------------------------------------------------
+
+type CrossFinding = Finding & { scans: string[]; targets: string[]; assets?: string[]; first_seen: string; last_seen: string; status: string; verdict: string | null };
+type CrossReq = { target: string; requirement: string; text: string; text_ja?: string; result: string; scan: string; history: { scan: string; at: string; result: string }[] };
+type Cross = { scans: { id: string; target: string; at: string }[]; findings: CrossFinding[]; requirements: CrossReq[] };
+
+async function crossFindingsPage() {
+  crumbs.replaceChildren(h("b", {}, t("Findings")));
+  const d = await api<Cross>("/api/findings").catch((x) => (fail(x), null));
+  if (!d) return;
+  const tname = (target: string) => {
+    try {
+      return short(JSON.parse(target));
+    } catch {
+      return target;
+    }
+  };
+  const scanAt = new Map(d.scans.map((s) => [s.id, s]));
+  const q = currentQuery();
+  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", target: q.get("target") ?? "", rule: q.get("rule") ?? "", level: q.get("level") ?? "", status: q.get("status") ?? "", by: q.get("by") ?? "requirement" };
+  const sync = () => {
+    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "requirement")));
+    history.replaceState(null, "", `/findings${u.size ? `?${u}` : ""}`);
+  };
+  const select = (key: "scan" | "target" | "rule" | "level" | "status", label: string, values: [string, string][]) => {
+    const el = h("select", { onchange: () => ((f[key] = (el as HTMLSelectElement).value), draw()) }, h("option", { value: "" }, `${label}: ${t("all")}`), ...values.map(([v, l]) => h("option", { value: v }, l))) as HTMLSelectElement;
+    el.value = f[key];
+    return el;
+  };
+  const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
+  const search = h("input", { type: "search", placeholder: t("Search finding, rule, requirement, file"), value: f.q, style: "min-width:240px;flex:1" }) as HTMLInputElement;
+  search.addEventListener("input", () => ((f.q = search.value), draw()));
+  const controls = h(
+    "div",
+    { class: "filters" },
+    search,
+    select("scan", t("Scan"), [...d.scans].reverse().map((s) => [s.id, `${tname(s.target)} · ${ago(s.at)}`])),
+    select("target", t("Target"), uniq(d.scans.map((s) => s.target)).map((v) => [v, tname(v)])),
+    select("rule", t("Rule"), uniq(d.findings.map((x) => x.rule)).map((v) => [v, v])),
+    select("level", t("Level"), ["error", "warning", "note"].map((v) => [v, t(v)])),
+    select("status", t("Status"), [["open", t("unresolved")], ["resolved", t("resolved")], ["confirmed", t("confirmed")], ["false_positive", t("false positive")]]),
+  );
+  const reqText = new Map(d.requirements.map((r) => [r.requirement, (lang === "ja" && r.text_ja) || r.text]));
+  const wrap = h("div");
+  const open = new Set<string>();
+  const order: Record<string, number> = { error: 0, warning: 1, note: 2 };
+  const draw = () => {
+    sync();
+    const needle = f.q.trim().toLowerCase();
+    const rows = d.findings
+      .filter(
+        (x) =>
+          (!f.scan || x.scans.includes(f.scan)) &&
+          (!f.target || x.targets.includes(f.target)) &&
+          (!f.rule || x.rule === f.rule) &&
+          (!f.level || x.level === f.level) &&
+          (!f.status || x.status === f.status || x.verdict === f.status) &&
+          (!needle ||
+            [x.id, x.rule, x.title, x.ja?.title, x.message, x.location?.artifact, ...x.requirements, ...x.threats, ...x.targets.map(tname)].some((s) => s?.toLowerCase().includes(needle))),
+      )
+      .sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3) || b.last_seen.localeCompare(a.last_seen));
+    const cols = [t("Last seen"), t("Finding"), t("Rule"), t("Target"), t("Level"), t("Status"), [t("Scans"), "num"]] as (string | [string, string])[];
+    const findingRow = (x: CrossFinding) => {
+      const k = `f:${x.id}`;
+      const isOpen = open.has(k);
+      const tr = h(
+        "tr",
+        { style: "cursor:pointer", onclick: () => (isOpen ? open.delete(k) : open.add(k), draw()) },
+        h("td", { class: "nowrap", title: x.last_seen }, ago(x.last_seen)),
+        h("td", {}, (lang === "ja" && x.ja?.title) || x.title),
+        h("td", {}, h("code", {}, x.rule)),
+        h("td", {}, x.targets.map(tname).join(", ")),
+        h("td", {}, badge(x.level)),
+        h("td", {}, badge(x.status === "open" ? "unresolved" : "resolved"), x.verdict ? badge(x.verdict === "confirmed" ? "confirmed" : "false positive") : ""),
+        num(String(x.scans.length)),
+      );
+      if (!isOpen) return [tr];
+      const detail = h(
+        "tr",
+        {},
+        h(
+          "td",
+          { colspan: String(cols.length) },
+          h("div", { class: "meta" }, h("code", {}, x.id), x.requirements.length ? ` · ${x.requirements.join(", ")}` : "", x.location ? h("span", {}, " · ", h("code", {}, `${x.location.artifact}${x.location.line ? `:${x.location.line}` : ""}`)) : ""),
+          h("div", { class: "msg" }, md((lang === "ja" && x.ja?.message) || x.message, "md tight")),
+          h(
+            "div",
+            {},
+            ...x.scans.map((id) => {
+              const s = scanAt.get(id);
+              return h("a", { href: `/scans/${encodeURIComponent(id)}?tab=findings`, title: s?.at ?? "", style: "margin-right:12px" }, `${s ? tname(s.target) : id} · ${s ? ago(s.at) : ""}`);
+            }),
+          ),
+        ),
+      );
+      return [tr, detail];
+    };
+    const keys = (x: CrossFinding): string[] =>
+      f.by === "requirement" ? x.requirements : f.by === "threat" ? x.threats : f.by === "asset" ? (x.assets ?? []) : f.by === "rule" ? [x.rule] : f.by === "target" ? x.targets : f.by === "scan" ? x.scans : f.by === "level" ? [x.level] : [];
+    const label = (k: string): Child =>
+      f.by === "requirement" ? h("span", {}, h("span", { class: "mono" }, k), " ", reqText.get(k) ?? "") : f.by === "target" ? tname(k) : f.by === "scan" ? `${tname(scanAt.get(k)?.target ?? k)} · ${scanAt.get(k) ? ago(scanAt.get(k)!.at) : ""}` : f.by === "level" ? t(k) : k;
+    const body = h("tbody");
+    if (f.by === "none") body.append(...rows.slice(0, 500).flatMap(findingRow));
+    else {
+      const groups = new Map<string, CrossFinding[]>();
+      const none: CrossFinding[] = [];
+      for (const x of rows) {
+        const ks = keys(x);
+        if (!ks.length) none.push(x);
+        for (const k of ks) groups.set(k, [...(groups.get(k) ?? []), x]);
+      }
+      const sev = (xs: CrossFinding[]) => xs.filter((x) => x.level === "error").length * 1e6 + xs.filter((x) => x.level === "warning").length * 1e3 + xs.length;
+      const sorted = [...groups.entries()].sort((a, b) => (f.by === "level" ? (order[a[0]] ?? 3) - (order[b[0]] ?? 3) : f.by === "scan" ? (scanAt.get(b[0])?.at ?? "").localeCompare(scanAt.get(a[0])?.at ?? "") : sev(b[1]) - sev(a[1]) || a[0].localeCompare(b[0])));
+      if (none.length) sorted.push(["", none]);
+      for (const [k, xs] of sorted) {
+        const gk = `g:${k}`;
+        const isOpen = open.has(gk);
+        body.append(
+          h(
+            "tr",
+            { class: "grow", onclick: () => (isOpen ? open.delete(gk) : open.add(gk), draw()) },
+            h("td", { colspan: String(cols.length - 1) }, h("span", { class: "caret" }, isOpen ? "▾" : "▸"), " ", h("b", {}, k ? label(k) : t("Not linked"))),
+            num(String(xs.length)),
+          ),
+          ...(isOpen ? xs.flatMap(findingRow) : []),
+        );
+      }
+    }
+    const foot = h("tfoot", {}, h("tr", {}, h("td", { colspan: String(cols.length - 1) }, h("b", {}, t("Total"))), num(String(rows.length))));
+    const grouping = h("div", { class: "seg" }, ...["requirement", "threat", "asset", "rule", "target", "scan", "level", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
+    const reqs = d.requirements.filter(
+      (r) =>
+        (!f.target || r.target === f.target) &&
+        (!f.scan || r.history.some((x) => x.scan === f.scan)) &&
+        (!needle || [r.requirement, r.text, r.text_ja, tname(r.target)].some((s) => s?.toLowerCase().includes(needle))),
+    );
+    const reqCols = [t("Target"), t("Requirement"), t("Result"), t("History")];
+    const reqTable = h(
+      "div",
+      { class: "tbl-wrap" },
+      h(
+        "table",
+        { class: "records" },
+        h("thead", {}, h("tr", {}, ...reqCols.map((c) => h("th", {}, c)))),
+        h(
+          "tbody",
+          {},
+          ...reqs.map((r) =>
+            h(
+              "tr",
+              {},
+              h("td", {}, tname(r.target)),
+              h("td", {}, h("span", { class: "mono" }, r.requirement), " ", (lang === "ja" && r.text_ja) || r.text),
+              h("td", {}, h("a", { href: `/scans/${encodeURIComponent(r.scan)}` }, badge(r.result))),
+              h("td", {}, ...r.history.map((x) => h("a", { href: `/scans/${encodeURIComponent(x.scan)}`, title: `${x.at} · ${t(x.result)}`, style: "margin-right:4px" }, badge(x.result)))),
+            ),
+          ),
+        ),
+      ),
+    );
+    wrap.replaceChildren(
+      h("div", { class: "records-bar" }, grouping),
+      rows.length
+        ? h("div", { class: "tbl-wrap" }, h("table", { class: "records cross" }, h("thead", {}, h("tr", {}, ...cols.map((c) => (Array.isArray(c) ? h("th", { class: c[1] }, c[0]) : h("th", {}, c))))), body, foot))
+        : h("div", { class: "empty" }, d.findings.length ? t("No findings match.") : t("No findings yet.")),
+      h("h2", {}, t("Requirements"), " ", hint(t("Each target's latest result per requirement, and its result in every scan."))),
+      reqTable,
+    );
+  };
+  app.replaceChildren(h("h1", {}, t("Findings"), " ", hint(t("Every scan's findings, one entry per fingerprint. Unresolved means the latest scan of its target still reports it."))), controls, wrap);
   draw();
 }
 

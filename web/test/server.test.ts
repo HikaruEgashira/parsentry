@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createServer } from "../src/server";
+import { createServer, crossScan } from "../src/server";
 
 const root = resolve(import.meta.dir, "../..");
 const bin = process.env.PARSENTRY_BIN ?? join(root, "target/debug/parsentry");
@@ -42,7 +42,7 @@ async function waitDone(id: string) {
 }
 
 test("serves the screen", async () => {
-  for (const p of ["/", "/records", "/sandbox", "/harness"]) {
+  for (const p of ["/", "/findings", "/records", "/sandbox", "/harness"]) {
     const r = await fetch(`${base}${p}`);
     expect(r.status).toBe(200);
     expect(await r.text()).toContain("parsentry");
@@ -93,6 +93,28 @@ test("a scan runs with the local harness and is rendered from the shared store",
   expect(hs.usage[0]).toMatchObject({ profile: "agent", model: "fake-model" });
   const sum = await (await fetch(`${base}/api/summary`)).json();
   expect(sum.runs.n).toBeGreaterThanOrEqual(3);
+
+  // Across scans: the scan's findings are listed by fingerprint with the scan they came from.
+  const x = await (await fetch(`${base}/api/findings`)).json();
+  const hit = x.findings.find((f: any) => f.id === v.id);
+  expect(hit.scans).toContain(id);
+  expect(hit.status).toBe("open");
+  expect(x.requirements.some((r: any) => r.scan === id && r.history.length >= 1)).toBe(true);
+});
+
+test("findings across scans merge by fingerprint and keep each requirement's history", () => {
+  const s = (id: string, target: string, at: string, f: string[], result: string, verdicts: Record<string, string> = {}) => ({
+    id, target, at, verdicts,
+    findings: f.map((i) => ({ id: i, rule: "spec/property-violated", level: "error" })),
+    evaluation: [{ requirement: "R1", text: "t", result }],
+  });
+  const x = crossScan([s("b", "x", "2", ["f1"], "Passed", { f1: "confirmed" }), s("a", "x", "1", ["f1", "f2"], "Failed"), s("c", "y", "3", ["f2"], "Failed")]);
+  expect(x.findings.map((f) => [f.id, f.scans, f.status, f.verdict])).toEqual([
+    ["f1", ["a", "b"], "open", "confirmed"],
+    ["f2", ["a", "c"], "open", null],
+  ]);
+  expect(x.requirements[0]).toMatchObject({ target: "x", result: "Passed", history: [{ result: "Failed" }, { result: "Passed" }] });
+  expect(crossScan([s("a", "x", "1", ["f1"], "Failed"), s("b", "x", "2", [], "Passed")]).findings[0].status).toBe("resolved");
 });
 
 test("the sandbox page streams every scan's guard rows with bytes", async () => {

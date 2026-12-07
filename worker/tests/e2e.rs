@@ -193,6 +193,19 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     let errs = out["findings"].as_array().unwrap();
     assert!(!errs.is_empty() && errs.iter().all(|f| f["level"] == "error"));
 
+    // Across scans: the scan's findings appear by fingerprint, with the scan they came from.
+    let o = bin().args(["results", "--all", "--json"]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let all: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let hit = all["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == errs[0]["id"])
+        .expect("finding listed across scans");
+    assert!(!hit["scans"].as_array().unwrap().is_empty());
+    assert!(!all["requirements"].as_array().unwrap().is_empty());
+
     // The exploration path: phases chain, tasks hang from their phase, and the agent's own
     // node (added through the CLI during its run) hangs from its task.
     let o = bin()
