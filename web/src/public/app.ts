@@ -83,6 +83,7 @@ type Detail = {
 type PathNode = { id: string; kind: string; label: string; state: string; task: string | null; note: string | null; ts: string };
 
 import logo from "./logo.svg" with { type: "text" };
+import { fold, layout, type Graph as Onto, type Unit } from "./ontology";
 
 // ---- i18n: English source strings, Japanese table; default from the browser.
 const JA: Record<string, string> = {
@@ -265,6 +266,13 @@ pass: "合格",
 "showing": "表示",
 "No runs match.": "条件に合う実行はありません。",
 "No grouping": "グループなし",
+"graph": "グラフ",
+"Fold": "畳む",
+"entities": "実体",
+"Unfold": "開く",
+"Nothing to scan in this selection.": "この範囲にスキャンできる入力はありません。",
+"Entities found by discovery and added by agents, with their relations. Same-as entities are one node; large groups are folded. Pick a node, a group or a tag to scan that range.": "探索で見つかった実体とエージェントが登録した実体、その関係です。同一の実体は 1 つのノードにまとめ、大きなグループは畳みます。ノード・グループ・タグを選ぶと、その範囲でスキャンを開始できます。",
+"No entities yet. Run discovery, or add them with parsentry discover add.": "実体はまだありません。探索を実行するか、parsentry discover add で登録してください。",
 "requirement": "要件",
 "threat": "脅威",
 "asset": "資産",
@@ -1746,9 +1754,9 @@ async function discoveryPage() {
 
   // One table like the records page: filters on top, group rows carrying their totals.
   const q0 = currentQuery();
-  const f = { source: q0.get("source") ?? "", status: q0.get("status") ?? "draft", signal: q0.get("signal") ?? "", by: q0.get("by") ?? "scope" };
+  const f = { source: q0.get("source") ?? "", status: q0.get("status") ?? "draft", signal: q0.get("signal") ?? "", by: q0.get("by") ?? "scope", view: q0.get("view") ?? "table" };
   const sync = () => {
-    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "scope") && !(k === "status" && v === "draft")));
+    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "scope") && !(k === "status" && v === "draft") && !(k === "view" && v === "table")));
     if (discoveryQuery) u.set("q", discoveryQuery);
     history.replaceState(null, "", `/discovery${u.size ? `?${u}` : ""}`);
   };
@@ -1800,8 +1808,101 @@ async function discoveryPage() {
   let searching = false;
   const open = new Set<string>();
   const wrap = h("div");
+  const viewSeg = () => h("div", { class: "seg" }, ...["table", "graph"].map((k) => h("button", { class: k === f.view ? "on" : "", onclick: () => ((f.view = k), draw()) }, t(k))));
+
+  // The graph: the ontology folded into units; a node, a folded group or a tag is a scan range.
+  let onto: Onto | null = null;
+  const toggled = new Set<string>();
+  let picked: { kind: "unit" | "tag"; id: string } | null = null;
+  const drawGraph = async () => {
+    if (!onto) onto = await api<Onto>("/api/graph").catch(() => ({ nodes: [], edges: [], groups: [] }));
+    const g = onto;
+    const q = discoveryQuery.toLowerCase();
+    const { units, links } = fold(g, toggled);
+    const { width, height } = layout(units, links);
+    const NS = "http://www.w3.org/2000/svg";
+    const el = (tag: string, attrs: Record<string, string | number>, ...kids: (Node | string)[]) => {
+      const n = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      n.append(...kids);
+      return n;
+    };
+    const tagGroup = picked?.kind === "tag" ? g.groups.find((x) => x.id === picked!.id) : undefined;
+    const inTag = (u: Unit) => !!tagGroup && u.entities.some((e) => tagGroup.members.includes(e.id));
+    const isPicked = (u: Unit) => (picked?.kind === "unit" && picked.id === u.id) || inTag(u);
+    const hit = (u: Unit) => !q || [u.label, ...u.entities.flatMap((e) => [e.name, e.type, e.source, ...e.tags])].join(" ").toLowerCase().includes(q);
+    const pad = 80;
+    const pos = new Map(units.map((u) => [u.id, u]));
+    const many = units.length > 80;
+    const svg = el(
+      "svg",
+      { viewBox: `${-pad} ${-pad / 2} ${width + 2 * pad} ${height + pad}`, class: "ograph", role: "img", "aria-label": t("graph") },
+      ...links.map((l) =>
+        el("line", { x1: pos.get(l.a)!.x, y1: pos.get(l.a)!.y, x2: pos.get(l.b)!.x, y2: pos.get(l.b)!.y, class: l.rels.every((r) => r.rel === "same-as") ? "same" : "" }, el("title", {}, l.rels.map((r) => `${r.rel} · ${r.source}: ${r.evidence}`).join("\n"))),
+      ),
+      ...units.map((u) => {
+        const on = isPicked(u);
+        const node = el(
+          "g",
+          { class: `onode${u.folded ? " folded" : ""}${hit(u) ? "" : " faint"}${on ? " picked" : ""}`, transform: `translate(${u.x},${u.y})`, tabindex: 0 },
+          el("title", {}, u.folded ? `${u.label}\n${u.entities.length} ${t("entities")}` : u.entities.map((e) => `${e.type} · ${e.source} · ${e.name}${e.tags.length ? ` · ${e.tags.join(", ")}` : ""}`).join("\n")),
+          el("circle", { r: u.folded ? 9 + Math.min(12, Math.sqrt(u.entities.length) * 2) : on ? 7 : 5 }),
+          ...(!many || u.folded || on ? [el("text", { x: u.folded ? 24 : 10, y: 4 }, u.label)] : []),
+        );
+        node.addEventListener("click", () => ((picked = on && picked?.kind === "unit" ? null : { kind: "unit", id: u.id }), draw()));
+        return node;
+      }),
+    );
+    // The range the selection names, and what starting it would scan.
+    let range: { label: string; inputs: string[]; component?: string; folded?: boolean } | null = null;
+    if (tagGroup) range = { label: `#${tagGroup.label}`, inputs: tagGroup.inputs };
+    else if (picked?.kind === "unit") {
+      const u = units.find((x) => x.id === picked!.id);
+      if (u) range = { label: u.label, inputs: u.inputs, component: u.component, folded: u.folded };
+    }
+    const component = range?.component ? g.groups.find((x) => x.id === range!.component) : undefined;
+    const rangeRows = range
+      ? [
+          h(
+            "tr",
+            {},
+            h("td", {}, h("b", {}, range.label), h("div", { class: "mono", style: "font-size:12px" }, range.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")).join(" "))),
+            h("td", { class: "nowrap" }, range.inputs.length && !STATIC ? actions(range.label, range.inputs) : range.inputs.length ? "" : h("span", {}, t("Nothing to scan in this selection."))),
+          ),
+          ...(component && !range.folded
+            ? [
+                h(
+                  "tr",
+                  {},
+                  h("td", {}, h("b", {}, component.label), h("div", { class: "mono", style: "font-size:12px" }, component.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")).join(" "))),
+                  h("td", { class: "nowrap" }, component.inputs.length && !STATIC ? actions(component.label, component.inputs) : ""),
+                ),
+              ]
+            : []),
+        ]
+      : [];
+    const foldBtn = range?.component
+      ? h("button", { class: "btn outline sm", onclick: () => (toggled.has(range!.component!) ? toggled.delete(range!.component!) : toggled.add(range!.component!), (picked = null), draw()) }, range.folded ? t("Unfold") : t("Fold"))
+      : "";
+    const tags = g.groups.filter((x) => x.kind === "tag");
+    wrap.replaceChildren(
+      h("div", { class: "records-bar" }, viewSeg()),
+      g.nodes.length
+        ? h(
+            "div",
+            {},
+            tags.length ? h("div", { class: "seg", style: "margin-bottom:8px" }, ...tags.map((x) => h("button", { onclick: () => ((picked = picked?.id === x.id ? null : { kind: "tag", id: x.id }), draw()) }, `#${x.label}`))) : "",
+            h("div", { class: "ograph-wrap" }, svg),
+            rangeRows.length ? h("div", { class: "tbl-wrap" }, h("table", { class: "records discovery" }, h("tbody", {}, ...rangeRows))) : "",
+            foldBtn ? h("div", { style: "margin-top:8px" }, foldBtn) : "",
+          )
+        : h("div", { class: "empty" }, t("No entities yet. Run discovery, or add them with parsentry discover add.")),
+    );
+  };
+
   const draw = () => {
     sync();
+    if (f.view === "graph") return void drawGraph();
     const list = drafts.filter(
       (d) => (!f.source || d.source === f.source) && (!f.status || d.status === f.status) && (!f.signal || f.signal in d.signals) && (!discoveryQuery || matches(d, discoveryQuery)),
     );
@@ -1838,7 +1939,7 @@ async function discoveryPage() {
     }
     const grouping = h("div", { class: "seg" }, ...["scope", "source", "status", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
     wrap.replaceChildren(
-      h("div", { class: "records-bar" }, grouping),
+      h("div", { class: "records-bar", style: "justify-content:space-between" }, viewSeg(), grouping),
       body.childElementCount
         ? h("div", { class: "tbl-wrap" }, h("table", { class: "records discovery" }, h("thead", {}, h("tr", {}, ...cols.map((c) => (Array.isArray(c) ? h("th", { class: c[1] }, c[0]) : h("th", {}, c))))), body, h("tfoot", {}, h("tr", {}, h("td", { colspan: "3" }, h("b", {}, t("Total"))), num(""), h("td", {}, h("b", {}, `${list.length}`)), h("td", {}, ""), h("td", {}, "")))))
         : h("div", { class: "empty" }, discoveryQuery ? t("No candidate matches.") : t("No candidates yet. Add scopes to scopes.yaml, or wait for the launchd job.")),
@@ -1884,7 +1985,7 @@ async function discoveryPage() {
   );
 
   app.replaceChildren(
-    h("div", { class: "page-head" }, h("h1", {}, t("Discovery"), " ", hint(t("Scopes are discovered passively; start a scan from the candidates."))), STATIC ? "" : run),
+    h("div", { class: "page-head" }, h("h1", {}, t("Discovery"), " ", hint(t(f.view === "graph" ? "Entities found by discovery and added by agents, with their relations. Same-as entities are one node; large groups are folded. Pick a node, a group or a tag to scan that range." : "Scopes are discovered passively; start a scan from the candidates."))), STATIC ? "" : run),
     controls,
     err,
     wrap,

@@ -116,6 +116,33 @@ parsentry discover --scope keyword:pci   # one scope
 parsentry discover --keyword "pci" --dry-run --json   # search only: nothing is recorded
 ```
 
+### Discovery ontology
+
+Discovery's results are also a graph, kept in the same SQLite store: **entities** with a type
+(repository, host, domain, url, cloud-account, service, person, org, …), a source, tags and, when they
+can be scanned, an input; and **relations** between them (hosts, owns, deploys-to, same-as, …), each with
+the source that asserted it and its evidence. Candidates are mirrored in automatically: a repository
+with its owning org, a URL with its domain, the candidate's signals as tags. What discovery cannot see —
+cloud accounts, services, people — an agent adds from the skill with the CLI; there is no
+provider-specific code.
+
+```bash
+parsentry discover add --type cloud-account --name 000000000000 --source aws --tag prod
+parsentry discover add --type service --name example-api --source aws --input url:https://example.com/
+parsentry discover link example-api deploys-to 000000000000 --evidence "service definition"
+parsentry discover tag example-api pci
+parsentry discover graph [--json]
+```
+
+Groups are derived on every read, never stored:
+
+- **same-as** — entities of one type whose canonical key matches (`acme/pay` from GitHub and the clone
+  `github.com/acme/pay`; one domain seen by two sources). Drawn as one node.
+- **component** — entities connected by any relation.
+- **tag** — entities sharing a tag.
+
+Each group carries the inputs that scan it, one per identity, a local clone before its remote.
+
 ## Findings
 
 | Rule | Meaning |
@@ -461,7 +488,9 @@ scripts/install-launchd.sh uninstall
   box beside the heading filters the candidates as you type; **Enter** also searches local clones and
   GitHub for the words and lists what it finds without saving anything. Edit a candidate's (or a search
   hit's) inputs and start the scan; the inputs field is a Monaco editor that completes local clones,
-  GitHub repositories discovery has seen, `framework:<id>` and `url:`.
+  GitHub repositories discovery has seen, `framework:<id>` and `url:`. **Graph** shows the discovery
+  ontology instead of the table: same-as entities as one node, components with more than six
+  identities folded until opened. Pick a node, a folded group or a tag to start a scan over that range.
 - **Scan** — requirements, findings with counterexample traces (one column per state, changed values
   highlighted), live agent sessions (tool calls paired with results, thinking, per-run usage), threat
   model, TLA+ spec and TLC runs, outputs.

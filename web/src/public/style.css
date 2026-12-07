@@ -338,3 +338,15 @@ table.records td.signals { font-size: 12px; min-width: 180px; }
 .grid > * { min-width: 0; }
 .card td code { white-space: pre-wrap; overflow-wrap: anywhere; }
 table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhere; }
+/* Discovery graph (the ontology): no frames, colour only for the marks themselves */
+.ograph-wrap { overflow: auto; max-height: 72vh; }
+.ograph { width: 100%; min-width: 560px; height: auto; display: block; }
+.ograph line { stroke: var(--border-strong); stroke-width: 1; }
+.ograph line.same { stroke-dasharray: 3 3; }
+.ograph .onode { cursor: pointer; outline: none; }
+.ograph .onode circle { fill: var(--muted-foreground); }
+.ograph .onode.folded circle { fill: var(--dim); }
+.ograph .onode text { fill: var(--foreground); font: 11px var(--font-sans); }
+.ograph .onode.picked text { font-weight: 700; }
+.ograph .onode.faint { opacity: 0.25; }
+.ograph .onode:focus-visible circle { stroke: var(--ring); stroke-width: 2; }

@@ -335,3 +335,23 @@ test("editors: completion from local knowledge and the Monaco bundle from npm", 
   const main = html.match(/src="(\/[^"]+\.js)"/)![1];
   expect((await (await fetch(`${base}${main}`)).text()).length).toBeLessThan(1_000_000);
 }, 60_000);
+
+test("the discovery graph carries entities, relations and groups added from the CLI", async () => {
+  const run = (args: string[]) => {
+    const p = Bun.spawnSync([bin, "discover", ...args], { env: { ...process.env, PARSENTRY_HOME: home } });
+    expect(p.exitCode).toBe(0);
+    return p.stdout.toString().trim();
+  };
+  const acct = run(["add", "--type", "cloud-account", "--name", "000000000000", "--source", "aws", "--tag", "prod"]);
+  const svc = run(["add", "--type", "service", "--name", "example-api", "--source", "aws", "--input", "url:https://example.com/"]);
+  run(["link", svc, "deploys-to", acct, "--evidence", "service definition"]);
+  run(["tag", svc, "prod"]);
+  const r = await fetch(`${base}/api/graph`);
+  expect(r.status).toBe(200);
+  const g = await r.json();
+  expect(g.nodes.map((n: { id: string }) => n.id)).toEqual(expect.arrayContaining([acct, svc]));
+  expect(g.edges).toContainEqual(expect.objectContaining({ src: svc, rel: "deploys-to", dst: acct, evidence: "service definition" }));
+  const tag = g.groups.find((x: { id: string }) => x.id === "tag:prod");
+  expect(tag.inputs).toEqual(["url:https://example.com/"]);
+  expect((await fetch(`${base}/discovery?view=graph`)).status).toBe(200);
+});
