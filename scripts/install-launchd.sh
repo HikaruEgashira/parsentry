@@ -83,6 +83,11 @@ for tmpl in "$repo_root"/launchd/*.plist.in; do
     -e "s#@BUN@#$(esc "$bun")#g" -e "s#@PARSENTRY_BIN@#$(esc "$bin")#g" \
     -e "s#@PARSENTRY_HOME@#$(esc "$home")#g" -e "s#@PORT@#$port#g" -e "s#@PATH@#$(esc "$path")#g" \
     "$tmpl" > "$out"
+  # TLS-inspecting proxies: the agents need the same extra CA as this shell.
+  for v in NODE_EXTRA_CA_CERTS SSL_CERT_FILE; do
+    eval "val=\${$v:-}"
+    [ -n "$val" ] && plutil -replace "EnvironmentVariables.$v" -string "$val" "$out"
+  done
   plutil -lint "$out" >/dev/null
   launchctl bootstrap "$domain" "$out"
   echo "loaded $label -> $out"
