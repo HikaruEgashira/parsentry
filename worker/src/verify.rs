@@ -685,10 +685,7 @@ fn read_evidence(repo: &str, id: i64, name: &str, ev: &Evidence) -> Result<Strin
             .with_context(|| format!("no file {}", ev.file))?;
         let json: serde_json::Value =
             serde_json::from_str(&text).with_context(|| format!("{} is not JSON", ev.file))?;
-        let mut v = &json;
-        for k in ev.field.split('.') {
-            v = v.get(k).with_context(|| format!("no field {}", ev.field))?;
-        }
+        let v = json_path(&json, &ev.field).with_context(|| format!("no field {}", ev.field))?;
         Ok(match v {
             serde_json::Value::String(s) => s.clone(),
             other => other.to_string(),
@@ -696,6 +693,14 @@ fn read_evidence(repo: &str, id: i64, name: &str, ev: &Evidence) -> Result<Strin
     })();
     let _ = std::fs::remove_dir_all(&dir);
     res
+}
+
+/// Follows a dotted path; a segment indexes an array when the value there is one (`failing.0.result`).
+fn json_path<'a>(json: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value> {
+    path.split('.').try_fold(json, |v, k| match v {
+        serde_json::Value::Array(a) => a.get(k.parse::<usize>().ok()?),
+        _ => v.get(k),
+    })
 }
 
 /// Run a command with a time limit; stdout and stderr together.
@@ -752,6 +757,17 @@ fn tail(out: &str, head: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn json_path_reaches_into_arrays() {
+        let j: serde_json::Value =
+            serde_json::from_str(r#"{"a":{"b":"x"},"failing":[{"result":"Failed"}]}"#).unwrap();
+        assert_eq!(json_path(&j, "a.b").unwrap(), "x");
+        assert_eq!(json_path(&j, "failing.0.result").unwrap(), "Failed");
+        assert!(json_path(&j, "failing.1.result").is_none());
+        assert!(json_path(&j, "failing.x").is_none());
+    }
+
     use super::*;
     use crate::model::{Requirement, Trace};
 
