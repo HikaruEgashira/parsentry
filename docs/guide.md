@@ -300,7 +300,7 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "21" }
       - name: Install parsentry and CUE
-        env: { PARSENTRY_VERSION: v4.4.0, CUE_VERSION: v0.17.1 }
+        env: { PARSENTRY_VERSION: v4.5.0, CUE_VERSION: v0.17.1 }
         run: |
           mkdir -p "$HOME/.local/bin" && cd "$RUNNER_TEMP"
           base=https://github.com/HikaruEgashira/parsentry/releases/download/$PARSENTRY_VERSION
