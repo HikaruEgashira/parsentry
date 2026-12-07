@@ -132,6 +132,70 @@ pub struct Spec {
     #[serde(default)]
     pub sources: Vec<String>,
     pub models: Vec<ModelCheck>,
+    /// Violations the implementation is known to have (hand-written models): a mark for the
+    /// whole spec, or one per property. A known violation is still a finding and still fails
+    /// its requirement, but `--fail-on-error` does not stop on it until its `until` passes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<KnownSpec>,
+}
+
+/// `"known": "<ref>"`, `{"ref": "<ref>", "until": "YYYY-MM-DD"}`, or a map of property → either.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum KnownSpec {
+    All(KnownMark),
+    Properties(std::collections::BTreeMap<String, KnownMark>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum KnownMark {
+    Ref(String),
+    Dated {
+        #[serde(rename = "ref")]
+        reference: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<String>,
+    },
+}
+
+impl KnownMark {
+    pub fn reference(&self) -> &str {
+        match self {
+            KnownMark::Ref(r) => r,
+            KnownMark::Dated { reference, .. } => reference,
+        }
+    }
+    pub fn until(&self) -> Option<&str> {
+        match self {
+            KnownMark::Ref(_) => None,
+            KnownMark::Dated { until, .. } => until.as_deref(),
+        }
+    }
+}
+
+impl Spec {
+    /// The mark that covers a violation of `property` (None: an unnamed temporal violation,
+    /// covered only by a whole-spec mark).
+    pub fn known_for(&self, property: Option<&str>) -> Option<&KnownMark> {
+        match self.known.as_ref()? {
+            KnownSpec::All(m) => Some(m),
+            KnownSpec::Properties(m) => property.and_then(|p| m.get(p)),
+        }
+    }
+}
+
+/// `YYYY-MM-DD` with a plausible month and day.
+pub fn is_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && [0, 1, 2, 3, 5, 6, 8, 9]
+            .iter()
+            .all(|&i| b[i].is_ascii_digit())
+        && matches!(s[5..7].parse::<u8>(), Ok(1..=12))
+        && matches!(s[8..10].parse::<u8>(), Ok(1..=31))
 }
 
 fn design() -> String {
@@ -207,6 +271,34 @@ impl ThreatModel {
             }
             if s.level == "implementation" && s.sources.is_empty() {
                 e.push(format!("spec {}: an implementation module must list the artifacts it models in sources", s.module));
+            }
+            let marks: Vec<(Option<&String>, &KnownMark)> = match &s.known {
+                None => vec![],
+                Some(KnownSpec::All(m)) => vec![(None, m)],
+                Some(KnownSpec::Properties(m)) => m.iter().map(|(p, m)| (Some(p), m)).collect(),
+            };
+            for (p, m) in marks {
+                let at = p.map(|p| format!(" ({p})")).unwrap_or_default();
+                if m.reference().trim().is_empty() {
+                    e.push(format!(
+                        "spec {}: known{at} needs a reference (e.g. an issue URL)",
+                        s.module
+                    ));
+                }
+                if let Some(u) = m.until()
+                    && !is_date(u)
+                {
+                    e.push(format!(
+                        "spec {}: known{at} until {u} is not a YYYY-MM-DD date",
+                        s.module
+                    ));
+                }
+            }
+            if s.known.is_some() && !s.models.iter().any(|m| m.expect == Expect::Pass) {
+                e.push(format!(
+                    "spec {}: known marks violations of expect=pass models, but the spec has none",
+                    s.module
+                ));
             }
             for src in &s.sources {
                 if !code.is_empty() && !code.contains(src) {
@@ -398,6 +490,10 @@ mod tests {
                     expect: Expect::Violation,
                     ..Default::default()
                 }],
+                known: Some(KnownSpec::All(KnownMark::Dated {
+                    reference: " ".into(),
+                    until: Some("2026-13-01".into()),
+                })),
             }],
             traceability: vec![Trace {
                 requirement: "R1".into(),
@@ -414,6 +510,9 @@ mod tests {
             "needs the property",
             "no properties, no checks and no reason",
             "R2 has no traceability",
+            "known needs a reference",
+            "until 2026-13-01 is not a YYYY-MM-DD date",
+            "but the spec has none",
         ] {
             assert!(e.contains(needle), "missing {needle} in\n{e}");
         }

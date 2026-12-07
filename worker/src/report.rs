@@ -515,6 +515,22 @@ fn markdown_en(
             cell(&r.reasons.join("; "))
         );
     }
+    let known = crate::findings::known_list(findings);
+    if !known.is_empty() {
+        // Listed every run, so a passing gate does not hide what is still known to be broken.
+        s += "\n## Known violations\n\n| Requirement | Property | Ref | Until | Expired |\n|---|---|---|---|---|\n";
+        let t = |v: &serde_json::Value| v.as_str().map(cell).unwrap_or_else(|| "—".into());
+        for k in &known {
+            s += &format!(
+                "| {} | {} | {} | {} | {} |\n",
+                t(&k["requirement"]),
+                t(&k["property"]),
+                t(&k["ref"]),
+                t(&k["until"]),
+                if k["expired"] == true { "yes" } else { "no" }
+            );
+        }
+    }
     s += "\n## Findings\n\n";
     if findings.is_empty() {
         s += "No findings.\n";
@@ -665,6 +681,7 @@ mod tests {
     #[test]
     fn sarif_cwe_is_array() {
         let f = Finding {
+            known: None,
             id: "x".into(),
             rule: "impl/nonconformance".into(),
             level: "warning".into(),

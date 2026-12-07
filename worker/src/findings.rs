@@ -33,6 +33,36 @@ pub struct Finding {
     /// Japanese rendering of the title and message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ja: Option<crate::model::Ja>,
+    /// Set when the model marks this violation as known (see model::Spec::known).
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<Known>,
+}
+
+/// A violation the model records as known: `known` is its reference, `known_until` the date
+/// after which it gates again, `known_expired` whether that date has passed (UTC).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Known {
+    #[serde(rename = "known")]
+    pub reference: String,
+    #[serde(
+        rename = "known_until",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub until: Option<String>,
+    #[serde(
+        rename = "known_expired",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub expired: bool,
+}
+
+impl Finding {
+    /// An error that `--fail-on-error` stops on: any error but a known, unexpired violation.
+    pub fn blocks(&self) -> bool {
+        self.level == "error" && !self.known.as_ref().is_some_and(|k| !k.expired)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -79,6 +109,7 @@ pub mod rules {
     pub const ASSET_VIOLATION: &str = "asset/violation";
     pub const ASSET_UNKNOWN: &str = "asset/unverified";
     pub const CHECK_FAILED: &str = "impl/check-failed";
+    pub const KNOWN_RESOLVED: &str = "model/known-resolved";
 }
 
 fn fp(parts: &[&str]) -> String {
@@ -86,7 +117,8 @@ fn fp(parts: &[&str]) -> String {
 }
 
 /// Derive findings from the model and its check runs.
-pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
+/// `today` (UTC, `YYYY-MM-DD`) decides whether a known mark's `until` has passed.
+pub fn from_checks(model: &ThreatModel, runs: &[ModelRun], today: &str) -> Vec<Finding> {
     let mut out = Vec::new();
     let prop_reqs = property_index(model);
     let prop_threats: BTreeMap<&str, Vec<String>> = {
@@ -170,6 +202,16 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     ),
                     requirements: reqs,
                     threats,
+                    known: model
+                        .specs
+                        .iter()
+                        .find(|s| s.module == r.module)
+                        .and_then(|s| s.known_for(prop.as_deref()))
+                        .map(|m| Known {
+                            reference: m.reference().to_string(),
+                            until: m.until().map(str::to_string),
+                            expired: m.until().is_some_and(|u| u < today),
+                        }),
                     spec: spec(r, prop),
                     trace: r.result.trace.clone(),
                     location: None,
@@ -180,6 +222,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
             (Expect::Violation, Outcome::Pass) => {
                 let p = r.property.clone().unwrap_or_default();
                 out.push(Finding {
+                    known: None,
                     ja: Some(crate::model::Ja {
                         title: Some(format!("健全性モデル {} で {p} の違反が見つからない", r.config)),
                         message: Some(format!("{} は {p} を破るはずのモデルですが、TLC は全状態を探索しても違反を見つけませんでした。ガードありで証明した性質が空虚に成り立っている可能性があります。", r.config)),
@@ -207,6 +250,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
             {
                 let got = r.result.violated.clone().unwrap_or_default();
                 out.push(Finding {
+                    known: None,
                     ja: Some(crate::model::Ja {
                         title: Some(format!("健全性モデル {} が {} ではなく {got} を破った", r.config, r.property.clone().unwrap_or_default())),
                         message: Some("TLC は最初の違反で止まるため、期待した性質が破れうることは示されていません。".into()),
@@ -233,6 +277,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     "note"
                 };
                 out.push(Finding {
+                    known: None,
                     ja: Some(crate::model::Ja {
                         title: Some(format!("{} を {} で検査できない", r.module, r.config)),
                         ..Default::default()
@@ -255,6 +300,66 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
         }
     }
 
+    // Known marks whose violation no longer occurs: remove the mark, or it hides a regression.
+    for sp in &model.specs {
+        let marks: Vec<(Option<&String>, &crate::model::KnownMark)> = match &sp.known {
+            None => continue,
+            Some(crate::model::KnownSpec::All(m)) => vec![(None, m)],
+            Some(crate::model::KnownSpec::Properties(m)) => {
+                m.iter().map(|(p, m)| (Some(p), m)).collect()
+            }
+        };
+        let pass: Vec<&ModelRun> = runs
+            .iter()
+            .filter(|r| r.module == sp.module && r.expect == Expect::Pass)
+            .collect();
+        for (p, m) in marks {
+            // Resolved only when every passing model that checks it ran to completion clean:
+            // TLC stops at the first violation, so another property's counterexample proves nothing.
+            let mine: Vec<&&ModelRun> = pass
+                .iter()
+                .filter(|r| p.is_none_or(|p| r.checks.contains(p)))
+                .collect();
+            if mine.is_empty() || !mine.iter().all(|r| r.result.outcome == Outcome::Pass) {
+                continue;
+            }
+            let what = p.cloned().unwrap_or_else(|| sp.module.clone());
+            out.push(Finding {
+                known: None,
+                ja: Some(crate::model::Ja {
+                    title: Some(format!("既知の違反 {what} はもう起きない")),
+                    message: Some(format!(
+                        "{} の known ({}) を外してください。残すと、同じ違反が再発しても gate が止まりません。",
+                        sp.module,
+                        m.reference()
+                    )),
+                    ..Default::default()
+                }),
+                id: fp(&[rules::KNOWN_RESOLVED, &sp.module, &what]),
+                rule: rules::KNOWN_RESOLVED.into(),
+                level: "warning".into(),
+                title: format!("Known violation {what} no longer occurs"),
+                message: format!(
+                    "Every expect=pass model of {} now holds{}. Remove its known mark ({}); left in place, a recurrence would not stop the gate.",
+                    sp.module,
+                    p.map(|p| format!(" for {p}")).unwrap_or_default(),
+                    m.reference()
+                ),
+                requirements: vec![],
+                threats: vec![],
+                spec: Some(SpecRef {
+                    module: sp.module.clone(),
+                    config: String::new(),
+                    property: p.cloned(),
+                }),
+                trace: vec![],
+                location: None,
+                cwe: vec![],
+                assets: vec![],
+            });
+        }
+    }
+
     // Traceability gaps.
     let checked: BTreeSet<&str> = runs
         .iter()
@@ -264,6 +369,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
     for t in &model.traceability {
         if t.properties.is_empty() && t.checks.is_empty() {
             out.push(Finding {
+                known: None,
                 ja: Some(crate::model::Ja {
                     title: Some(format!("{} を裏付ける振る舞いの性質がない", t.requirement)),
                     message: Some(format!(
@@ -292,6 +398,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
         for p in &t.properties {
             if !checked.contains(p.as_str()) {
                 out.push(Finding {
+                    known: None,
                     ja: Some(crate::model::Ja {
                         title: Some(format!("{p} ({} 用) を検査する expect=pass のモデルがない", t.requirement)),
                         message: Some("合格すべき設定の INVARIANT か PROPERTY に性質を加えてください。加えないと要件は未検査のままです。".into()),
@@ -316,6 +423,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
     for t in &model.threats {
         if t.properties.is_empty() && matches!(t.severity.as_str(), "high" | "critical") {
             out.push(Finding {
+                known: None,
                 ja: Some(crate::model::Ja {
                     title: Some(format!("重大度の高い脅威 {} に仕様上の性質がない", t.id)),
                     message: t.ja.as_ref().map(|j| {
@@ -353,6 +461,7 @@ pub fn from_verify(outcomes: &[crate::verify::Outcome]) -> Vec<Finding> {
         .iter()
         .filter(|o| o.status == crate::verify::Status::Failed)
         .map(|o| Finding {
+            known: None,
             id: fp(&[rules::CHECK_FAILED, &o.requirement, &o.check]),
             rule: rules::CHECK_FAILED.into(),
             level: "error".into(),
@@ -438,6 +547,7 @@ pub fn assets(
             .map(|r| r.text.trim_end_matches(['.', '。']).to_string())
             .unwrap_or_default();
         all.push(Finding {
+            known: None,
             ja: None,
             id: fp(&[rule, &v.asset, &v.requirement]),
             rule: rule.into(),
@@ -529,6 +639,7 @@ pub fn from_review(model: &ThreatModel, threat_id: &str, review: &Review) -> Vec
                 "warning".into()
             };
             Finding {
+                known: None,
                 id: fp(&[rules::CONFORMANCE, threat_id, &f.artifact, &f.title]),
                 rule: rules::CONFORMANCE.into(),
                 level,
@@ -563,6 +674,52 @@ pub struct RequirementResult {
     pub text_ja: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reasons_ja: Vec<String>,
+}
+
+/// `known: <ref>`, `known until <date>: <ref>`, or `known until <date> (expired): <ref>`.
+pub fn known_note(k: &Known) -> String {
+    match (&k.until, k.expired) {
+        (None, _) => format!("known: {}", k.reference),
+        (Some(u), false) => format!("known until {u}: {}", k.reference),
+        (Some(u), true) => format!("known until {u} (expired): {}", k.reference),
+    }
+}
+
+/// The known violations, one row per finding × requirement, for the report and results --json.
+pub fn known_list(findings: &[Finding]) -> Vec<serde_json::Value> {
+    let mut rows = Vec::new();
+    for f in findings {
+        let Some(k) = &f.known else { continue };
+        let reqs: Vec<Option<&String>> = if f.requirements.is_empty() {
+            vec![None]
+        } else {
+            f.requirements.iter().map(Some).collect()
+        };
+        for r in reqs {
+            rows.push(serde_json::json!({
+                "requirement": r,
+                "property": f.spec.as_ref().and_then(|s| s.property.clone()),
+                "module": f.spec.as_ref().map(|s| s.module.clone()),
+                "ref": k.reference,
+                "until": k.until,
+                "expired": k.expired,
+                "finding": f.id,
+            }));
+        }
+    }
+    rows.sort_by(|a, b| {
+        (
+            a["requirement"].as_str(),
+            a["property"].as_str(),
+            a["finding"].as_str(),
+        )
+            .cmp(&(
+                b["requirement"].as_str(),
+                b["property"].as_str(),
+                b["finding"].as_str(),
+            ))
+    });
+    rows
 }
 
 /// Evaluate each requirement: Failed if any error-level finding names it (a violated
@@ -615,11 +772,12 @@ pub fn evaluate(
                 .collect();
             let mut reasons = Vec::new();
             let result = if mine.iter().any(|f| f.level == "error") {
-                reasons.extend(
-                    mine.iter()
-                        .filter(|f| f.level == "error")
-                        .map(|f| f.title.clone()),
-                );
+                reasons.extend(mine.iter().filter(|f| f.level == "error").map(
+                    |f| match &f.known {
+                        None => f.title.clone(),
+                        Some(k) => format!("{} ({})", f.title, known_note(k)),
+                    },
+                ));
                 "Failed"
             } else if !not_run.is_empty() {
                 reasons.push(format!("checks not run: {}", not_run.join(", ")));
@@ -740,7 +898,7 @@ mod tests {
     fn violation_fails_requirement() {
         let m = model();
         let runs = vec![run(Expect::Pass, Outcome::Violation, Some("NoBypass"))];
-        let f = from_checks(&m, &runs);
+        let f = from_checks(&m, &runs, "2026-01-01");
         let v = f.iter().find(|f| f.rule == rules::VIOLATED).unwrap();
         assert_eq!(v.requirements, vec!["R1"]);
         assert_eq!(v.threats, vec!["T1"]);
@@ -756,14 +914,14 @@ mod tests {
             run(Expect::Pass, Outcome::Pass, None),
             run(Expect::Violation, Outcome::Pass, None),
         ];
-        let f = from_checks(&m, &runs);
+        let f = from_checks(&m, &runs, "2026-01-01");
         assert!(f.iter().any(|f| f.rule == rules::VACUOUS));
         assert_eq!(evaluate(&m, &runs, &f, &[])[0].result, "Needs Review");
         let runs = vec![
             run(Expect::Pass, Outcome::Pass, None),
             run(Expect::Violation, Outcome::Violation, Some("NoBypass")),
         ];
-        let f = from_checks(&m, &runs);
+        let f = from_checks(&m, &runs, "2026-01-01");
         assert_eq!(evaluate(&m, &runs, &f, &[])[0].result, "Passed");
     }
 
@@ -798,7 +956,7 @@ mod tests {
         };
         let runs = vec![run(Expect::Pass, Outcome::Pass, None)];
         let eval = |outcomes: &[O]| {
-            let mut f = from_checks(&m, &runs);
+            let mut f = from_checks(&m, &runs, "2026-01-01");
             assert!(
                 !f.iter().any(|f| f.rule == rules::UNTRACED),
                 "checks are the evidence outside the model"
@@ -833,7 +991,7 @@ mod tests {
         let m = model();
         let mut r = run(Expect::Pass, Outcome::Pass, None);
         r.checks = vec!["TypeOK".into()];
-        let f = from_checks(&m, &[r]);
+        let f = from_checks(&m, &[r], "2026-01-01");
         assert!(
             f.iter()
                 .any(|f| f.rule == rules::UNCHECKED && f.requirements == vec!["R1"])
@@ -844,6 +1002,82 @@ mod tests {
     fn fingerprints_are_stable() {
         let m = model();
         let runs = vec![run(Expect::Pass, Outcome::Violation, Some("NoBypass"))];
-        assert_eq!(from_checks(&m, &runs)[0].id, from_checks(&m, &runs)[0].id);
+        assert_eq!(
+            from_checks(&m, &runs, "2026-01-01")[0].id,
+            from_checks(&m, &runs, "2026-01-01")[0].id
+        );
+    }
+
+    fn known_model(mark: &str) -> ThreatModel {
+        let mut m = model();
+        m.specs = vec![Spec {
+            module: "spec/P.tla".into(),
+            models: vec![],
+            known: Some(serde_json::from_str(mark).unwrap()),
+            ..Default::default()
+        }];
+        m
+    }
+
+    #[test]
+    fn known_violation_still_fails_but_does_not_block() {
+        let runs = vec![run(Expect::Pass, Outcome::Violation, Some("NoBypass"))];
+        for mark in [
+            r#""https://example.com/issues/1""#,
+            r#"{"NoBypass": "https://example.com/issues/1"}"#,
+            r#"{"ref": "https://example.com/issues/1", "until": "2026-01-01"}"#,
+        ] {
+            let m = known_model(mark);
+            let f = from_checks(&m, &runs, "2026-01-01");
+            let v = f.iter().find(|f| f.rule == rules::VIOLATED).unwrap();
+            assert_eq!(
+                v.known.as_ref().unwrap().reference,
+                "https://example.com/issues/1"
+            );
+            assert!(!v.blocks(), "{mark}: until is inclusive");
+            let e = evaluate(&m, &runs, &f, &[]);
+            assert_eq!(e[0].result, "Failed");
+            assert!(e[0].reasons[0].contains("https://example.com/issues/1"));
+            let j = serde_json::to_value(v).unwrap();
+            assert_eq!(j["known"], "https://example.com/issues/1");
+        }
+        // Another property's mark does not cover this one.
+        let m = known_model(r#"{"Other": "x"}"#);
+        let f = from_checks(&m, &runs, "2026-01-01");
+        assert!(
+            f.iter()
+                .find(|f| f.rule == rules::VIOLATED)
+                .unwrap()
+                .blocks()
+        );
+    }
+
+    #[test]
+    fn expired_known_violation_blocks() {
+        let m = known_model(r#"{"NoBypass": {"ref": "r", "until": "2026-01-01"}}"#);
+        let runs = vec![run(Expect::Pass, Outcome::Violation, Some("NoBypass"))];
+        let f = from_checks(&m, &runs, "2026-01-02");
+        let v = f.iter().find(|f| f.rule == rules::VIOLATED).unwrap();
+        assert!(v.known.as_ref().unwrap().expired && v.blocks());
+        let e = evaluate(&m, &runs, &f, &[]);
+        assert!(e[0].reasons[0].contains("known until 2026-01-01 (expired): r"));
+        let rows = known_list(&f);
+        assert_eq!(rows[0]["requirement"], "R1");
+        assert_eq!(rows[0]["property"], "NoBypass");
+        assert_eq!(rows[0]["expired"], true);
+    }
+
+    #[test]
+    fn resolved_known_mark_is_flagged() {
+        let m = known_model(r#"{"NoBypass": "r"}"#);
+        let f = from_checks(&m, &[run(Expect::Pass, Outcome::Pass, None)], "2026-01-01");
+        assert!(f.iter().any(|f| f.rule == rules::KNOWN_RESOLVED));
+        // A run that stopped on another property proves nothing about this one.
+        let f = from_checks(
+            &m,
+            &[run(Expect::Pass, Outcome::Violation, Some("Other"))],
+            "2026-01-01",
+        );
+        assert!(!f.iter().any(|f| f.rule == rules::KNOWN_RESOLVED));
     }
 }

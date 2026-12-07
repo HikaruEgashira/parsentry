@@ -71,6 +71,12 @@ pub struct Summary {
     pub requirements: usize,
     pub findings: usize,
     pub errors: usize,
+    /// Errors `--fail-on-error` stops on: all but known, unexpired violations.
+    #[serde(default)]
+    pub blocking: usize,
+    /// Findings the model marks as known (expired or not).
+    #[serde(default)]
+    pub known: usize,
     pub report: PathBuf,
 }
 
@@ -469,7 +475,25 @@ impl Scan {
         // ---- report ------------------------------------------------------
         self.events
             .emit("phase", serde_json::json!({ "phase": "report" }));
-        let mut all = findings::from_checks(&model, &check.runs);
+        let today = today();
+        let mut all = findings::from_checks(&model, &check.runs, &today);
+        for f in &mut all {
+            if let Some(k) = f.known.as_ref().filter(|k| k.expired) {
+                let u = k.until.clone().unwrap_or_default();
+                f.message = format!(
+                    "{}\n\nKnown ({}) until {u}, which has passed (UTC {today}): it gates again.",
+                    f.message, k.reference
+                );
+                if let Some(ja) = f.ja.as_mut()
+                    && let Some(m) = ja.message.as_mut()
+                {
+                    m.push_str(&format!(
+                        "\n\n既知 ({}) の期限 {u} を過ぎた (UTC {today}) ため、gate は再び止まります。",
+                        k.reference
+                    ));
+                }
+            }
+        }
         all.extend(findings::from_verify(&outcomes));
         for (id, r) in &reviews {
             all.extend(findings::from_review(&model, id, r));
@@ -571,6 +595,10 @@ impl Scan {
         let previous: Option<Vec<Finding>> =
             read(&self.p("previous/findings.json")).and_then(|s| serde_json::from_str(&s).ok());
         std::fs::write(self.p("findings.json"), serde_json::to_string_pretty(&all)?)?;
+        std::fs::write(
+            self.p("known.json"),
+            serde_json::to_string_pretty(&findings::known_list(&all))?,
+        )?;
         // Keep the last different evaluation, so `results --json` can tell what changed.
         let evaluation = serde_json::to_string_pretty(&results)?;
         if let Some(old) = read(&self.p("evaluation.json"))
@@ -669,6 +697,8 @@ impl Scan {
             requirements: results.len(),
             findings: all.len(),
             errors: all.iter().filter(|f| f.level == "error").count(),
+            blocking: all.iter().filter(|f| f.blocks()).count(),
+            known: all.iter().filter(|f| f.known.is_some()).count(),
             report: self.p("report.md"),
         };
         self.events
@@ -1039,6 +1069,14 @@ pub fn default_workdir(inputs: &[String]) -> PathBuf {
     crate::store::home()
         .join("scans")
         .join(format!("{}-{h}", sanitize(&label)))
+}
+
+/// Today's date in UTC (`YYYY-MM-DD`), for known marks' `until`. `PARSENTRY_TODAY` fixes it (tests).
+pub fn today() -> String {
+    std::env::var("PARSENTRY_TODAY")
+        .ok()
+        .filter(|d| crate::model::is_date(d))
+        .unwrap_or_else(|| now_rfc3339()[..10].to_string())
 }
 
 pub fn now_rfc3339() -> String {
