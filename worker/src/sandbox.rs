@@ -350,6 +350,8 @@ impl Sandbox {
             format!("TMPDIR={}", tmp.display()),
             // zsh's here-documents (agents' shell tools) go to TMPPREFIX, /tmp/zsh by default.
             format!("TMPPREFIX={}/zsh", tmp.display()),
+            // The agent's shell tool must not run the user's zsh startup files (their hooks).
+            format!("ZDOTDIR={}", tmp.display()),
         ];
         v.extend(argv.iter().cloned());
         v
@@ -1439,6 +1441,7 @@ mod tests {
                 "PARSENTRY_GUARD=ab12",
                 "TMPDIR=/w/.tmp-T1",
                 "TMPPREFIX=/w/.tmp-T1/zsh",
+                "ZDOTDIR=/w/.tmp-T1",
                 "claude",
                 "-p"
             ]
