@@ -29,8 +29,16 @@ use std::time::Instant;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Profile {
     pub name: String,
-    /// Command line; the prompt is written to its stdin.
+    /// Command line; the prompt is written to its stdin. Empty: the built-in one of `agent`.
+    #[serde(default)]
     pub command: String,
+    /// `claude` | `codex`: use parsentry's command for that harness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Exec wrapper run outside srt (`fdev secrets exec NAME --`); the variables it sets are
+    /// passed to the agent. Resolved once per profile and process; values are never logged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_exec: Option<String>,
     /// Lower runs first.
     #[serde(default)]
     pub priority: i32,
@@ -84,6 +92,8 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
             command: cmd.into(),
             priority: 0,
             max_concurrent: 4,
+            agent: None,
+            env_exec: None,
         }]);
     }
     let path = config_path();
@@ -102,6 +112,18 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
             path.display()
         );
     }
+    for p in &mut ps {
+        if p.command.trim().is_empty() {
+            p.command = match p.agent.as_deref() {
+                Some("claude") => CLAUDE_COMMAND.into(),
+                Some("codex") => CODEX_COMMAND.into(),
+                other => bail!(
+                    "profile `{}`: no command, and agent {other:?} is not claude or codex",
+                    p.name
+                ),
+            };
+        }
+    }
     ps.sort_by_key(|p| p.priority);
     Ok(ps)
 }
@@ -111,7 +133,7 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
 /// boundary. Claude may read and run shell commands without asking (inside srt; it reads
 /// the scan inputs outside its working directory and calls `parsentry broadcast`), and
 /// loads no MCP servers of the user's.
-pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode acceptEdits --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'"#;
+pub const CLAUDE_COMMAND: &str = r#"claude -p --output-format stream-json --verbose --permission-mode auto --strict-mcp-config --settings '{"sandbox":{"enabled":false},"permissions":{"allow":["Read","Glob","Grep","Bash"]}}'"#;
 pub const CODEX_COMMAND: &str = "codex exec --json --sandbox danger-full-access -";
 
 /// Why a profile cannot work inside srt, with the command to use instead. Only `claude` and
@@ -176,6 +198,8 @@ pub fn detected() -> Vec<Profile> {
             command: CLAUDE_COMMAND.into(),
             priority: 0,
             max_concurrent: 4,
+            agent: None,
+            env_exec: None,
         });
     }
     if on_path("codex") {
@@ -184,9 +208,55 @@ pub fn detected() -> Vec<Profile> {
             command: CODEX_COMMAND.into(),
             priority: 1,
             max_concurrent: 4,
+            agent: None,
+            env_exec: None,
         });
     }
     v
+}
+
+/// The variables `wrapper` adds or changes, from `<wrapper> /usr/bin/env -0` run outside srt.
+fn exec_env(wrapper: &str) -> Result<Vec<(String, String)>> {
+    let mut argv = shell_words(wrapper);
+    if argv.is_empty() {
+        bail!("empty env_exec");
+    }
+    argv.extend(["/usr/bin/env".into(), "-0".into()]);
+    let out = Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()?;
+    if !out.status.success() {
+        // stderr only: stdout would hold the secrets
+        bail!(
+            "env_exec `{wrapper}` failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(out
+        .stdout
+        .split(|b| *b == 0)
+        .filter_map(|kv| {
+            let kv = String::from_utf8_lossy(kv);
+            let (k, v) = kv.split_once('=')?;
+            (std::env::var(k).ok().as_deref() != Some(v)).then(|| (k.to_string(), v.to_string()))
+        })
+        .collect())
+}
+
+type Env = Vec<(String, String)>;
+
+/// [`exec_env`] once per wrapper and process.
+fn cached_exec_env(wrapper: &str) -> Result<Vec<(String, String)>> {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<String, Env>>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().unwrap().get(wrapper) {
+        return Ok(v.clone());
+    }
+    let v = exec_env(wrapper)?;
+    cache.lock().unwrap().insert(wrapper.into(), v.clone());
+    Ok(v)
 }
 
 /// Counting semaphore per profile.
@@ -401,7 +471,26 @@ impl Pool<'_> {
         let tmp = sandbox::tmp_dir(&t.id, &t.file);
         let settings_file = sandbox::settings_path(&t.id, &t.file);
         let _ = std::fs::create_dir_all(&tmp);
-        let policy = sb.policy(&t.id, &t.file, agent);
+        let extra_env = match p.env_exec.as_deref().map(cached_exec_env).transpose() {
+            Ok(v) => v.unwrap_or_default(),
+            Err(e) => {
+                return Attempt::Failover {
+                    error: format!("{}: {e:#}", p.name),
+                    hard: true,
+                };
+            }
+        };
+        let mut policy = sb.policy(&t.id, &t.file, agent);
+        // A token in the environment signs Claude in: the keychain is not needed.
+        let keychain = sb.home.join("Library/Keychains");
+        if extra_env
+            .iter()
+            .any(|(k, _)| k == "CLAUDE_CODE_OAUTH_TOKEN" || k == "ANTHROPIC_API_KEY")
+            && keychain.exists()
+            && !policy.deny_read.contains(&keychain)
+        {
+            policy.deny_read.push(keychain);
+        }
         let allow = match Allowlist::new(&policy.egress) {
             Ok(a) => a,
             Err(e) => return fail(format!("{}: sandbox: {e:#}", p.name)),
@@ -442,6 +531,7 @@ impl Pool<'_> {
         let cmd = sb.wrap(&settings_file, &token, &tmp, &argv);
         let started = Instant::now();
         let mut command = Command::new(&cmd[0]);
+        command.envs(extra_env.iter().map(|(k, v)| (k, v)));
         if let Some(t) = sb.honey.as_ref().and_then(|h| h.env()) {
             command.env(crate::honeytoken::ENV_VAR, &t.value);
         }
@@ -951,19 +1041,28 @@ mod tests {
         assert_eq!(c.language, None);
     }
 
+    #[test]
+    fn exec_env_passes_only_what_the_wrapper_sets() {
+        let v = exec_env("/usr/bin/env PARSENTRY_T_SECRET=s3").unwrap();
+        assert_eq!(v, vec![("PARSENTRY_T_SECRET".into(), "s3".into())]);
+        let e = exec_env("/usr/bin/false").unwrap_err().to_string();
+        assert!(e.contains("failed"));
+    }
+
     fn prof(command: &str) -> Profile {
         Profile {
             name: "x".into(),
             command: command.into(),
             priority: 0,
             max_concurrent: 4,
+            agent: None,
+            env_exec: None,
         }
     }
 
     #[test]
     fn warns_for_an_old_claude_command() {
-        let old =
-            prof("claude -p --output-format stream-json --verbose --permission-mode acceptEdits");
+        let old = prof("claude -p --output-format stream-json --verbose --permission-mode auto");
         let m = command_problem(&old).unwrap();
         assert!(m.contains(CLAUDE_COMMAND), "{m}");
         assert!(command_problem(&prof(CLAUDE_COMMAND)).is_none());
