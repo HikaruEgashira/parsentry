@@ -385,7 +385,7 @@ let lang: "en" | "ja" = (() => {
 })();
 document.documentElement.lang = lang;
 /** `t` under another name, for scopes where `t` is a task. */
-const tr = (s: string): string => t(s);
+const tx = (s: string): string => t(s);
 function t(s: string): string {
   return lang === "ja" ? (JA[s] ?? s) : s;
 }
@@ -1159,7 +1159,7 @@ async function scanPage(id: string) {
         return h(
           "button",
           { class: t.id === session ? "on" : "", onclick: () => ((session = t.id), render()) },
-          h("span", {}, chip(t.id === "audit" ? tr("audit") : t.id), " ", h("span", { class: "sub" }, tr(t.phase))),
+          h("span", {}, chip(t.id === "audit" ? tx("audit") : t.id), " ", h("span", { class: "sub" }, tx(t.phase))),
           h("span", {}, t.state ? badge(t.state) : null, runs.length ? h("span", { class: "sub" }, ` ${runs.length}×`) : null),
         );
       }),
