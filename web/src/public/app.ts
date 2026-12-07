@@ -1831,12 +1831,12 @@ async function discoveryPage() {
     const inTag = (u: Unit) => !!tagGroup && u.entities.some((e) => tagGroup.members.includes(e.id));
     const isPicked = (u: Unit) => (picked?.kind === "unit" && picked.id === u.id) || inTag(u);
     const hit = (u: Unit) => !q || [u.label, ...u.entities.flatMap((e) => [e.name, e.type, e.source, ...e.tags])].join(" ").toLowerCase().includes(q);
-    const pad = 80;
+    const pad = 160;
     const pos = new Map(units.map((u) => [u.id, u]));
     const many = units.length > 80;
     const svg = el(
       "svg",
-      { viewBox: `${-pad} ${-pad / 2} ${width + 2 * pad} ${height + pad}`, class: "ograph", role: "img", "aria-label": t("graph") },
+      { viewBox: `${-pad / 2} ${-pad / 4} ${width + 2 * pad} ${height + pad / 2}`, width: width + 2 * pad, height: height + pad / 2, class: "ograph", role: "img", "aria-label": t("graph") },
       ...links.map((l) =>
         el("line", { x1: pos.get(l.a)!.x, y1: pos.get(l.a)!.y, x2: pos.get(l.b)!.x, y2: pos.get(l.b)!.y, class: l.rels.every((r) => r.rel === "same-as") ? "same" : "" }, el("title", {}, l.rels.map((r) => `${r.rel} · ${r.source}: ${r.evidence}`).join("\n"))),
       ),

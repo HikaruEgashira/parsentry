@@ -45,3 +45,10 @@ test("large components start folded and the layout separates units", () => {
     for (let j = i + 1; j < open.units.length; j++) expect(Math.hypot(open.units[i].x - open.units[j].x, open.units[i].y - open.units[j].y)).toBeGreaterThan(5);
   expect(layout(units, links).width).toBeGreaterThan(0);
 });
+
+test("unrelated units stay close enough to read", () => {
+  const g: Graph = { nodes: Array.from({ length: 8 }, (_, i) => e(`n${i}`, "domain", `d${i}.example`, "agent")), edges: [], groups: [] };
+  const { units, links } = fold(g, new Set());
+  const { width, height } = layout(units, links);
+  expect(Math.max(width, height)).toBeLessThan(600);
+});

@@ -340,7 +340,7 @@ table.records td.signals { font-size: 12px; min-width: 180px; }
 table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhere; }
 /* Discovery graph (the ontology): no frames, colour only for the marks themselves */
 .ograph-wrap { overflow: auto; max-height: 72vh; }
-.ograph { width: 100%; min-width: 560px; height: auto; display: block; }
+.ograph { display: block; margin: 0 auto; }
 .ograph line { stroke: var(--border-strong); stroke-width: 1; }
 .ograph line.same { stroke-dasharray: 3 3; }
 .ograph .onode { cursor: pointer; outline: none; }

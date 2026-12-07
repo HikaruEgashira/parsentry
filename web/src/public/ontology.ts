@@ -93,6 +93,8 @@ export function layout(units: Unit[], links: Link[], iterations = 300): { width:
         let y = units[i].y - units[j].y;
         let d2 = x * x + y * y;
         if (d2 < 0.01) (x = 0.1 * (i - j)), (y = 0.1), (d2 = x * x + y * y);
+        // Repulsion only nearby: unrelated units do not drift apart and shrink the drawing.
+        if (d2 > 16 * k * k) continue;
         const f = (k * k) / d2;
         dx[i] += x * f, dy[i] += y * f, dx[j] -= x * f, dy[j] -= y * f;
       }
@@ -106,8 +108,8 @@ export function layout(units: Unit[], links: Link[], iterations = 300): { width:
       dx[i] -= x * f, dy[i] -= y * f, dx[j] += x * f, dy[j] += y * f;
     }
     for (let i = 0; i < n; i++) {
-      dx[i] -= units[i].x * 0.02;
-      dy[i] -= units[i].y * 0.02;
+      dx[i] -= units[i].x * 0.06;
+      dy[i] -= units[i].y * 0.06;
       const d = Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i]) || 1;
       const step = Math.min(d, temp);
       units[i].x += (dx[i] / d) * step;
