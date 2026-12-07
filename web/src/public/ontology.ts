@@ -69,22 +69,51 @@ export function fold(g: Graph, toggled: Set<string>): { units: Unit[]; links: Li
   return { units: [...units.values()].sort((x, y) => x.id.localeCompare(y.id)), links: [...links.values()] };
 }
 
-/** Force-directed layout (deterministic): repulsion between all units, springs along links, a pull to the centre. */
-export function layout(units: Unit[], links: Link[], iterations = 300): { width: number; height: number } {
+/** Label size on screen, in px; the layout reserves room for it so labels never overlap. */
+export const FONT = 12;
+const CHAR = FONT * 0.62;
+const GAP = 48;
+
+/** The name shown on the graph: the host is dropped, and a member of an org drops the org. */
+export function shortLabel(u: Pick<Unit, "label" | "type" | "folded">): string {
+  const l = u.label.replace(/^https?:\/\//, "").replace(/^(github\.com|gitlab\.com)\//, "");
+  return u.type === "repository" && !u.folded ? l.slice(l.lastIndexOf("/") + 1) || l : l;
+}
+
+/** Radius of a unit's mark: a folded group grows with its size. */
+export const radius = (u: Pick<Unit, "folded" | "entities">) => (u.folded ? 13 + Math.min(11, Math.sqrt(u.entities.length) * 1.6) : 6);
+
+/** The box a unit takes: its mark and its label to the right. */
+export function box(u: Unit): { x0: number; y0: number; x1: number; y1: number } {
+  const r = radius(u);
+  return { x0: u.x - r - 3, y0: u.y - Math.max(r, FONT * 0.75) - 3, x1: u.x + r + 6 + shortLabel(u).length * CHAR, y1: u.y + Math.max(r, FONT * 0.75) + 3 };
+}
+
+/** Connected components of the units under the links, largest first. */
+export function components(units: Unit[], links: Link[]): Unit[][] {
+  const parent = new Map(units.map((u) => [u.id, u.id]));
+  const find = (x: string): string => (parent.get(x) === x ? x : (parent.set(x, find(parent.get(x)!)), parent.get(x)!));
+  for (const l of links) if (parent.has(l.a) && parent.has(l.b)) parent.set(find(l.a), find(l.b));
+  const out = new Map<string, Unit[]>();
+  for (const u of units) out.set(find(u.id), [...(out.get(find(u.id)) ?? []), u]);
+  return [...out.values()].sort((a, b) => b.length - a.length || a[0].id.localeCompare(b[0].id));
+}
+
+/** Force layout of one connected component (deterministic), then labels pushed apart. */
+function solve(units: Unit[], links: Link[], iterations: number) {
   const n = units.length;
-  if (!n) return { width: 0, height: 0 };
-  const k = 60;
+  const k = 70;
   const idx = new Map(units.map((u, i) => [u.id, i]));
   const r0 = Math.max(k, Math.sqrt(n) * k * 0.6);
   units.forEach((u, i) => {
     const a = (2 * Math.PI * i) / n;
-    u.x = r0 * Math.cos(a) * (1 + (i % 3) * 0.1);
-    u.y = r0 * Math.sin(a) * (1 + (i % 3) * 0.1);
+    u.x = n === 1 ? 0 : r0 * Math.cos(a) * (1 + (i % 3) * 0.1);
+    u.y = n === 1 ? 0 : r0 * Math.sin(a) * (1 + (i % 3) * 0.1);
   });
   const dx = new Float64Array(n);
   const dy = new Float64Array(n);
   let temp = r0;
-  for (let it = 0; it < iterations; it++) {
+  for (let it = 0; it < iterations && n > 1; it++) {
     dx.fill(0);
     dy.fill(0);
     for (let i = 0; i < n; i++)
@@ -94,16 +123,17 @@ export function layout(units: Unit[], links: Link[], iterations = 300): { width:
         let d2 = x * x + y * y;
         if (d2 < 0.01) (x = 0.1 * (i - j)), (y = 0.1), (d2 = x * x + y * y);
         const f = (k * k) / d2;
-        dx[i] += x * f, dy[i] += y * f, dx[j] -= x * f, dy[j] -= y * f;
+        (dx[i] += x * f), (dy[i] += y * f), (dx[j] -= x * f), (dy[j] -= y * f);
       }
     for (const l of links) {
-      const i = idx.get(l.a)!;
-      const j = idx.get(l.b)!;
+      const i = idx.get(l.a);
+      const j = idx.get(l.b);
+      if (i === undefined || j === undefined) continue;
       const x = units[i].x - units[j].x;
       const y = units[i].y - units[j].y;
       const d = Math.sqrt(x * x + y * y) || 0.01;
       const f = d / k;
-      dx[i] -= x * f, dy[i] -= y * f, dx[j] += x * f, dy[j] += y * f;
+      (dx[i] -= x * f), (dy[i] -= y * f), (dx[j] += x * f), (dy[j] += y * f);
     }
     for (let i = 0; i < n; i++) {
       dx[i] -= units[i].x * 0.02;
@@ -115,9 +145,54 @@ export function layout(units: Unit[], links: Link[], iterations = 300): { width:
     }
     temp = Math.max(1, temp * 0.97);
   }
-  const xs = units.map((u) => u.x);
-  const ys = units.map((u) => u.y);
-  const [minX, minY] = [Math.min(...xs), Math.min(...ys)];
-  for (const u of units) (u.x -= minX), (u.y -= minY);
-  return { width: Math.max(...xs) - minX, height: Math.max(...ys) - minY };
+  // Labels: push overlapping boxes apart along the shorter overlap until none overlap.
+  for (let it = 0; it < 400; it++) {
+    let moved = false;
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        const a = box(units[i]);
+        const b = box(units[j]);
+        const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+        const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+        if (ox <= 0 || oy <= 0) continue;
+        moved = true;
+        const s = (units[i].y < units[j].y || (units[i].y === units[j].y && i < j) ? -1 : 1) * (oy / 2 + 0.5);
+        const t = (units[i].x < units[j].x ? -1 : 1) * (ox / 2 + 0.5);
+        if (oy <= ox) (units[i].y += s), (units[j].y -= s);
+        else (units[i].x += t), (units[j].x -= t);
+      }
+    if (!moved) break;
+  }
+}
+
+/**
+ * Layout: each connected component is solved on its own, then the components are packed
+ * in rows (largest first) toward the given width/height ratio. Coordinates start at 0.
+ */
+export function layout(units: Unit[], links: Link[], aspect = 1.6, iterations = 300): { width: number; height: number } {
+  if (!units.length) return { width: 0, height: 0 };
+  const parts = components(units, links).map((us) => {
+    const ids = new Set(us.map((u) => u.id));
+    solve(us, links.filter((l) => ids.has(l.a) && ids.has(l.b)), iterations);
+    const bs = us.map(box);
+    const x0 = Math.min(...bs.map((b) => b.x0));
+    const y0 = Math.min(...bs.map((b) => b.y0));
+    for (const u of us) (u.x -= x0), (u.y -= y0);
+    return { us, w: Math.max(...bs.map((b) => b.x1)) - x0, h: Math.max(...bs.map((b) => b.y1)) - y0 };
+  });
+  parts.sort((a, b) => b.h - a.h || b.w - a.w);
+  const area = parts.reduce((s, p) => s + (p.w + GAP) * (p.h + GAP), 0);
+  const rowW = Math.max(...parts.map((p) => p.w), Math.sqrt(area * aspect));
+  let x = 0;
+  let y = 0;
+  let rowH = 0;
+  let width = 0;
+  for (const p of parts) {
+    if (x > 0 && x + p.w > rowW) (x = 0), (y += rowH + GAP), (rowH = 0);
+    for (const u of p.us) (u.x += x), (u.y += y);
+    width = Math.max(width, x + p.w);
+    rowH = Math.max(rowH, p.h);
+    x += p.w + GAP;
+  }
+  return { width, height: y + rowH };
 }

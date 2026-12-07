@@ -339,14 +339,19 @@ table.records td.signals { font-size: 12px; min-width: 180px; }
 .card td code { white-space: pre-wrap; overflow-wrap: anywhere; }
 table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhere; }
 /* Discovery graph (the ontology): no frames, colour only for the marks themselves */
-.ograph-wrap { overflow: auto; max-height: 72vh; }
-.ograph { width: 100%; min-width: 560px; height: auto; display: block; }
-.ograph line { stroke: var(--border-strong); stroke-width: 1; }
+.ograph-wrap { overflow: hidden; }
+.ograph-inputs { font-size: 12px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ograph { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; }
+.ograph:active { cursor: grabbing; }
+.ograph line { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .ograph line.same { stroke-dasharray: 3 3; }
 .ograph .onode { cursor: pointer; outline: none; }
-.ograph .onode circle { fill: var(--muted-foreground); }
-.ograph .onode.folded circle { fill: var(--dim); }
-.ograph .onode text { fill: var(--foreground); font: 11px var(--font-sans); }
+.ograph .onode > :is(circle, rect, path) { fill: var(--muted-foreground); stroke: var(--background); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ograph .onode.t-org > rect { fill: var(--foreground); }
+.ograph .onode.folded > circle { fill: var(--muted); stroke: var(--border-strong); }
+.ograph .onode text { fill: var(--foreground); font: 400 12px var(--font-sans); paint-order: stroke; stroke: var(--background); stroke-width: 3px; stroke-linejoin: round; }
+.ograph .onode text.count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ograph .onode.picked > :is(circle, rect, path) { stroke: var(--foreground); stroke-width: 2.5; }
 .ograph .onode.picked text { font-weight: 700; }
 .ograph .onode.faint { opacity: 0.25; }
-.ograph .onode:focus-visible circle { stroke: var(--ring); stroke-width: 2; }
+.ograph .onode:focus-visible > :is(circle, rect, path) { stroke: var(--ring); stroke-width: 2; }

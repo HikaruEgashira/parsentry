@@ -83,7 +83,7 @@ type Detail = {
 type PathNode = { id: string; kind: string; label: string; state: string; task: string | null; note: string | null; ts: string };
 
 import logo from "./logo.svg" with { type: "text" };
-import { fold, layout, type Graph as Onto, type Unit } from "./ontology";
+import { FONT, fold, layout, radius, shortLabel, type Graph as Onto, type Unit } from "./ontology";
 
 // ---- i18n: English source strings, Japanese table; default from the browser.
 const JA: Record<string, string> = {
@@ -271,6 +271,7 @@ pass: "合格",
 "entities": "実体",
 "Unfold": "開く",
 "Nothing to scan in this selection.": "この範囲にスキャンできる入力はありません。",
+"Scroll to zoom, drag to pan. Click a group to open it; pick a node or a tag to scan it.": "ホイールで拡大縮小、ドラッグで移動します。グループはクリックで開き、ノードやタグを選ぶとその範囲をスキャンできます。",
 "Entities found by discovery and added by agents, with their relations. Same-as entities are one node; large groups are folded. Pick a node, a group or a tag to scan that range.": "探索で見つかった実体とエージェントが登録した実体、その関係です。同一の実体は 1 つのノードにまとめ、大きなグループは畳みます。ノード・グループ・タグを選ぶと、その範囲でスキャンを開始できます。",
 "No entities yet. Run discovery, or add them with parsentry discover add.": "実体はまだありません。探索を実行するか、parsentry discover add で登録してください。",
 "requirement": "要件",
@@ -1814,12 +1815,14 @@ async function discoveryPage() {
   let onto: Onto | null = null;
   const toggled = new Set<string>();
   let picked: { kind: "unit" | "tag"; id: string } | null = null;
+  let view: { k: number; x: number; y: number } | null = null;
+  let graphH = 0;
   const drawGraph = async () => {
     if (!onto) onto = await api<Onto>("/api/graph").catch(() => ({ nodes: [], edges: [], groups: [] }));
     const g = onto;
     const q = discoveryQuery.toLowerCase();
     const { units, links } = fold(g, toggled);
-    const { width, height } = layout(units, links);
+    const { width, height } = layout(units, links, Math.max(0.8, (wrap.clientWidth || innerWidth - 300) / (graphH || Math.max(320, innerHeight - 420))));
     const NS = "http://www.w3.org/2000/svg";
     const el = (tag: string, attrs: Record<string, string | number>, ...kids: (Node | string)[]) => {
       const n = document.createElementNS(NS, tag);
@@ -1831,28 +1834,81 @@ async function discoveryPage() {
     const inTag = (u: Unit) => !!tagGroup && u.entities.some((e) => tagGroup.members.includes(e.id));
     const isPicked = (u: Unit) => (picked?.kind === "unit" && picked.id === u.id) || inTag(u);
     const hit = (u: Unit) => !q || [u.label, ...u.entities.flatMap((e) => [e.name, e.type, e.source, ...e.tags])].join(" ").toLowerCase().includes(q);
-    const pad = 80;
     const pos = new Map(units.map((u) => [u.id, u]));
-    const many = units.length > 80;
-    const svg = el(
-      "svg",
-      { viewBox: `${-pad} ${-pad / 2} ${width + 2 * pad} ${height + pad}`, class: "ograph", role: "img", "aria-label": t("graph") },
+    // The type is the mark's shape: org a square, repository a circle, domain a diamond, others a triangle.
+    const mark = (u: Unit, r: number) =>
+      u.folded || u.type === "repository"
+        ? el("circle", { r })
+        : u.type === "org"
+          ? el("rect", { x: -r, y: -r, width: 2 * r, height: 2 * r, rx: 1.5 })
+          : u.type === "domain"
+            ? el("path", { d: `M0 ${-r * 1.3}L${r * 1.3} 0L0 ${r * 1.3}L${-r * 1.3} 0Z` })
+            : el("path", { d: `M0 ${-r * 1.2}L${r * 1.1} ${r * 0.8}L${-r * 1.1} ${r * 0.8}Z` });
+    const world = el(
+      "g",
+      {},
       ...links.map((l) =>
         el("line", { x1: pos.get(l.a)!.x, y1: pos.get(l.a)!.y, x2: pos.get(l.b)!.x, y2: pos.get(l.b)!.y, class: l.rels.every((r) => r.rel === "same-as") ? "same" : "" }, el("title", {}, l.rels.map((r) => `${r.rel} · ${r.source}: ${r.evidence}`).join("\n"))),
       ),
       ...units.map((u) => {
         const on = isPicked(u);
+        const r = radius(u) + (on && !u.folded ? 2 : 0);
         const node = el(
           "g",
-          { class: `onode${u.folded ? " folded" : ""}${hit(u) ? "" : " faint"}${on ? " picked" : ""}`, transform: `translate(${u.x},${u.y})`, tabindex: 0 },
+          { class: `onode t-${u.type}${u.folded ? " folded" : ""}${hit(u) ? "" : " faint"}${on ? " picked" : ""}`, transform: `translate(${u.x},${u.y})`, tabindex: 0 },
           el("title", {}, u.folded ? `${u.label}\n${u.entities.length} ${t("entities")}` : u.entities.map((e) => `${e.type} · ${e.source} · ${e.name}${e.tags.length ? ` · ${e.tags.join(", ")}` : ""}`).join("\n")),
-          el("circle", { r: u.folded ? 9 + Math.min(12, Math.sqrt(u.entities.length) * 2) : on ? 7 : 5 }),
-          ...(!many || u.folded || on ? [el("text", { x: u.folded ? 24 : 10, y: 4 }, u.label)] : []),
+          mark(u, r),
+          ...(u.folded ? [el("text", { class: "count", y: 4, "text-anchor": "middle" }, String(new Set(u.entities.map((e) => e.id)).size))] : []),
+          el("text", { x: radius(u) + 6, y: 4 }, shortLabel(u)),
         );
-        node.addEventListener("click", () => ((picked = on && picked?.kind === "unit" ? null : { kind: "unit", id: u.id }), draw()));
+        // A folded group opens on click; any other unit becomes the selection.
+        const act = () => {
+          if (u.folded) (toggled.has(u.id) ? toggled.delete(u.id) : toggled.add(u.id)), (picked = null), (view = null);
+          else picked = on && picked?.kind === "unit" ? null : { kind: "unit", id: u.id };
+          draw();
+        };
+        node.addEventListener("click", () => !dragged && act());
+        node.addEventListener("keydown", (e) => (e as KeyboardEvent).key === "Enter" && act());
         return node;
       }),
     );
+    const svg = el("svg", { class: "ograph", role: "img", "aria-label": t("graph") }, world) as SVGSVGElement;
+    // Fit to the viewport; the wheel zooms around the pointer and a drag pans.
+    const apply = () => {
+      world.setAttribute("transform", `translate(${view!.x},${view!.y}) scale(${view!.k})`);
+    };
+    const fit = () => {
+      const w = svg.clientWidth || 800;
+      const hh = svg.clientHeight || 600;
+      // Never so small that labels drop under 11px; what does not fit is a drag away.
+      const k = Math.max(11 / FONT, Math.min(1, (w - 32) / Math.max(1, width), (hh - 32) / Math.max(1, height)));
+      view = { k, x: Math.max(16, (w - width * k) / 2), y: Math.max(16, (hh - height * k) / 2) };
+      apply();
+    };
+    svg.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const [px, py] = [e.clientX - rect.left, e.clientY - rect.top];
+      const k = Math.max(0.2, Math.min(4, view!.k * Math.exp(-e.deltaY * 0.0015)));
+      view = { k, x: px - ((px - view!.x) * k) / view!.k, y: py - ((py - view!.y) * k) / view!.k };
+      apply();
+    }, { passive: false });
+    let drag: { x: number; y: number } | null = null;
+    let dragged = false;
+    svg.addEventListener("pointerdown", (e) => ((drag = { x: e.clientX, y: e.clientY }), (dragged = false)));
+    svg.addEventListener("pointermove", (e) => {
+      if (!drag || !view) return;
+      const [mx, my] = [e.clientX - drag.x, e.clientY - drag.y];
+      if (!dragged && Math.hypot(mx, my) < 4) return;
+      if (!dragged) svg.setPointerCapture(e.pointerId);
+      dragged = true;
+      view = { ...view, x: view.x + mx, y: view.y + my };
+      drag = { x: e.clientX, y: e.clientY };
+      apply();
+    });
+    const end = () => (drag = null);
+    svg.addEventListener("pointerup", end);
+    svg.addEventListener("pointercancel", end);
     // The range the selection names, and what starting it would scan.
     let range: { label: string; inputs: string[]; component?: string; folded?: boolean } | null = null;
     if (tagGroup) range = { label: `#${tagGroup.label}`, inputs: tagGroup.inputs };
@@ -1866,7 +1922,7 @@ async function discoveryPage() {
           h(
             "tr",
             {},
-            h("td", {}, h("b", {}, range.label), h("div", { class: "mono", style: "font-size:12px" }, range.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")).join(" "))),
+            h("td", {}, h("b", {}, range.label), h("div", { class: "mono ograph-inputs", title: range.inputs.join("\n") }, range.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")).join(" "))),
             h("td", { class: "nowrap" }, range.inputs.length && !STATIC ? actions(range.label, range.inputs) : range.inputs.length ? "" : h("span", {}, t("Nothing to scan in this selection."))),
           ),
           ...(component && !range.folded
@@ -1874,7 +1930,7 @@ async function discoveryPage() {
                 h(
                   "tr",
                   {},
-                  h("td", {}, h("b", {}, component.label), h("div", { class: "mono", style: "font-size:12px" }, component.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")).join(" "))),
+                  h("td", {}, h("b", {}, component.label), h("div", { class: "mono ograph-inputs", title: component.inputs.join("\n") }, component.inputs.map((i) => i.replace(/^\/(Users|home)\/[^/]+/, "~")).join(" "))),
                   h("td", { class: "nowrap" }, component.inputs.length && !STATIC ? actions(component.label, component.inputs) : ""),
                 ),
               ]
@@ -1882,22 +1938,36 @@ async function discoveryPage() {
         ]
       : [];
     const foldBtn = range?.component
-      ? h("button", { class: "btn outline sm", onclick: () => (toggled.has(range!.component!) ? toggled.delete(range!.component!) : toggled.add(range!.component!), (picked = null), draw()) }, range.folded ? t("Unfold") : t("Fold"))
+      ? h("button", { class: "btn outline sm", onclick: () => (toggled.has(range!.component!) ? toggled.delete(range!.component!) : toggled.add(range!.component!), (picked = null), (view = null), draw()) }, range.folded ? t("Unfold") : t("Fold"))
       : "";
     const tags = g.groups.filter((x) => x.kind === "tag");
+    const gwrap = h("div", { class: "ograph-wrap" }, svg);
     wrap.replaceChildren(
-      h("div", { class: "records-bar" }, viewSeg()),
+      h("div", { class: "records-bar", style: "justify-content:space-between;align-items:center" }, hint(t("Scroll to zoom, drag to pan. Click a group to open it; pick a node or a tag to scan it.")), viewSeg()),
       g.nodes.length
         ? h(
             "div",
             {},
-            tags.length ? h("div", { class: "seg", style: "margin-bottom:8px" }, ...tags.map((x) => h("button", { onclick: () => ((picked = picked?.id === x.id ? null : { kind: "tag", id: x.id }), draw()) }, `#${x.label}`))) : "",
-            h("div", { class: "ograph-wrap" }, svg),
+            tags.length ? h("div", { class: "seg", style: "margin-bottom:8px" }, ...tags.map((x) => h("button", { class: picked?.id === x.id ? "on" : "", onclick: () => ((picked = picked?.id === x.id ? null : { kind: "tag", id: x.id }), draw()) }, `#${x.label}`))) : "",
             rangeRows.length ? h("div", { class: "tbl-wrap" }, h("table", { class: "records discovery" }, h("tbody", {}, ...rangeRows))) : "",
-            foldBtn ? h("div", { style: "margin-top:8px" }, foldBtn) : "",
+            foldBtn ? h("div", { style: "margin:8px 0" }, foldBtn) : "",
+            gwrap,
           )
         : h("div", { class: "empty" }, t("No entities yet. Run discovery, or add them with parsentry discover add.")),
     );
+    // The graph takes the rest of the window, so neither it nor the page scrolls.
+    const size = () => {
+      if (!gwrap.isConnected) return removeEventListener("resize", size);
+      gwrap.style.height = `${Math.max(200, innerHeight - gwrap.getBoundingClientRect().top - window.scrollY - 24)}px`;
+      // Whatever the page puts below the graph (its padding) is taken off too.
+      const over = document.documentElement.scrollHeight - innerHeight;
+      if (over > 0) gwrap.style.height = `${Math.max(200, gwrap.clientHeight - over)}px`;
+      graphH = gwrap.clientHeight;
+      if (!view) fit();
+      else apply();
+    };
+    requestAnimationFrame(size);
+    addEventListener("resize", size);
   };
 
   const draw = () => {
