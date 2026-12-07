@@ -42,8 +42,64 @@ pub struct PersonalData {
     pub operations: Vec<String>,
 }
 
+/// Asset kinds, shared by the code inventory and MCP discovery.
 pub const KINDS: &[&str] = &[
-    "service", "endpoint", "table", "queue", "bucket", "job", "function", "secret", "other",
+    "domain",
+    "service",
+    "endpoint",
+    "table",
+    "datasource",
+    "queue",
+    "bucket",
+    "job",
+    "function",
+    "secret",
+    "group",
+    "role",
+    "identity",
+    "other",
+];
+
+/// One line per kind: what it is (for prompts).
+pub const KIND_DEFINITIONS: &[(&str, &str)] = &[
+    (
+        "domain",
+        "a DNS domain or host name the system answers on or depends on",
+    ),
+    (
+        "service",
+        "a deployable unit (web app, API, worker, function app); other assets name it in `service`",
+    ),
+    (
+        "endpoint",
+        "a reachable entry point: HTTP route (`METHOD /path`), GraphQL operation, gRPC method, webhook, CLI command, message consumer",
+    ),
+    ("table", "a database table, collection or index"),
+    (
+        "datasource",
+        "a database, warehouse, data lake, analytics dataset or external API the system reads or writes",
+    ),
+    ("queue", "a message queue or topic"),
+    ("bucket", "an object storage bucket or file share"),
+    ("job", "a scheduled or background job"),
+    ("function", "a serverless function"),
+    (
+        "secret",
+        "a secret, key or credential store entry (its name and holder, never its value)",
+    ),
+    (
+        "group",
+        "a group of identities (directory group, team, distribution list) used for access",
+    ),
+    (
+        "role",
+        "a role or permission set (IAM role, app role, database role)",
+    ),
+    (
+        "identity",
+        "a human or service account, API client or OAuth app",
+    ),
+    ("other", "an asset none of the kinds above describes"),
 ];
 
 impl Inventory {

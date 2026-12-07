@@ -13,7 +13,7 @@ instead of review comments.
 
 ```
 scopes ─▶ discover (passive) ─▶ candidates ─▶ (a person picks and starts the scan: active)
-  ▲  scopes.yaml: path · owner/repo · org · URL · host · keyword
+  ▲  scopes.yaml: path · owner/repo · org · URL · host · keyword · mcp
   └─ new or changed scopes at once, every scope after `interval`; only what changed is re-scored
 
 inputs ─▶ ingest ─▶ inventory ─▶ model ─────────▶ check ────────▶ conformance ─────▶ report
@@ -68,6 +68,7 @@ scopes:
   - url: https://api.acme.dev/openapi.json
   - host: status.acme.dev
   - keyword: payment webhook
+  - mcp: all                     # assets through every connected MCP server
   - kind: org                    # the long form works too
     value: acme
 ```
@@ -80,6 +81,7 @@ scopes:
 | `url` | one GET of the URL; an OpenAPI document adds the `interface` signal |
 | `host` | one GET of `https://<host>/` |
 | `keyword` | OSINT-style: local clones whose path holds every word, `gh search repos` and `gh search code`; each hit is scored like a repository and carries a `keyword` signal |
+| `mcp` | asset enumeration only: one Claude session in srt with your connected MCP servers (`all`, or one server's name) records domains, services, endpoints, tables, data sources, groups, roles, identities… as ontology entities (`source mcp:<server>`) and their relations. Read-only is enforced by a PreToolUse hook (`parsentry mcp-guard`): tools whose names hold a write verb (send, create, update, delete, post, add, edit, transition, upload, call, run…), servers outside the scope and every shell command but `parsentry discover add\|link\|tag` are refused. Network: the model API and the remote MCP servers' hosts. Capped at $2 per run; runs on the scope's interval |
 
 Without a scopes.yaml the defaults are in force: `ghq root` and `@me`.
 

@@ -1453,6 +1453,8 @@ pub fn discover(targets: &[Target], opts: &Options, log: &mut dyn FnMut(&str)) -
             "org" if opts.github => run.owner(&t.value),
             "url" => run.network(&t.value),
             "host" => run.network(&format!("https://{}/", t.value)),
+            // Enumerated by an agent after this pass (crate::mcp).
+            "mcp" => (run.log)(&format!("mcp:{} — enumerated by an agent next", t.value)),
             _ => (run.log)(&format!("skipped {}:{} (GitHub is off)", t.kind, t.value)),
         }
     }

@@ -59,8 +59,9 @@ scanning skill. Do every step yourself; stop only for something that needs the u
    Confirm `curl -s http://127.0.0.1:8766/api/health` returns `{"ok":true}`.
 8. **Discovery.** Run `parsentry scope init` to write `$PARSENTRY_HOME/scopes.yaml` (defaults: `ghq root`
    and the user's GitHub user and organisations) and add what the user names (paths, `owner/repo`,
-   organisations, URLs, hosts, keywords). `parsentry discover` explores the scopes passively and records
-   candidates; the launchd job re-runs it when the file changes and on its interval. Confirm the
+   organisations, URLs, hosts, keywords). `mcp: all` (in the default file) enumerates assets through the
+   connected MCP servers, read-only. `parsentry discover` explores the scopes passively and records
+   candidates and assets; the launchd job re-runs it when the file changes and on its interval. Confirm the
    Discovery page lists the scopes and candidates.
 9. **Scanning skill.** `npx skills add HikaruEgashira/parsentry` so the agent can run scans on request.
 

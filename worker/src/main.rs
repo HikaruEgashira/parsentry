@@ -11,6 +11,7 @@ mod harness;
 mod honeytoken;
 mod input;
 mod inventory;
+mod mcp;
 mod model;
 mod net;
 mod ontology;
@@ -321,6 +322,13 @@ enum Cmd {
     },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
+    /// PreToolUse hook of MCP asset enumeration: refuses tools that may change something,
+    /// servers outside the scope, and shell commands other than `parsentry discover add|link|tag`.
+    #[command(hide = true)]
+    McpGuard {
+        #[arg(long, default_value = "all")]
+        scope: String,
+    },
     /// Continue a finished agent session of a scan with a message (Claude: `--resume`), in the
     /// same sandbox as the scan's runs. The scan is not re-evaluated; rescan to use the result.
     Reply {
@@ -439,6 +447,13 @@ fn run_discovery(
         return Ok(());
     }
     let (new, updated) = discover::save(store, found)?;
+    // MCP scopes: an agent enumerates assets through the connected servers.
+    for t in targets.iter().filter(|t| t.kind == "mcp") {
+        match mcp::enumerate(&t.value, 2.0, &mut |l| eprintln!("{l}")) {
+            Ok(n) => eprintln!("mcp:{}: {n} new entities", t.value),
+            Err(e) => eprintln!("mcp:{}: {e:#}", t.value),
+        }
+    }
     for t in targets.iter().filter(|t| t.id.is_some()) {
         store.scope_discovered(&scope::Scope::new(&t.kind, &t.value))?;
     }
@@ -1225,6 +1240,18 @@ fn real_main() -> Result<()> {
             task,
             message,
         } => reply(&scan, &task, &message),
+        Cmd::McpGuard { scope } => {
+            let mut raw = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw)?;
+            let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+            let tool = v["tool_name"].as_str().unwrap_or("");
+            if let Err(why) = mcp::guard(tool, &v["tool_input"], &scope) {
+                // Exit 2: Claude Code blocks the call and shows the reason to the agent.
+                eprintln!("parsentry: {why}");
+                std::process::exit(2);
+            }
+            Ok(())
+        }
         Cmd::Workdir { inputs } => {
             println!("{}", scan::default_workdir(&inputs).display());
             Ok(())
