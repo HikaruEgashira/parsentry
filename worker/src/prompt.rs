@@ -316,6 +316,15 @@ If a command fails, carry on with the task; the broadcast is for people, the res
     s
 }
 
+/// The asset kinds as a Markdown list, one definition each.
+pub fn kind_list() -> String {
+    crate::inventory::KIND_DEFINITIONS
+        .iter()
+        .map(|(k, d)| format!("- **{k}** — {d}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn inventory(
     workdir: &Path,
     corpus: &str,
@@ -328,18 +337,13 @@ pub fn inventory(
 You are enumerating the assets of the system so each one can be evaluated against the requirements \
 (controls, privacy policy, specifications). Read the code, IaC and interface definitions below.\n\n\
 ## Inputs\n\nThe corpus index is at {workdir}/corpus.json.\n{corpus}\n\
-## Enumerate\n\n\
-- **service** — each deployable unit (web app, API, worker, function app). Other assets name it in `service`.\n\
-- **endpoint** — every externally or internally reachable entry point: HTTP routes (method + path), GraphQL \
-operations, gRPC methods, webhooks, CLI commands, message consumers. Use `METHOD /path` as the name.\n\
-- **table** — every database table / collection / index, from schemas, migrations, ORM models and IaC.\n\
-- **queue**, **bucket**, **job**, **function**, **secret**, **other** — message queues and topics, object \
-storage, scheduled jobs, serverless functions, secrets and keys.\n\n\
+## Enumerate\n\n{kinds}\n\
+Name endpoints `METHOD /path`. Every other asset names its `service` when it has one.\n\n\
 For every asset decide whether it handles **personal data** — information about an identifiable person \
 (name, email, phone, address, birthdate, IP address, device id, location, payment, health, government id, \
 free text written by users). List the `categories` and the `operations` it performs \
 (collect | store | read | transmit | share | delete). Point `location` at the artifact and line that \
-defines the asset. Be exhaustive for endpoints and tables; do not invent assets the inputs do not show.\n\n\
+defines the asset. Be exhaustive for every kind — endpoints, tables, roles and identities above all; do not invent assets the inputs do not show.\n\n\
 ## Output\n\nWrite {out} as JSON:\n\n```json\n{{\n  \"assets\": [\n    {{ \"id\": \"api\", \"kind\": \"service\", \"name\": \"api\", \"description\": \"…\" }},\n    \
 {{ \"id\": \"post-signup\", \"kind\": \"endpoint\", \"name\": \"POST /signup\", \"service\": \"api\",\n      \
 \"location\": {{ \"artifact\": \"<artifact id>\", \"locator\": \"line 12\" }},\n      \
@@ -347,6 +351,7 @@ defines the asset. Be exhaustive for endpoints and tables; do not invent assets 
 {{ \"id\": \"users\", \"kind\": \"table\", \"name\": \"users\", \"service\": \"api\", \"personal_data\": {{ \"handles\": true, \"categories\": [\"email\"], \"operations\": [\"store\"] }} }}\n  ]\n}}\n```\n",
         workdir = workdir.display(),
         out = out.display(),
+        kinds = kind_list(),
     );
     if !errors.is_empty() {
         let _ = write!(

@@ -497,6 +497,14 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Entities in the discovery ontology.
+    pub fn entity_count(&self) -> Result<usize> {
+        let n: i64 = self
+            .c()
+            .query_row("SELECT count(*) FROM entities", [], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
     /// A task's phase, prompt file, and its last run's profile and harness session.
     pub fn task_session(
         &self,

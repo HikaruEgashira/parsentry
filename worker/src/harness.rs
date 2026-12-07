@@ -292,6 +292,22 @@ fn exec_env(wrapper: &str) -> Result<Vec<(String, String)>> {
 
 type Env = Vec<(String, String)>;
 
+/// Run a helper command outside srt with a profile's sign-in (its `env_exec` variables), e.g.
+/// `claude mcp list`. Returns stdout.
+pub fn run_with_profile_env(p: &Profile, argv: &[&str]) -> Result<String> {
+    let env = match p.env_exec.as_deref() {
+        Some(w) => cached_exec_env(w)?,
+        None => vec![],
+    };
+    let out = Command::new(argv[0])
+        .args(&argv[1..])
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// [`exec_env`] once per wrapper and process.
 fn cached_exec_env(wrapper: &str) -> Result<Vec<(String, String)>> {
     static CACHE: std::sync::OnceLock<Mutex<HashMap<String, Env>>> = std::sync::OnceLock::new();

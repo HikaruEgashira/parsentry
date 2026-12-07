@@ -14,6 +14,8 @@
 //! * `url`     — one http(s) URL (one GET)
 //! * `host`    — a host name (one GET of `https://<host>/`)
 //! * `keyword` — a loose term: local clone names and GitHub repository and code search
+//! * `mcp`     — the connected MCP servers (`all`, or one server's name): an agent enumerates
+//!   assets through them, read-only
 
 use crate::input;
 use crate::net;
@@ -21,7 +23,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const KINDS: &[&str] = &["path", "repo", "org", "url", "host", "keyword"];
+pub const KINDS: &[&str] = &["path", "repo", "org", "url", "host", "keyword", "mcp"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Scope {
@@ -73,6 +75,7 @@ scopes:
   # - org: acme
   # - url: https://api.example.com/openapi.json   # one GET
   # - host: api.example.com                       # one GET of https://<host>/
+  - mcp: all              # assets through every connected MCP server (read-only agent in srt)
   # - keyword: payment webhook                    # local clones + GitHub repository and code search
 "#;
 
@@ -307,6 +310,13 @@ fn checked(kind: &str, v: &str) -> Result<(String, String)> {
             }
             h
         }
+        "mcp" => {
+            let m = v.trim();
+            if m.is_empty() || m.len() > 100 || m.chars().any(|c| c.is_control()) {
+                bail!("mcp: `all` or a server name from `claude mcp list`");
+            }
+            m.to_string()
+        }
         "keyword" => {
             let k = v.split_whitespace().collect::<Vec<_>>().join(" ");
             if k.is_empty() || k.len() > 200 {
@@ -396,7 +406,8 @@ mod tests {
         );
         assert_eq!(parse_file("").unwrap(), (DEFAULT_INTERVAL, vec![]));
         let (_, t) = parse_file(TEMPLATE.replace("~/ghq", &dir).as_str()).unwrap();
-        assert_eq!(t.len(), 2, "the template is valid");
+        assert_eq!(t.len(), 3, "the template is valid");
+        assert_eq!((t[2].kind.as_str(), t[2].value.as_str()), ("mcp", "all"));
         for bad in [
             "scopes:\n  - nope: x\n",
             "scopes:\n  - url: file:///etc/passwd\n",
