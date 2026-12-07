@@ -1,6 +1,7 @@
 //! parsentry v4 — spec-driven threat modeling scanner.
 
 mod across;
+mod active;
 mod audit;
 mod discover;
 mod events;
@@ -321,6 +322,17 @@ enum Cmd {
     },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
+    /// For agents inside a scan's sandbox: send one request to a target selected for active
+    /// verification (GET, HEAD or OPTIONS). The run's proxy checks the selection, the level
+    /// and the rate, sends it without credentials, and logs it; prints the result as JSON.
+    Probe {
+        /// Confirm a protected endpoint refuses a request without credentials (401/403);
+        /// needs the probe-unauth level.
+        #[arg(long)]
+        expect_refusal: bool,
+        method: String,
+        url: String,
+    },
     /// Continue a finished agent session of a scan with a message (Claude: `--resume`), in the
     /// same sandbox as the scan's runs. The scan is not re-evaluated; rescan to use the result.
     Reply {
@@ -725,9 +737,12 @@ fn real_main() -> Result<()> {
                 }
                 scan::default_workdir(&key)
             });
+            // Active targets are inputs too (`active:<level>:<target>`), opt-in per scan.
+            let (active_scope, passive) = active::Scope::from_inputs(&inputs)?;
             // Frameworks are inputs too: `framework:<id>` or a catalog file.
-            let (fws, inputs_for_corpus) = frameworks::from_inputs(&inputs)?;
+            let (fws, inputs_for_corpus) = frameworks::from_inputs(&passive)?;
             std::fs::create_dir_all(&workdir)?;
+            active_scope.save(&workdir)?;
             let drive = harness || agent.is_some();
             let profiles = if drive {
                 let ps = harness::profiles(agent.as_deref())?;
@@ -1225,6 +1240,14 @@ fn real_main() -> Result<()> {
             task,
             message,
         } => reply(&scan, &task, &message),
+        Cmd::Probe {
+            expect_refusal,
+            method,
+            url,
+        } => {
+            print!("{}", active::client(&method, &url, expect_refusal)?);
+            Ok(())
+        }
         Cmd::Workdir { inputs } => {
             println!("{}", scan::default_workdir(&inputs).display());
             Ok(())

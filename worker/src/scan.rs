@@ -188,7 +188,7 @@ impl Scan {
         let targets = |inputs: &[String]| -> Vec<String> {
             let mut v: Vec<String> = inputs
                 .iter()
-                .filter(|i| !i.starts_with("framework:"))
+                .filter(|i| !i.starts_with("framework:") && !i.starts_with("active:"))
                 .cloned()
                 .collect();
             v.sort();
@@ -362,7 +362,11 @@ impl Scan {
             .as_ref()
             .and_then(|s| s.agent_lessons(20).ok())
             .unwrap_or_default();
-        prompt::context(&self.lang, &lessons, &self.workdir) + &prompt::agent_lessons(&agent)
+        prompt::context(&self.lang, &lessons, &self.workdir)
+            + &prompt::agent_lessons(&agent)
+            + &crate::active::Scope::load(&self.workdir)
+                .map(|s| s.prompt())
+                .unwrap_or_default()
     }
 
     pub fn step(&self) -> Result<Step> {

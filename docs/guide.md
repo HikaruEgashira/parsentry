@@ -443,6 +443,23 @@ recorded when the agent's own output reports it (`Read-only file system`), and r
 seen. The session transcript shows guard rows as one line each, and the **Sandbox** page streams
 them from every scan.
 
+### Active verification (opt-in per scan)
+
+Discovery is passive, and so is a scan unless the person starting it selects targets. The start
+dialog's **Active verification** section lists the hosts found in the inputs and in the discovery
+groups (connected components and tags), grouped, with a select-all and a level per group; nothing
+is selected by default. The selection becomes `active:<level>:<target>` inputs (a host,
+`*.domain`, or a URL prefix) and `<workdir>/active.json`.
+
+- `read`: GET / HEAD / OPTIONS. `probe-unauth`: the same, and `--expect-refusal` to confirm that a
+  protected endpoint answers 401 / 403 without credentials. No write methods, no credentials, no payloads.
+- Agents never reach a target themselves (their egress stays the model API). They run
+  `parsentry probe [--expect-refusal] <METHOD> <url>`; the run's proxy, outside the sandbox, checks
+  the selection, method and rate (30 per minute, 200 per scan process), sends one request with curl
+  (no config, no cookies, redirects reported, not followed) and logs it as a `guard` row
+  (`allow probe read GET <url> → 200`, or the reason it was refused).
+- Agents cite probes as evidence: `PROBE <METHOD> <url> → <status>`.
+
 ### Honeytokens
 
 After Anthropic's [honeytokens research](https://www.anthropic.com/research/honeytokens), every scan

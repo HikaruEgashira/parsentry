@@ -178,6 +178,24 @@ export function createServer(cfg: Config) {
     return out;
   }
 
+  /** `active` from a start request: opt-in targets as `active:<level>:<target>` inputs.
+   * The worker validates again and enforces them; this only refuses what is malformed. */
+  function activeInputs(active: unknown): string[] | string {
+    if (active === undefined || active === null) return [];
+    if (!Array.isArray(active) || active.length > 200) return "active must be a list of {target, level}";
+    const out: string[] = [];
+    for (const a of active) {
+      const target = typeof a?.target === "string" ? a.target.trim() : "";
+      const level = a?.level;
+      if (level !== "read" && level !== "probe-unauth") return `active level must be read or probe-unauth`;
+      const host = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i.test(target);
+      const url = /^https?:\/\/[^\s/@]+(\/\S*)?$/i.test(target) && target.length < 2048;
+      if (!target || target.startsWith("-") || !(host || url)) return `active target ${JSON.stringify(target)} is not a host, *.domain or http(s) URL`;
+      out.push(`active:${level}:${target}`);
+    }
+    return out;
+  }
+
   async function createScan(req: Request): Promise<Response> {
     let inputs: string[] = [];
     let lang: "en" | "ja" | null = null;
@@ -198,10 +216,15 @@ export function createServer(cfg: Config) {
         inputs.push(dir);
       }
     } else if (type.startsWith("application/json")) {
-      const body = (await req.json().catch(() => null)) as { inputs?: unknown; lang?: unknown } | null;
+      const body = (await req.json().catch(() => null)) as { inputs?: unknown; lang?: unknown; active?: unknown } | null;
       lang = body?.lang === "ja" ? "ja" : body?.lang === "en" ? "en" : null;
       if (!body || !Array.isArray(body.inputs)) return json({ error: "expected {inputs: string[]}" }, 400);
       inputs = body.inputs.map(String).map((s) => s.trim()).filter(Boolean);
+      const act = activeInputs(body.active);
+      if (typeof act === "string") return json({ error: act }, 400);
+      // Active targets only through the explicit selection, never smuggled in the inputs.
+      if (inputs.some((i) => i.startsWith("active:"))) return json({ error: "select active targets with `active`, not as inputs" }, 400);
+      inputs.push(...act);
     } else {
       return json({ error: "expected application/json or multipart/form-data" }, 415);
     }
@@ -698,14 +721,18 @@ export function createServer(cfg: Config) {
           const d = one<{ inputs: string; status: string }>("SELECT inputs, status FROM drafts WHERE id = $id", { id: req.params.id });
           if (!d) return json({ error: "not found" }, 404);
           // The screen may send edited inputs; they replace the draft's before the scan starts.
-          const body = (await req.json().catch(() => null)) as { inputs?: unknown } | null;
-          let inputs: string[] = JSON.parse(d.inputs);
+          const body = (await req.json().catch(() => null)) as { inputs?: unknown; active?: unknown } | null;
+          let inputs: string[] = JSON.parse(d.inputs).filter((i: string) => !i.startsWith("active:"));
           if (body?.inputs !== undefined) {
             if (!Array.isArray(body.inputs) || !body.inputs.every((i) => typeof i === "string")) return json({ error: "inputs must be a list of strings" }, 400);
             inputs = body.inputs.map((i) => i.trim()).filter(Boolean);
+            if (inputs.some((i) => i.startsWith("active:"))) return json({ error: "select active targets with `active`, not as inputs" }, 400);
             conn()?.query("UPDATE drafts SET inputs = $inputs, updated = $now WHERE id = $id").run({ id: req.params.id, inputs: JSON.stringify(inputs), now: new Date().toISOString() });
           }
-          const res = await startScan(inputs);
+          // Active targets are chosen per start and not kept on the draft.
+          const act = activeInputs(body?.active);
+          if (typeof act === "string") return json({ error: act }, 400);
+          const res = await startScan([...inputs, ...act]);
           if (res.status === 202) {
             const { id } = (await res.clone().json()) as { id: string };
             conn()?.query("UPDATE drafts SET status = 'started', scan = $scan, updated = $now WHERE id = $id").run({ id: req.params.id, scan: id, now: new Date().toISOString() });

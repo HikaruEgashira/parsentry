@@ -551,7 +551,8 @@ impl Pool<'_> {
             }
         });
         let g = guard.clone();
-        let proxy = match Proxy::start(allow, Arc::new(move |e| g.net(&e)), wire) {
+        let proxy = match Proxy::start(allow, Arc::new(move |e| g.net(&e)), wire, sb.active.clone())
+        {
             Ok(px) => px,
             Err(e) => return fail(format!("{}: sandbox proxy: {e}", p.name)),
         };

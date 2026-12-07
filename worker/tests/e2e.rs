@@ -267,7 +267,8 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
             q(&format!(
                 "SELECT count(*) FROM runs WHERE scan = '{id}' AND status = 'ok' AND model = 'fake-model' AND input_tokens = 100"
             )),
-            "4"
+            // model, conformance, audit, translate (×2 tasks where applicable)
+            "5"
         );
         assert_eq!(
             q(&format!(

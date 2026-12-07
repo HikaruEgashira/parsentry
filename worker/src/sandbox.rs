@@ -83,6 +83,8 @@ pub struct Sandbox {
     pub home: PathBuf,
     /// This scan's honeytokens, planted in the work directory.
     pub honey: Option<Arc<crate::honeytoken::Set>>,
+    /// The targets selected for active verification (`active.json`); none: passive.
+    pub active: Option<Arc<crate::active::Broker>>,
 }
 
 impl Sandbox {
@@ -107,6 +109,8 @@ impl Sandbox {
             db: crate::store::home().join("parsentry.db"),
             home,
             honey: Some(Arc::new(crate::honeytoken::Set::plant(workdir)?)),
+            active: crate::active::Scope::load(workdir)
+                .map(|s| Arc::new(crate::active::Broker::new(s))),
         };
         sb.smoke(workdir)?;
         Ok(sb)
@@ -561,6 +565,13 @@ pub struct NetEvent {
 
 impl NetEvent {
     pub fn summary(&self) -> String {
+        if self.via == "probe" {
+            return format!(
+                "{} probe {}",
+                if self.allow { "allow" } else { "deny" },
+                self.rule.as_deref().unwrap_or("")
+            );
+        }
         format!(
             "{} {}:{}",
             if self.allow { "allow" } else { "deny" },
@@ -611,6 +622,8 @@ type Conns = Arc<Mutex<HashMap<u64, Vec<TcpStream>>>>;
 #[derive(Clone)]
 struct Ctx {
     allow: Arc<Allowlist>,
+    /// The scan's selected targets, for `parsentry probe` (none: the scan is passive).
+    active: Option<Arc<crate::active::Broker>>,
     sink: NetSink,
     wire: Option<TripWire>,
     conns: Conns,
@@ -648,6 +661,7 @@ impl Proxy {
         allow: Allowlist,
         sink: NetSink,
         wire: Option<TripWire>,
+        active: Option<Arc<crate::active::Broker>>,
     ) -> std::io::Result<Proxy> {
         let http = TcpListener::bind("127.0.0.1:0")?;
         let socks = TcpListener::bind("127.0.0.1:0")?;
@@ -655,6 +669,7 @@ impl Proxy {
         let conns: Conns = Arc::default();
         let ctx = Ctx {
             allow: Arc::new(allow),
+            active,
             sink,
             wire,
             conns: conns.clone(),
@@ -924,6 +939,9 @@ fn serve_http(mut s: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
     let Some((host, port)) = split_host_port(authority.rsplit('@').next().unwrap_or(""), 80) else {
         return s.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
     };
+    if host == crate::active::BROKER_HOST {
+        return serve_probe(s, ctx, method, path);
+    }
     let mut out = format!("{method} {path} {version}\r\n");
     for l in lines.filter(|l| !l.is_empty()) {
         let name = l
@@ -947,6 +965,83 @@ fn serve_http(mut s: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
         via: "http",
     };
     guarded(ctx, s, dest, &early, &deny, &|_| Ok(()))
+}
+
+/// `parsentry probe`: the broker checks the scan's selection and sends the request itself,
+/// so the agent's own egress never reaches the target.
+fn serve_probe(mut s: TcpStream, ctx: &Ctx, method: &str, path: &str) -> std::io::Result<()> {
+    let reply = |s: &mut TcpStream, status: &str, body: String| {
+        s.write_all(
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+    };
+    let Some(broker) = &ctx.active else {
+        return reply(
+            &mut s,
+            "403 Forbidden",
+            json!({ "error": "this scan is passive: no active targets were selected" }).to_string(),
+        );
+    };
+    let Some((m, u, e)) = (method == "GET")
+        .then(|| crate::active::broker_query(path))
+        .flatten()
+    else {
+        return reply(
+            &mut s,
+            "400 Bad Request",
+            json!({ "error": "bad probe request" }).to_string(),
+        );
+    };
+    let (host, port) = crate::net::valid_url(&u)
+        .then(|| input_egress(&format!("url:{u}")))
+        .flatten()
+        .and_then(|a| split_host_port(&a, 443))
+        .unwrap_or_default();
+    let started = std::time::Instant::now();
+    match broker.probe(&m, &u, e) {
+        Ok(p) => {
+            (ctx.sink)(NetEvent {
+                allow: true,
+                host,
+                port,
+                via: "probe",
+                rule: Some(format!(
+                    "{} {} {} → {}",
+                    p.level.as_str(),
+                    p.method,
+                    p.url,
+                    p.status
+                )),
+                reason: None,
+                bytes_up: None,
+                bytes_down: Some(p.bytes as u64),
+                ms: Some(started.elapsed().as_millis() as u64),
+            });
+            reply(
+                &mut s,
+                "200 OK",
+                serde_json::to_string(&p).unwrap_or_default(),
+            )
+        }
+        Err(why) => {
+            (ctx.sink)(NetEvent {
+                allow: false,
+                host,
+                port,
+                via: "probe",
+                rule: Some(format!("{m} {u}")),
+                reason: Some(why.clone()),
+                bytes_up: None,
+                bytes_down: None,
+                ms: None,
+            });
+            reply(&mut s, "403 Forbidden", json!({ "error": why }).to_string())
+        }
+    }
 }
 
 fn serve_socks(mut s: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
@@ -1342,6 +1437,7 @@ mod tests {
             db: home.join("ps/parsentry.db"),
             home: home.to_path_buf(),
             honey: None,
+            active: None,
         }
     }
 
@@ -1491,6 +1587,7 @@ mod tests {
             Allowlist::new(&[format!("127.0.0.1:{port}")]).unwrap(),
             sink,
             None,
+            None,
         )
         .unwrap();
         let mut c = TcpStream::connect(("127.0.0.1", proxy.http_port)).unwrap();
@@ -1532,6 +1629,7 @@ mod tests {
         let proxy = Proxy::start(
             Allowlist::new(&[format!("127.0.0.1:{port}")]).unwrap(),
             sink,
+            None,
             None,
         )
         .unwrap();
@@ -1593,6 +1691,7 @@ mod tests {
                 set,
                 trip: Arc::new(move |t| t2.lock().unwrap().push(t.location.clone())),
             }),
+            None,
         )
         .unwrap();
         let mut c = TcpStream::connect(("127.0.0.1", proxy.http_port)).unwrap();
@@ -1633,6 +1732,96 @@ mod tests {
         assert_eq!(
             d.iter().map(FsEvent::summary).collect::<Vec<_>>(),
             vec!["deny write /tmp/escape.txt", "deny write /etc/x"]
+        );
+    }
+
+    #[test]
+    fn probe_broker_sends_only_selected_requests() {
+        use std::io::{BufRead, BufReader};
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let tport = target.local_addr().unwrap().port();
+        let hits = Arc::new(Mutex::new(Vec::<String>::new()));
+        let h2 = hits.clone();
+        std::thread::spawn(move || {
+            for s in target.incoming().flatten() {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut line = String::new();
+                let _ = r.read_line(&mut line);
+                h2.lock().unwrap().push(line.trim().to_string());
+                let mut s = s;
+                let _ = s.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno");
+            }
+        });
+        let events = Arc::new(Mutex::new(Vec::<NetEvent>::new()));
+        let e2 = events.clone();
+        let sink: NetSink = Arc::new(move |e| e2.lock().unwrap().push(e));
+        let scope =
+            crate::active::Scope::from_inputs(&[format!("active:probe-unauth:127.0.0.1:{tport}")])
+                .unwrap()
+                .0;
+        let proxy = Proxy::start(
+            Allowlist::new(&[]).unwrap(),
+            sink,
+            None,
+            Some(Arc::new(crate::active::Broker::new(scope))),
+        )
+        .unwrap();
+        let ask = |m: &str, u: &str, e: bool| -> String {
+            let mut c = TcpStream::connect(("127.0.0.1", proxy.http_port)).unwrap();
+            let q = format!(
+                "GET http://{}/?m={m}&u={}&e={} HTTP/1.1\r\nHost: x\r\n\r\n",
+                crate::active::BROKER_HOST,
+                crate::active::encode(u),
+                if e { 1 } else { 0 }
+            );
+            c.write_all(q.as_bytes()).unwrap();
+            let mut out = String::new();
+            let _ = c.read_to_string(&mut out);
+            out
+        };
+        let ok = ask("GET", &format!("http://127.0.0.1:{tport}/admin"), true);
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+        assert!(
+            ok.contains("\"status\":401") && ok.contains("\"refused\":true"),
+            "{ok}"
+        );
+        let other = ask(
+            "GET",
+            &format!("http://127.0.0.1:{}/", tport.wrapping_add(1)),
+            false,
+        );
+        assert!(other.starts_with("HTTP/1.1 403"), "{other}");
+        let post = ask("POST", &format!("http://127.0.0.1:{tport}/admin"), false);
+        assert!(post.starts_with("HTTP/1.1 403"), "{post}");
+        proxy.stop();
+        assert_eq!(hits.lock().unwrap().as_slice(), ["GET /admin HTTP/1.1"]);
+        let ev = events.lock().unwrap();
+        assert_eq!(ev.iter().filter(|e| e.via == "probe" && e.allow).count(), 1);
+        assert_eq!(
+            ev.iter().filter(|e| e.via == "probe" && !e.allow).count(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_passive_scan_has_no_probe_broker() {
+        let sink: NetSink = Arc::new(|_| {});
+        let proxy = Proxy::start(Allowlist::new(&[]).unwrap(), sink, None, None).unwrap();
+        let mut c = TcpStream::connect(("127.0.0.1", proxy.http_port)).unwrap();
+        c.write_all(
+            format!(
+                "GET http://{}/?m=GET&u=x HTTP/1.1\r\n\r\n",
+                crate::active::BROKER_HOST
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let mut out = String::new();
+        let _ = c.read_to_string(&mut out);
+        proxy.stop();
+        assert!(
+            out.starts_with("HTTP/1.1 403") && out.contains("passive"),
+            "{out}"
         );
     }
 }
