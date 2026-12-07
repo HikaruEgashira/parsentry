@@ -331,7 +331,7 @@ differs: `--fail-on-error` exits 0 when every error is known and unexpired. Past
 say it expired. `PARSENTRY_TODAY=YYYY-MM-DD` fixes today's date, for tests.
 
 The report's *Known violations* table and `results --json` `known` list every known violation each run
-(requirement, property, ref, until, expired), so a passing gate does not hide them. When a marked property
+(requirement, property, the model config, ref, until, expired) — one row per model that violates it — so a passing gate does not hide them. When a marked property
 holds again in every expect=pass model that checks it, a `model/known-resolved` warning asks you to remove
 the mark; left in place, it would let a recurrence through.
 
@@ -353,7 +353,7 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "21" }
       - name: Install parsentry and CUE
-        env: { PARSENTRY_VERSION: v4.6.0, CUE_VERSION: v0.17.1 }
+        env: { PARSENTRY_VERSION: v4.6.1, CUE_VERSION: v0.17.1 }
         run: |
           mkdir -p "$HOME/.local/bin" && cd "$RUNNER_TEMP"
           base=https://github.com/HikaruEgashira/parsentry/releases/download/$PARSENTRY_VERSION
