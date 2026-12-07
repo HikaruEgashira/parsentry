@@ -81,6 +81,7 @@ type Detail = {
   path?: { nodes: PathNode[]; edges: { src: string; dst: string; rel: string }[] };
 };
 type PathNode = { id: string; kind: string; label: string; state: string; task: string | null; note: string | null; ts: string };
+type PathEdge = { src: string; dst: string; rel: string };
 
 import logo from "./logo.svg" with { type: "text" };
 import { FONT, fold, layout, radius, shortLabel, type Graph as Onto, type Unit } from "./ontology";
@@ -961,20 +962,27 @@ async function scanPage(id: string) {
   const graphView = (): Node => {
     // Dismissed leads are not shown: the map is what the scan stands on.
     const nodes = (d.path?.nodes ?? []).filter((n) => n.state !== "dismissed");
-    // Assets: one node per row of the asset table, hanging from the inventory that found them.
+    // Assets: the rows of the asset table, one group per service (kind when none). Each group hangs
+    // from the inventory that found it and links to the task that evaluated it (assets-<service>).
     const inv = nodes.find((n) => n.kind === "task" && n.label === "inventory") ?? nodes.find((n) => n.id === "phase:inventory");
-    const assetNodes: PathNode[] = (d.assets ?? []).filter((a) => !assetsPdOnly || a.asset.personal_data?.handles).map((a) => ({
-      id: `asset:${a.asset.id}`,
-      kind: "asset",
-      label: a.asset.name,
-      state: a.result,
-      task: null,
-      note: [t(a.asset.kind), a.asset.service, a.asset.location ? `${a.asset.location.artifact} ${a.asset.location.locator}` : ""].filter(Boolean).join(" · "),
-      ts: "",
-    }));
-    nodes.push(...assetNodes);
+    const rank = ["Failed", "Needs Review", "Not Run", "Passed"];
+    const groups = new Map<string, AssetResult[]>();
+    for (const a of (d.assets ?? []).filter((a) => !assetsPdOnly || a.asset.personal_data?.handles)) {
+      const g = a.asset.service || t(a.asset.kind);
+      groups.set(g, [...(groups.get(g) ?? []), a]);
+    }
+    const assetEdges: PathEdge[] = [];
+    for (const [g, rows] of groups) {
+      const id = `assets:${g}`;
+      const kinds = [...new Set(rows.map((r) => t(r.asset.kind)))];
+      const worst = rows.map((r) => r.result).sort((x, y) => (rank.indexOf(x) + 99) % 99 - ((rank.indexOf(y) + 99) % 99))[0] ?? "";
+      nodes.push({ id, kind: "asset", label: `${g} (${rows.length})`, state: worst, task: null, note: [kinds.join(", "), ...rows.slice(0, 20).map((r) => r.asset.name), rows.length > 20 ? "…" : ""].filter(Boolean).join("\n"), ts: "" });
+      if (inv) assetEdges.push({ src: inv.id, dst: id, rel: "found" });
+      const evalTask = nodes.find((n) => n.kind === "task" && rows[0].asset.service && n.label === `assets-${rows[0].asset.service}`);
+      if (evalTask) assetEdges.push({ src: id, dst: evalTask.id, rel: "evaluated" });
+    }
     const byId = new Map(nodes.map((n) => [n.id, n]));
-    const edges = [...(d.path?.edges ?? []), ...(inv ? assetNodes.map((a) => ({ src: inv.id, dst: a.id, rel: "found" })) : [])].filter((e) => byId.has(e.src) && byId.has(e.dst));
+    const edges = [...(d.path?.edges ?? []), ...assetEdges].filter((e) => byId.has(e.src) && byId.has(e.dst));
     const parent = new Map<string, string>();
     for (const e of edges) if (e.rel !== "next" && !parent.has(e.dst)) parent.set(e.dst, e.src);
     const place = new Map<string, { lane: string; depth: number }>();
