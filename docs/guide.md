@@ -1,6 +1,7 @@
 # Parsentry guide
 
 How parsentry works, its inputs, outputs, harness configuration and the local screen.
+For the internal structure, including the agent sandbox, see [Architecture](architecture.md).
 
 ## Why
 

@@ -23,7 +23,7 @@ Open your coding agent and paste:
 https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKILL.md を読み、parsentry をこの端末に導入して常時起動し、自動探索で見つかったスキャン候補を報告してください。
 ```
 
-[Setup](skills/setup-parsentry/SKILL.md) · [Guide](docs/guide.md) · [Scanning skill](SKILL.md) · [Releases](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
+[Setup](skills/setup-parsentry/SKILL.md) · [Guide](docs/guide.md) · [Architecture](docs/architecture.md) · [Scanning skill](SKILL.md) · [Releases](https://github.com/HikaruEgashira/parsentry/releases) · AGPL-3.0
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/concept-dark.svg">
