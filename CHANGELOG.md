@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.6.0] - 2026-12-07
 
 ### ✨ Features
 - Known violations: a hand-written model's spec may mark violations as `known` (a reference, or
