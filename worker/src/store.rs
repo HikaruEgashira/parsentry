@@ -450,6 +450,26 @@ impl Store {
     }
 
     /// Give a task back after a failover so the next profile can claim it.
+    /// A task's phase, prompt file, and its last run's profile and harness session.
+    pub fn task_session(
+        &self,
+        scan: &str,
+        task: &str,
+    ) -> Result<Option<(String, PathBuf, String, String)>> {
+        let c = self.c();
+        let r = c.query_row(
+            "SELECT t.phase, t.prompt_file, r.profile, r.session FROM tasks t JOIN runs r ON r.scan = t.scan AND r.task = t.id
+             WHERE t.scan = ?1 AND t.id = ?2 AND r.session IS NOT NULL ORDER BY r.id DESC LIMIT 1",
+            params![scan, task],
+            |r| Ok((r.get::<_, String>(0)?, PathBuf::from(r.get::<_, String>(1)?), r.get(2)?, r.get(3)?)),
+        );
+        match r {
+            Ok(v) => Ok(Some(v)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     pub fn open_tasks_reopen(&self, scan: &str, task: &str) -> Result<()> {
         self.c().execute(
             "UPDATE tasks SET state = 'open', updated = ?3 WHERE scan = ?1 AND id = ?2",

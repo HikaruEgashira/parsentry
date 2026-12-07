@@ -24,7 +24,7 @@ mod tlc;
 mod translate;
 mod verify;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -321,6 +321,14 @@ enum Cmd {
     },
     /// Print the default work directory for the given inputs.
     Workdir { inputs: Vec<String> },
+    /// Continue a finished agent session of a scan with a message (Claude: `--resume`), in the
+    /// same sandbox as the scan's runs. The scan is not re-evaluated; rescan to use the result.
+    Reply {
+        scan: String,
+        task: String,
+        /// The message; `-` reads stdin.
+        message: String,
+    },
     /// Discover scan candidates in the discovery scopes (passive) and record them as drafts.
     /// Without arguments: every scope in scopes.yaml (without the file: `ghq root` and your
     /// GitHub user and organisations). A person starts the scans.
@@ -1212,11 +1220,94 @@ fn real_main() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Reply {
+            scan,
+            task,
+            message,
+        } => reply(&scan, &task, &message),
         Cmd::Workdir { inputs } => {
             println!("{}", scan::default_workdir(&inputs).display());
             Ok(())
         }
     }
+}
+
+fn reply(scan: &str, task: &str, message: &str) -> Result<()> {
+    let message = if message == "-" {
+        let mut m = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut m)?;
+        m
+    } else {
+        message.to_string()
+    };
+    if message.trim().is_empty() {
+        anyhow::bail!("empty message");
+    }
+    let store = std::sync::Arc::new(store::Store::open_default()?);
+    let scan_id = store.scan_id(scan)?;
+    let (_, workdir, inputs, status, ..) = store
+        .scans()?
+        .into_iter()
+        .find(|r| r.0 == scan_id)
+        .context("no such scan")?;
+    if status == "running" {
+        anyhow::bail!("the scan is running");
+    }
+    let (phase, file, profile, session) = store
+        .task_session(&scan_id, task)?
+        .context("the task has no harness session to continue")?;
+    if !session
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        anyhow::bail!("bad session id");
+    }
+    let mut p = harness::profiles(None)?
+        .into_iter()
+        .find(|p| p.name == profile)
+        .with_context(|| format!("profile `{profile}` is no longer configured"))?;
+    if sandbox::agent_of(&harness::shell_words(&p.command)[0]) != sandbox::Agent::Claude {
+        anyhow::bail!("only Claude sessions can be continued");
+    }
+    p.command = format!("{} --resume {session}", p.command);
+    let workdir = PathBuf::from(workdir);
+    let inputs: Vec<String> = serde_json::from_str(&inputs)?;
+    let (_, corpus_inputs) = frameworks::from_inputs(&inputs)?;
+    store.upsert_scan(&scan_id, &workdir, &inputs)?;
+    let events = events::Events::new(Some(store.clone()), scan_id.clone(), false);
+    let result = harness::configured_egress()
+        .and_then(|egress| sandbox::Sandbox::prepare(&corpus_inputs, &workdir, &egress))
+        .and_then(|sb| {
+            if let Some(h) = &sb.honey {
+                store.set_honeytokens(&scan_id, &h.tokens)?;
+            }
+            let pool = harness::Pool {
+                profiles: vec![p],
+                events: &events,
+                workdir: workdir.clone(),
+                jobs: 1,
+                sandbox: Some(sb),
+            };
+            pool.run(
+                &phase,
+                &[scan::Task {
+                    id: task.to_string(),
+                    prompt: message,
+                    file,
+                }],
+            )
+        });
+    store.scan_state(
+        &scan_id,
+        &status,
+        None,
+        result
+            .as_ref()
+            .err()
+            .map(|e| format!("reply: {e:#}"))
+            .as_deref(),
+    )?;
+    result
 }
 
 /// A scan's work directory from an id, a unique id prefix, `latest`, or a path.

@@ -537,6 +537,28 @@ export function createServer(cfg: Config) {
           return json({ canceled: true });
         }),
       },
+      "/api/scans/:id/sessions/:task/reply": {
+        POST: guard(async (req) => {
+          const row = one<ScanRow>("SELECT * FROM scans WHERE id = $id", { id: req.params.id });
+          if (!row) return json({ error: "no such scan" }, 404);
+          if (row.status === "running" && alive(row.pid)) return json({ error: "the scan is running" }, 409);
+          const task = req.params.task;
+          if (!/^[\w.][\w.-]*$/.test(task)) return json({ error: "bad task" }, 400);
+          const body = (await req.json().catch(() => null)) as { message?: unknown } | null;
+          const message = typeof body?.message === "string" ? body.message.trim() : "";
+          if (!message || message.length > 20000) return json({ error: "message: 1..20000 characters" }, 400);
+          // Detached like a scan; the message goes on stdin, never on the command line.
+          const child = spawn(cfg.bin, ["reply", "--", row.id, task, "-"], {
+            detached: true,
+            stdio: ["pipe", "ignore", "ignore"],
+            env: { ...process.env, PARSENTRY_HOME: cfg.home },
+          });
+          child.on("error", () => {});
+          child.stdin?.end(message);
+          child.unref();
+          return json({ ok: true }, 202);
+        }),
+      },
       "/api/scans/:id/feedback": {
         // Triage a finding. The report is regenerated from cached state, and the
         // verdict becomes a lesson in every later scan's prompts.

@@ -357,3 +357,7 @@ table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhe
 .ograph .onode.faint { opacity: 0.25; }
 .ograph .onode:focus-visible > :is(circle, rect, path) { stroke: var(--ring); stroke-width: 2; }
 .wrap-any { overflow-wrap: anywhere; }
+
+.session-main { display: flex; flex-direction: column; min-width: 0; }
+.reply { display: flex; gap: 8px; align-items: flex-end; padding: 8px; border-top: 1px solid var(--border); }
+.reply textarea { flex: 1; resize: vertical; }

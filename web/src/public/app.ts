@@ -39,6 +39,7 @@ type Run = {
   phase: string;
   profile: string;
   model: string | null;
+  session?: string | null;
   started: string;
   latency_ms: number | null;
   status: string;
@@ -235,6 +236,8 @@ pass: "合格",
 "path": "探索経路",
 "broadcast": "ブロードキャスト",
 "Exploration path": "探索経路",
+"Message to continue this session": "このセッションへの追加の指示",
+"Send": "送信",
 "Broadcast": "ブロードキャスト",
 "violations": "違反",
 "runs": "回実行",
@@ -1131,6 +1134,9 @@ async function scanPage(id: string) {
   /** Transcript per task: tool_use paired with its tool_result. */
   const sessionsView = (): Node => {
     const tasks = d.tasks.length ? d.tasks : [...new Set(activity.filter((a) => a.task).map((a) => a.task!))].map((t) => ({ id: t, phase: "", state: "", profile: null, attempts: 0 }));
+    // Newest first: by the last run (or activity) of each task.
+    const lastAt = (id: string) => d.runs.filter((r) => r.task === id).reduce((m, r) => (r.started > m ? r.started : m), activity.filter((a) => a.task === id).at(-1)?.ts ?? "");
+    tasks.sort((a, b) => lastAt(b.id).localeCompare(lastAt(a.id)));
     if (!tasks.length) return h("div", { class: "card empty" }, t("No agent sessions yet. In skill mode the calling agent's own transcript is not recorded here."));
     // "All" gathers what agents reported with `parsentry broadcast`, across every task.
     const reports = activity.filter((a) => a.kind === "broadcast").sort((x, y) => x.seq - y.seq);
@@ -1192,7 +1198,26 @@ async function scanPage(id: string) {
       d.scan.status === "running" && d.tasks.find((t) => t.id === session)?.state === "running" ? h("div", { class: "live" }, h("i"), h("i"), h("i"), " streaming") : null,
     );
     requestAnimationFrame(() => (tr.scrollTop = tr.scrollHeight));
-    return h("div", { class: "card sessions" }, list, tr);
+    // Input below the transcript when the session can be continued: a finished Claude session.
+    const canReply = d.scan.status !== "running" && runs.some((r) => r.session && /claude/i.test(`${r.model ?? ""} ${r.profile}`));
+    if (!canReply) return h("div", { class: "card sessions" }, list, tr);
+    const box = h("textarea", { rows: 3, placeholder: t("Message to continue this session"), class: "reply-in" }) as HTMLTextAreaElement;
+    const send = h("button", { class: "btn sm" }, t("Send")) as HTMLButtonElement;
+    send.onclick = async () => {
+      const message = box.value.trim();
+      if (!message) return;
+      send.disabled = true;
+      try {
+        await api(`/api/scans/${encodeURIComponent(id)}/sessions/${encodeURIComponent(session!)}/reply`, { method: "POST", headers: { "content-type": "application/json", "x-parsentry": "1" }, body: JSON.stringify({ message }) });
+        box.value = "";
+        setTimeout(refresh, 1500);
+      } catch (e) {
+        alert(String((e as Error).message ?? e));
+      } finally {
+        send.disabled = false;
+      }
+    };
+    return h("div", { class: "card sessions" }, list, h("div", { class: "session-main" }, tr, h("div", { class: "reply" }, box, send)));
   };
 
   const refresh = async () => {
