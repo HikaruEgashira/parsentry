@@ -650,6 +650,12 @@ export function createServer(cfg: Config) {
           })),
         ),
       ),
+      "/api/graph": guard(async () => {
+        // Discovery as an ontology: entities, relations and the groups the worker derives.
+        const r = await worker(["discover", "graph", "--json"]);
+        if (r.code !== 0) return json({ error: r.err || "discover graph failed" }, 500);
+        return new Response(r.out, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      }),
       "/api/discover/last": guard(async () => {
         // The last discovery run's report: the screen waits for it to change after "Run discovery".
         try {

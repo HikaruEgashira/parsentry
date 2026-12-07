@@ -13,6 +13,7 @@ mod input;
 mod inventory;
 mod model;
 mod net;
+mod ontology;
 mod prompt;
 mod report;
 mod sandbox;
@@ -121,6 +122,56 @@ fn record(
         },
     )?;
     Ok(())
+}
+
+#[derive(Subcommand)]
+enum DiscoverOp {
+    /// Add (or refresh) an entity: a repository, host, domain, url, cloud-account,
+    /// service, person, org… Prints its id. Tags merge with the ones it has.
+    Add {
+        #[arg(long = "type")]
+        kind: String,
+        #[arg(long)]
+        name: String,
+        /// Who found it: local, github, network, aws, agent…
+        #[arg(long, default_value = "agent")]
+        source: String,
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// The scan input it stands for (a path, owner/repo or URL), if it can be scanned.
+        #[arg(long)]
+        input: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Tag an entity (id or a name only it has).
+    Tag {
+        entity: String,
+        #[arg(required = true)]
+        tags: Vec<String>,
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Relate two entities: `<a> <rel> <b>` (hosts, owns, deploys-to, same-as…).
+    Link {
+        a: String,
+        rel: String,
+        b: String,
+        /// What shows the relation (a record, a file, a command's output).
+        #[arg(long, required = true)]
+        evidence: String,
+        #[arg(long, default_value = "agent")]
+        source: String,
+    },
+    /// Remove a relation added with `link`.
+    Unlink { a: String, rel: String, b: String },
+    /// Remove an entity and its relations.
+    Rm { entity: String },
+    /// Print the entities, relations and the groups derived from them.
+    Graph {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -273,7 +324,11 @@ enum Cmd {
     /// Discover scan candidates in the discovery scopes (passive) and record them as drafts.
     /// Without arguments: every scope in scopes.yaml (without the file: `ghq root` and your
     /// GitHub user and organisations). A person starts the scans.
+    /// Subcommands edit what was discovered as an ontology (entities, tags, relations).
+    #[command(args_conflicts_with_subcommands = true)]
     Discover {
+        #[command(subcommand)]
+        op: Option<DiscoverOp>,
         /// Only these scopes of scopes.yaml (id, or as written: `keyword:pci`, `acme/pay`).
         #[arg(long = "scope")]
         scopes: Vec<String>,
@@ -445,6 +500,97 @@ fn seconds_between(a: &str, b: &str) -> Option<u64> {
         Some(days * 86400 + hh * 3600 + mm * 60 + ss)
     };
     Some((secs(b)? - secs(a)?).max(0) as u64)
+}
+
+fn discover_op(op: DiscoverOp) -> Result<()> {
+    let store = store::Store::open_default()?;
+    match op {
+        DiscoverOp::Add {
+            kind,
+            name,
+            source,
+            tags,
+            input,
+            json,
+        } => {
+            let id = ontology::add(&store, &kind, &name, &source, &tags, input.as_deref())?;
+            let e = ontology::resolve(&store, &id)?;
+            if json {
+                println!("{}", serde_json::to_string(&e)?);
+            } else {
+                println!("{id}");
+            }
+        }
+        DiscoverOp::Tag {
+            entity,
+            tags,
+            remove,
+        } => {
+            let e = ontology::tag(&store, &entity, &tags, remove)?;
+            println!("{} {}", e.id, e.tags.join(","));
+        }
+        DiscoverOp::Link {
+            a,
+            rel,
+            b,
+            evidence,
+            source,
+        } => {
+            let r = ontology::link(&store, &a, &rel, &b, &source, &evidence)?;
+            println!("{} {} {}", r.src, r.rel, r.dst);
+        }
+        DiscoverOp::Unlink { a, rel, b } => {
+            if ontology::unlink(&store, &a, &rel, &b)? == 0 {
+                bail!("no relation {a} {rel} {b} added with link");
+            }
+        }
+        DiscoverOp::Rm { entity } => {
+            let e = ontology::remove(&store, &entity)?;
+            println!("removed {} {}", e.id, e.name);
+        }
+        DiscoverOp::Graph { json } => {
+            let g = ontology::graph(&store)?;
+            if json {
+                println!("{}", serde_json::to_string(&g)?);
+                return Ok(());
+            }
+            let name = |id: &str| {
+                g.nodes
+                    .iter()
+                    .find(|e| e.id == id)
+                    .map_or(id.to_string(), |e| e.name.clone())
+            };
+            for e in &g.nodes {
+                println!(
+                    "{}  {:<13} {:<8} {}  {}",
+                    e.id,
+                    e.kind,
+                    e.source,
+                    e.name,
+                    e.tags.join(",")
+                );
+            }
+            for r in &g.edges {
+                println!(
+                    "{} {} {}  [{}] {}",
+                    name(&r.src),
+                    r.rel,
+                    name(&r.dst),
+                    r.source,
+                    r.evidence
+                );
+            }
+            for gr in &g.groups {
+                println!(
+                    "group {}  {} members  inputs: {}",
+                    gr.id,
+                    gr.members.len(),
+                    gr.inputs.join(" ")
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 fn scope_cmd(op: ScopeOp) -> Result<()> {
@@ -690,7 +836,9 @@ fn real_main() -> Result<()> {
             println!("tla2tools {} at {}", tlc::TLA2TOOLS_VERSION, jar.display());
             Ok(())
         }
+        Cmd::Discover { op: Some(op), .. } => discover_op(op),
         Cmd::Discover {
+            op: None,
             scopes,
             due,
             dry_run,

@@ -136,6 +136,29 @@ CREATE TABLE IF NOT EXISTS feedback (
   created TEXT NOT NULL,
   UNIQUE (scan, finding)
 );
+-- Discovery as an ontology (crate::ontology): typed, tagged entities and the relations
+-- between them, each with the source that asserted it and the evidence.
+CREATE TABLE IF NOT EXISTS entities (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,            -- repository | host | domain | url | cloud-account | service | person | org | …
+  name TEXT NOT NULL,
+  source TEXT NOT NULL,          -- discovery source or agent: local | github | network | aws | agent | …
+  key TEXT NOT NULL,             -- canonical identity; equal keys of one type are the same thing
+  input TEXT,                    -- the scan input this entity stands for, if any
+  tags TEXT NOT NULL DEFAULT '[]',
+  draft TEXT,                    -- the discovery draft it mirrors (kept in step with drafts)
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS relations (
+  src TEXT NOT NULL,
+  rel TEXT NOT NULL,             -- hosts | owns | deploys-to | same-as | …
+  dst TEXT NOT NULL,
+  source TEXT NOT NULL,
+  evidence TEXT NOT NULL,
+  created TEXT NOT NULL,
+  PRIMARY KEY (src, rel, dst)
+);
 CREATE TABLE IF NOT EXISTS profile_health (
   profile TEXT PRIMARY KEY,
   fails INTEGER NOT NULL DEFAULT 0,
@@ -334,7 +357,7 @@ impl Store {
         Self::open(&home().join("parsentry.db"))
     }
 
-    fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 

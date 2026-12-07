@@ -142,6 +142,28 @@ through `gh`, one GET per URL) and records candidates; `parsentry discover --jso
 Scanning a candidate is active: confirm with the user which candidates to scan, then run
 `parsentry scan` with the candidate's inputs.
 
+### Discovery ontology
+
+What discovery finds is a graph of typed, tagged entities and relations with evidence. Candidates
+are mirrored in on their own (a repository with its owning org, a URL with its domain); add what
+discovery cannot see — cloud accounts, services, hosts, people — from what you can read with the
+user's tools (for AWS, the read-only CLI the user already has). Never write credentials or account
+secrets into names, tags or evidence.
+
+```bash
+parsentry discover add --type cloud-account --name <account-id> --source aws --tag prod   # prints the id
+parsentry discover add --type service --name <name> --source aws --input url:https://…    # --input: scannable
+parsentry discover link <service-id> deploys-to <account-id> --evidence "<record that shows it>"
+parsentry discover tag <id> pci            # --remove to drop a tag
+parsentry discover graph --json            # nodes, edges, groups (same-as / component / tag) with inputs
+```
+
+Types: repository, host, domain, url, cloud-account, service, person, org. Relations: hosts, owns,
+deploys-to, same-as (others are allowed; lowercase). Entities of one type with the same canonical key
+(a GitHub repository and its clone, one domain from two sources) are joined by a derived `same-as`;
+you do not link them. Each group in `graph --json` carries the `inputs` to scan it (one per identity,
+a local clone before its remote): confirm the range with the user, then `parsentry scan <inputs…>`.
+
 ## Unattended runs
 
 `parsentry scan --harness <inputs…>` drives the local harness pool (claude / codex on PATH, or
