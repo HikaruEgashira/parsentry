@@ -252,6 +252,7 @@ pass: "合格",
 "verify": "決定的な検査",
 "conformance": "適合性レビュー",
 "translate": "翻訳",
+"audit": "監査",
 "Japanese": "日本語",
 "status": "状態",
 "Logs": "ログ",
@@ -383,6 +384,8 @@ let lang: "en" | "ja" = (() => {
   return navigator.language.startsWith("ja") ? "ja" : "en";
 })();
 document.documentElement.lang = lang;
+/** `t` under another name, for scopes where `t` is a task. */
+const tr = (s: string): string => t(s);
 function t(s: string): string {
   return lang === "ja" ? (JA[s] ?? s) : s;
 }
@@ -1030,7 +1033,7 @@ async function scanPage(id: string) {
           ...(n.kind === "task" ? { onclick: () => openSession(n.label) } : n.kind === "asset" ? { onclick: () => ((assetMode = "table"), render()) } : {}),
         },
         h("span", { class: "pk" }, t(n.kind)),
-        h("span", { class: "pl" }, n.kind === "phase" ? t(n.label) : n.label),
+        h("span", { class: "pl" }, n.kind === "phase" || (n.kind === "task" && n.label === "audit") ? t(n.label) : n.label),
         meta ? h("span", { class: "sub" }, meta) : "",
         n.task && n.kind !== "task" ? h("span", { class: "sub mono" }, n.task) : "",
       );
@@ -1156,7 +1159,7 @@ async function scanPage(id: string) {
         return h(
           "button",
           { class: t.id === session ? "on" : "", onclick: () => ((session = t.id), render()) },
-          h("span", {}, chip(t.id), " ", h("span", { class: "sub" }, t.phase)),
+          h("span", {}, chip(t.id === "audit" ? tr("audit") : t.id), " ", h("span", { class: "sub" }, tr(t.phase))),
           h("span", {}, t.state ? badge(t.state) : null, runs.length ? h("span", { class: "sub" }, ` ${runs.length}×`) : null),
         );
       }),
