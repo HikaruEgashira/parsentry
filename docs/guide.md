@@ -262,7 +262,18 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "21" }
-      - run: cargo install parsentry --locked
+      - name: Install parsentry and CUE
+        env: { PARSENTRY_VERSION: v4.4.0, CUE_VERSION: v0.17.1 }
+        run: |
+          mkdir -p "$HOME/.local/bin" && cd "$RUNNER_TEMP"
+          base=https://github.com/HikaruEgashira/parsentry/releases/download/$PARSENTRY_VERSION
+          curl -fsSLO "$base/parsentry-x86_64-unknown-linux-gnu.tar.gz" -O "$base/SHA256SUMS"
+          sha256sum -c --ignore-missing SHA256SUMS
+          tar -xzf parsentry-x86_64-unknown-linux-gnu.tar.gz -C "$HOME/.local/bin" parsentry
+          curl -fsSL -o cue.tgz "https://github.com/cue-lang/cue/releases/download/$CUE_VERSION/cue_${CUE_VERSION}_linux_amd64.tar.gz"
+          echo "a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369  cue.tgz" | sha256sum -c -
+          tar -xzf cue.tgz -C "$HOME/.local/bin" cue
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Evaluate
         env:
           PARSENTRY_HOME: ${{ runner.temp }}/parsentry
@@ -438,6 +449,15 @@ workflow. The design's hotfix path lets a maintainer deploy without checks, and 
 ```bash
 cargo install parsentry        # or: mise use -g github:HikaruEgashira/parsentry
 ```
+
+Each [release](https://github.com/HikaruEgashira/parsentry/releases) carries single binaries,
+`parsentry-<target>.tar.gz`, for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and
+`aarch64-apple-darwin`, and their `SHA256SUMS` (from v4.4.0). Schema validation is tested with CUE v0.17.1:
+
+| CUE asset | sha256 |
+|---|---|
+| `cue_v0.17.1_linux_amd64.tar.gz` | `a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369` |
+| `cue_v0.17.1_linux_arm64.tar.gz` | `0d729be30d52c952ca38fc9dcb692caa09d8463fa0b64df5781312779183fbcd` |
 
 ## License
 
