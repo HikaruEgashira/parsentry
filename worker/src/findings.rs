@@ -592,11 +592,17 @@ pub fn evaluate(
             let defined = trace.map(|t| t.checks.as_slice()).unwrap_or_default();
             let done: Vec<&crate::verify::Outcome> =
                 checks.iter().filter(|o| o.requirement == q.id).collect();
-            let not_run: Vec<&str> = defined
+            let mut not_run: Vec<String> = defined
                 .iter()
                 .filter(|c| !done.iter().any(|o| o.check == c.id))
-                .map(|c| c.id.as_str())
+                .map(|c| c.id.clone())
                 .collect();
+            // A check its definition let skip (`if_no_token: skip`) is Not Run, with its reason.
+            not_run.extend(
+                done.iter()
+                    .filter(|o| o.status == Status::NotRun)
+                    .map(|o| format!("{} ({})", o.check, o.detail)),
+            );
             let review: Vec<String> = done
                 .iter()
                 .filter(|o| o.status == Status::NeedsReview)
@@ -812,6 +818,10 @@ mod tests {
         let r = eval(&[o("kms", Status::Failed), o("audit", Status::NeedsReview)]);
         assert_eq!(r.result, "Failed");
         assert_eq!(eval(&[o("kms", Status::Passed)]).result, "Not Run");
+        // A check skipped for want of a token is Not Run, with the reason.
+        let r = eval(&[o("kms", Status::NotRun), o("audit", Status::Passed)]);
+        assert_eq!(r.result, "Not Run");
+        assert_eq!(r.reasons, ["checks not run: kms (kms detail)"]);
         // Without TLC, a requirement backed only by checks is still decided.
         let mut down = run(Expect::Pass, Outcome::Unavailable, None);
         down.result.outcome = Outcome::Unavailable;
