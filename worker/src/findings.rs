@@ -700,6 +700,7 @@ pub fn known_list(findings: &[Finding]) -> Vec<serde_json::Value> {
                 "requirement": r,
                 "property": f.spec.as_ref().and_then(|s| s.property.clone()),
                 "module": f.spec.as_ref().map(|s| s.module.clone()),
+                "config": f.spec.as_ref().map(|s| s.config.clone()),
                 "ref": k.reference,
                 "until": k.until,
                 "expired": k.expired,
@@ -711,11 +712,13 @@ pub fn known_list(findings: &[Finding]) -> Vec<serde_json::Value> {
         (
             a["requirement"].as_str(),
             a["property"].as_str(),
+            a["config"].as_str(),
             a["finding"].as_str(),
         )
             .cmp(&(
                 b["requirement"].as_str(),
                 b["property"].as_str(),
+                b["config"].as_str(),
                 b["finding"].as_str(),
             ))
     });
@@ -1065,6 +1068,7 @@ mod tests {
         assert_eq!(rows[0]["requirement"], "R1");
         assert_eq!(rows[0]["property"], "NoBypass");
         assert_eq!(rows[0]["expired"], true);
+        assert!(rows[0]["config"].is_string());
     }
 
     #[test]

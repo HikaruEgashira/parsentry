@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.6.1] - 2026-12-07
+
+### 🐛 Fixes
+- Known violations (report and `results --json`) name the model config, so two models violating the same
+  property are told apart.
+
 ## [4.6.0] - 2026-12-07
 
 ### ✨ Features

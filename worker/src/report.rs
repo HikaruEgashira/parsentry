@@ -518,13 +518,14 @@ fn markdown_en(
     let known = crate::findings::known_list(findings);
     if !known.is_empty() {
         // Listed every run, so a passing gate does not hide what is still known to be broken.
-        s += "\n## Known violations\n\n| Requirement | Property | Ref | Until | Expired |\n|---|---|---|---|---|\n";
+        s += "\n## Known violations\n\n| Requirement | Property | Model | Ref | Until | Expired |\n|---|---|---|---|---|---|\n";
         let t = |v: &serde_json::Value| v.as_str().map(cell).unwrap_or_else(|| "—".into());
         for k in &known {
             s += &format!(
-                "| {} | {} | {} | {} | {} |\n",
+                "| {} | {} | {} | {} | {} | {} |\n",
                 t(&k["requirement"]),
                 t(&k["property"]),
+                t(&k["config"]),
                 t(&k["ref"]),
                 t(&k["until"]),
                 if k["expired"] == true { "yes" } else { "no" }
