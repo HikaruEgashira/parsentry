@@ -92,6 +92,50 @@ impl Scan {
     fn p(&self, rel: &str) -> PathBuf {
         self.workdir.join(rel)
     }
+    /// A new work directory starts from the latest complete scan of the same targets (the
+    /// frameworks may differ): its model and findings become `previous/`, the baseline.
+    fn seed_from_past(&self) -> Result<()> {
+        let Some(store) = &self.events.store else {
+            return Ok(());
+        };
+        let targets = |inputs: &[String]| -> Vec<String> {
+            let mut v: Vec<String> = inputs
+                .iter()
+                .filter(|i| !i.starts_with("framework:"))
+                .cloned()
+                .collect();
+            v.sort();
+            v
+        };
+        let ours = targets(&self.inputs);
+        if ours.is_empty() {
+            return Ok(());
+        }
+        let here = self.workdir.canonicalize().unwrap_or(self.workdir.clone());
+        for (id, workdir, inputs, status, ..) in store.scans()? {
+            let wd = PathBuf::from(&workdir);
+            if status != "complete" || wd.canonicalize().ok().as_ref() == Some(&here) {
+                continue;
+            }
+            let theirs: Vec<String> = serde_json::from_str(&inputs).unwrap_or_default();
+            let model = wd.join("model");
+            if targets(&theirs) != ours || !model.join("threat-model.json").is_file() {
+                continue;
+            }
+            let prev = self.p("previous");
+            copy_dir(&model, &prev.join("model"))?;
+            if wd.join("findings.json").is_file() {
+                std::fs::copy(wd.join("findings.json"), prev.join("findings.json"))?;
+            }
+            self.events.emit(
+                "phase",
+                serde_json::json!({ "phase": "model-diff", "seeded_from": id }),
+            );
+            break;
+        }
+        Ok(())
+    }
+
     fn model_dir(&self) -> PathBuf {
         self.p("model")
     }
@@ -178,6 +222,9 @@ impl Scan {
             // ---- model -------------------------------------------------------
             let model_path = self.model_dir().join("threat-model.json");
             let accepted = read(&self.p("model.key"));
+            if accepted.is_none() && !self.p("previous").exists() {
+                self.seed_from_past()?;
+            }
             if accepted.is_some()
                 && accepted.as_deref() != Some(&corpus_key)
                 && read(&self.p("model.pending_key")).as_deref() != Some(&corpus_key)

@@ -119,6 +119,10 @@ usual field and the same text in Japanese in a `ja` object beside it (`ja.summar
 writes `report.en.md`, `report.ja.md` and `audit-report.{en,ja}.html`; `report.md` is in the
 user's language.
 
+A scan whose work directory is new starts from the latest complete scan of the same targets
+(frameworks may differ): its model is the baseline to update, so re-scan with added frameworks
+instead of starting over.
+
 To read results later from the terminal: `parsentry scans` lists scans, and
 `parsentry results [<scan id>|<workdir>|latest] [--level error] [--rule <rule>] [--lang ja] [--json]`
 prints the evaluation per requirement and the findings (`--json` for tools: one object with the
