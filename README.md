@@ -36,6 +36,8 @@ https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKI
 - The code is specified too
 - Every asset answers for itself
 - Any input, any framework
+- Discovery is passive, a scan is active only within its scope — safe to verify the real system, even over the internet
+- Discovery reaches what the connected MCP servers know, on its own
 - It improves itself
 - At scale, on your machine
 
