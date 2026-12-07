@@ -165,6 +165,25 @@ test("the sandbox page streams every scan's guard rows with bytes", async () => 
   }
 });
 
+test("active targets are opt-in: the start request's selection is stored with the scan", async () => {
+  const post = (body: unknown) => fetch(`${base}/api/scans`, { method: "POST", headers: { ...H, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const inputs = [join(root, "examples/release-pipeline")];
+  expect((await post({ inputs, active: [{ target: "status.example.com", level: "write" }] })).status).toBe(400);
+  expect((await post({ inputs, active: [{ target: "-x.example.com", level: "read" }] })).status).toBe(400);
+  expect((await post({ inputs: [...inputs, "active:read:status.example.com"] })).status).toBe(400);
+  const r = await post({ inputs, active: [{ target: "status.example.com", level: "read" }, { target: "*.api.example.org", level: "probe-unauth" }] });
+  expect(r.status).toBe(202);
+  const { id } = await r.json();
+  const d = await waitDone(id);
+  expect(d.scan.inputs).toContain("active:read:status.example.com");
+  expect(d.scan.inputs).toContain("active:probe-unauth:*.api.example.org");
+  const sel = await Bun.file(join(d.scan.workdir, "active.json")).json();
+  expect(sel.targets).toEqual([
+    { target: "status.example.com", level: "read" },
+    { target: "*.api.example.org", level: "probe-unauth" },
+  ]);
+});
+
 test("uploaded files are scanned", async () => {
   const fd = new FormData();
   for (const rel of ["docs/controls.md", "docs/design.md", "ci/deploy.yml"]) {

@@ -83,6 +83,8 @@ the work directory other than the ones a prompt tells you to write.
 People follow a scan live on the web screen. Every prompt the scan writes ends with a
 "Broadcast and exploration path" section; you and each subagent follow it:
 
+- `parsentry probe [--expect-refusal] <GET|HEAD|OPTIONS> <url>` — only when the prompt lists targets selected for active
+  verification; one request through parsentry, cited as `PROBE <METHOD> <url> → <status>`. Never reach targets otherwise.
 - `parsentry broadcast --scan <workdir> --kind intent|fact|decision|hint|question "<one line>"`
   when you decide what to examine next, establish a fact (cite `file:line`), reach a verdict,
   or leave a lead.
