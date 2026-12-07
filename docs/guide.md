@@ -216,11 +216,12 @@ and a model an agent wrote from untrusted inputs is refused if it carries any.
 For `run`, artifact names match by prefix (`evidence-` finds `evidence-<run_id>-<attempt>`; an exact
 name still matches) and expired artifacts do not count. `evidence` downloads the artifact (`gh run
 download`) and reads `field` (`a.b` reaches into objects) of the JSON `file`; the check passes only if the
-value is one of `pass` — a successful run with a failing or missing evidence is Failed. With
+value is one of `pass`. Only an artifact made in the judged attempt counts (created after it started),
+so a rerun is not passed by an earlier attempt's evidence — a successful run with a failing or missing evidence is Failed. With
 `"if_no_token": "skip"`, a run check is Not Run (with the reason) when neither `GH_TOKEN` nor
 `GITHUB_TOKEN` is set, instead of failing; a result handed in through `--check-results` still decides it.
-A requirement with a Not Run check is Not Run, as under `--no-agent` when deterministic evidence is
-missing; it is never Passed.
+A requirement with a Not Run check is never Passed: it is Not Run, as under `--no-agent` when
+deterministic evidence is missing, unless an error makes it Failed.
 
 A check id is unique within the model, except that the same check (same id and definition) may back
 several requirements: it runs once and its result counts for each. The same id with a different

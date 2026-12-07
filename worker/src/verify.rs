@@ -543,7 +543,7 @@ fn gh_run(
     let mut cmd = gh();
     cmd.args(["run", "list", "-R", repo, "--workflow", workflow])
         .args(["--status", "completed", "--limit", "1"])
-        .args(["--json", "conclusion,updatedAt,url,databaseId"]);
+        .args(["--json", "conclusion,updatedAt,startedAt,url,databaseId"]);
     if let Some(b) = branch {
         cmd.args(["--branch", b]);
     }
@@ -578,38 +578,56 @@ fn gh_run(
         }
     }
     let id = r["databaseId"].as_i64().unwrap_or(0);
-    let mut names: Vec<String> = Vec::new();
+    // (name, created) of the run's unexpired artifacts, newest first.
+    let mut arts: Vec<(String, i64)> = Vec::new();
     if artifact.is_some() || evidence.is_some() {
         let mut cmd = gh();
-        cmd.args(["api", &format!("repos/{repo}/actions/runs/{id}/artifacts")]);
-        let arts: serde_json::Value = match run_with_timeout(cmd, Duration::from_secs(60)) {
-            Ok((Some(0), out)) => serde_json::from_str(out.trim()).unwrap_or_default(),
+        cmd.args(["api", "--paginate"]).arg(format!(
+            "repos/{repo}/actions/runs/{id}/artifacts?per_page=100"
+        ));
+        let out = match run_with_timeout(cmd, Duration::from_secs(120)) {
+            Ok((Some(0), out)) => out,
             Ok((_, out)) => return fail(tail(&out, "gh api artifacts failed"), url),
             Err(e) => return fail(format!("gh could not run: {e:#}"), url),
         };
-        names = arts["artifacts"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter(|x| x["expired"] != serde_json::Value::Bool(true))
-                    .filter_map(|x| x["name"].as_str().map(String::from))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // `--paginate` prints one JSON object per page, back to back.
+        for page in serde_json::Deserializer::from_str(&out).into_iter::<serde_json::Value>() {
+            let Ok(page) = page else { break };
+            for x in page["artifacts"].as_array().into_iter().flatten() {
+                if x["expired"] == serde_json::Value::Bool(true) {
+                    continue;
+                }
+                if let Some(n) = x["name"].as_str() {
+                    let at = x["created_at"].as_str().and_then(parse_rfc3339);
+                    arts.push((n.to_string(), at.unwrap_or(i64::MIN)));
+                }
+            }
+        }
+        arts.sort_by_key(|a| std::cmp::Reverse(a.1));
     }
     // Names are matched by prefix: `evidence-` finds `evidence-<run_id>-<attempt>`.
-    let find = |prefix: &str| names.iter().find(|n| n.starts_with(prefix)).cloned();
+    let find = |prefix: &str, since: i64| {
+        arts.iter()
+            .find(|(n, at)| n.starts_with(prefix) && *at >= since)
+            .map(|(n, _)| n.clone())
+    };
     if let Some(name) = artifact
-        && find(name).is_none()
+        && find(name, i64::MIN).is_none()
     {
         return fail(format!("the run holds no unexpired artifact {name}"), url);
     }
     let mut detail = format!("the latest run succeeded {}h ago", age.max(0) / 3600);
     if let Some(ev) = evidence {
-        let Some(name) = find(&ev.artifact) else {
+        // Only the judged attempt's evidence counts: an artifact of an earlier attempt of the
+        // same run was made before this attempt started.
+        let since = r["startedAt"]
+            .as_str()
+            .and_then(parse_rfc3339)
+            .unwrap_or(i64::MIN);
+        let Some(name) = find(&ev.artifact, since) else {
             return fail(
                 format!(
-                    "the run holds no unexpired evidence artifact {}",
+                    "the latest attempt holds no unexpired evidence artifact {}",
                     ev.artifact
                 ),
                 url,
@@ -1000,7 +1018,7 @@ mod tests {
             format!(
                 "#!/bin/sh\ncase \"$1 $2\" in\n\
                  'run list') cat {0}/runs.json ;;\n\
-                 'run download') for a; do dir=$a; done; cp {0}/result.json \"$dir/\" ;;\n\
+                 'run download') for a; do dir=$a; done; echo \"$*\" > {0}/downloaded; cp {0}/result.json \"$dir/\" ;;\n\
                  api*) cat {0}/artifacts.json ;;\nesac\n",
                 d.path().display()
             ),
@@ -1014,13 +1032,18 @@ mod tests {
         let runs = |conclusion: &str, at: &str| {
             std::fs::write(
                 d.path().join("runs.json"),
-                format!(r#"[{{"conclusion":"{conclusion}","updatedAt":"{at}","url":"https://example.test/run/1","databaseId":1}}]"#),
+                format!(r#"[{{"conclusion":"{conclusion}","updatedAt":"{at}","startedAt":"2026-12-07T05:00:00Z","url":"https://example.test/run/1","databaseId":1}}]"#),
             )
             .unwrap()
         };
         std::fs::write(
             d.path().join("artifacts.json"),
-            r#"{"artifacts":[{"name":"evidence-1-1","expired":false},{"name":"old","expired":true}]}"#,
+            // Two pages; evidence-1-1 is from an earlier attempt, evidence-1-2 from the latest.
+            concat!(
+                r#"{"artifacts":[{"name":"evidence-1-1","expired":false,"created_at":"2026-12-06T00:00:00Z"},{"name":"old","expired":true}]}"#,
+                "\n",
+                r#"{"artifacts":[{"name":"evidence-1-2","expired":false,"created_at":"2026-12-07T05:30:00Z"}]}"#,
+            ),
         )
         .unwrap();
         let result = |v: &str| {
@@ -1070,6 +1093,10 @@ mod tests {
         let o = go(rc(None, day, Some("evidence-")));
         assert_eq!(o.status, Status::Passed, "{}", o.detail);
         assert!(o.detail.contains("summary.status = clean"));
+        let got = std::fs::read_to_string(d.path().join("downloaded")).unwrap();
+        assert!(got.contains("-n evidence-1-2 "), "{got}");
+        let o = go(rc(None, day, Some("evidence-1-1")));
+        assert!(o.detail.contains("latest attempt holds no"), "{}", o.detail);
         result("drifted");
         let o = go(rc(None, day, Some("evidence-")));
         assert_eq!(o.status, Status::Failed);
