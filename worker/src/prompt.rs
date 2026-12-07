@@ -391,8 +391,8 @@ pub fn asset_review(
 For each asset below and each requirement listed under it, decide from the code whether the asset \
 **complies**, **violates** or the inputs do not let you tell (**unknown**). Trace the data: what each \
 endpoint accepts, stores, returns and forwards; which columns a table keeps and for how long; who can \
-read it. A violation needs concrete evidence (the artifact and line, and what happens). Use unknown \
-rather than guessing.\n\n## Assets\n\n"
+read it. Open each asset's code before deciding; every verdict, **complies** included, cites the artifact \
+and line you read and what it does. A verdict without such evidence is unknown, not complies.\n\n## Assets\n\n"
     );
     for (a, reqs) in items {
         let pd = if a.personal_data.handles {

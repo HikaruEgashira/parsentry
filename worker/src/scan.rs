@@ -58,6 +58,9 @@ pub enum Step {
     Complete(Summary),
 }
 
+/// Assets per asset-review task.
+const ASSET_BATCH: usize = 10;
+
 #[derive(Debug, Clone)]
 pub struct Task {
     pub id: String,
@@ -447,66 +450,97 @@ impl Scan {
         // Asset reviews: per service, does each asset comply with each requirement
         // that applies to it? Runs in the same parallel round as conformance.
         let mut asset_reviews: Vec<AssetReview> = Vec::new();
+        // Model checking decides where to explore: only requirements the design checks did not
+        // settle (violated, needs review, not run) send their assets to the agents.
+        let explore: std::collections::HashSet<String> = {
+            let tlc = findings::from_checks(&model, &check.runs);
+            findings::evaluate(&model, &check.runs, &tlc, &outcomes)
+                .into_iter()
+                .filter(|r| r.result != "Passed")
+                .map(|r| r.requirement)
+                .collect()
+        };
         if let Some(inv) = &inventory {
             for (group, assets) in inv.groups() {
                 let items: Vec<(&inventory::Asset, Vec<&crate::model::Requirement>)> = assets
                     .iter()
-                    .map(|a| (*a, inventory::applicable(&model, a)))
+                    .map(|a| {
+                        let mut r = inventory::applicable(&model, a);
+                        r.retain(|q| explore.contains(&q.id));
+                        (*a, r)
+                    })
                     .filter(|(_, r)| !r.is_empty())
                     .collect();
                 if items.is_empty() {
                     continue;
                 }
-                let dir = self.p(&format!("assets/{}", sanitize(&group)));
-                std::fs::create_dir_all(&dir)?;
-                let locs: Vec<&str> = items
-                    .iter()
-                    .filter_map(|(a, _)| a.location.as_ref().map(|l| l.artifact.as_str()))
-                    .collect();
-                let k = key_of(
-                    std::iter::once(serde_json::to_string(
-                        &items
-                            .iter()
-                            .map(|(a, r)| {
-                                (a, r.iter().map(|x| (&x.id, &x.text)).collect::<Vec<_>>())
-                            })
-                            .collect::<Vec<_>>(),
-                    )?)
-                    .chain(
-                        corpus
-                            .iter()
-                            .filter(|a| locs.contains(&a.id.as_str()))
-                            .map(|a| a.sha256.clone()),
-                    ),
-                );
-                let result = dir.join("result.json");
-                let done = read(&dir.join("prompt.key")).as_deref() == Some(&k)
-                    && read(&result)
-                        .and_then(|s| serde_json::from_str::<AssetReview>(&s).ok())
-                        .is_some()
-                    && newer(&result, &dir.join("prompt.md"));
-                if done {
-                    asset_reviews.push(serde_json::from_str(&read(&result).unwrap())?);
-                    continue;
-                }
-                let paths: Vec<(String, String)> = corpus
-                    .iter()
-                    .filter(|a| locs.contains(&a.id.as_str()))
-                    .map(|a| (a.id.clone(), a.path.display().to_string()))
-                    .collect();
-                let text = prompt::asset_review(&group, &items, &paths, &result) + &self.extra();
-                std::fs::write(dir.join("prompt.md"), &text)?;
-                std::fs::write(dir.join("prompt.key"), &k)?;
-                let _ = std::fs::remove_file(&result);
-                pending.push(Task {
-                    id: format!("assets-{}", sanitize(&group)),
-                    prompt: text,
-                    file: dir.join("prompt.md"),
+                // Small batches, kept together by defining file: each task can open every
+                // asset's code, and the batches run in parallel.
+                let mut items = items;
+                items.sort_by(|(a, _), (b, _)| {
+                    let at = |x: &inventory::Asset| x.location.as_ref().map(|l| l.artifact.clone());
+                    at(a).cmp(&at(b)).then_with(|| a.id.cmp(&b.id))
                 });
+                let batches: Vec<_> = items.chunks(ASSET_BATCH).collect();
+                for (n, items) in batches.iter().enumerate() {
+                    let group = if batches.len() > 1 {
+                        format!("{group}-{:02}", n + 1)
+                    } else {
+                        group.clone()
+                    };
+                    let dir = self.p(&format!("assets/{}", sanitize(&group)));
+                    std::fs::create_dir_all(&dir)?;
+                    let locs: Vec<&str> = items
+                        .iter()
+                        .filter_map(|(a, _)| a.location.as_ref().map(|l| l.artifact.as_str()))
+                        .collect();
+                    let k = key_of(
+                        std::iter::once(serde_json::to_string(
+                            &items
+                                .iter()
+                                .map(|(a, r)| {
+                                    (a, r.iter().map(|x| (&x.id, &x.text)).collect::<Vec<_>>())
+                                })
+                                .collect::<Vec<_>>(),
+                        )?)
+                        .chain(
+                            corpus
+                                .iter()
+                                .filter(|a| locs.contains(&a.id.as_str()))
+                                .map(|a| a.sha256.clone()),
+                        ),
+                    );
+                    let result = dir.join("result.json");
+                    let done = read(&dir.join("prompt.key")).as_deref() == Some(&k)
+                        && read(&result)
+                            .and_then(|s| serde_json::from_str::<AssetReview>(&s).ok())
+                            .is_some()
+                        && newer(&result, &dir.join("prompt.md"));
+                    if done {
+                        asset_reviews.push(serde_json::from_str(&read(&result).unwrap())?);
+                        continue;
+                    }
+                    let paths: Vec<(String, String)> = corpus
+                        .iter()
+                        .filter(|a| locs.contains(&a.id.as_str()))
+                        .map(|a| (a.id.clone(), a.path.display().to_string()))
+                        .collect();
+                    let text = prompt::asset_review(&group, items, &paths, &result) + &self.extra();
+                    std::fs::write(dir.join("prompt.md"), &text)?;
+                    std::fs::write(dir.join("prompt.key"), &k)?;
+                    let _ = std::fs::remove_file(&result);
+                    pending.push(Task {
+                        id: format!("assets-{}", sanitize(&group)),
+                        prompt: text,
+                        file: dir.join("prompt.md"),
+                    });
+                }
             }
         }
         if !pending.is_empty() {
-            self.events.emit("phase", serde_json::json!({ "phase": "conformance", "pending": pending.iter().map(|t| &t.id).collect::<Vec<_>>() }));
+            let mut explore: Vec<&String> = explore.iter().collect();
+            explore.sort();
+            self.events.emit("phase", serde_json::json!({ "phase": "conformance", "pending": pending.iter().map(|t| &t.id).collect::<Vec<_>>(), "explore": explore }));
             return Ok(Step::Agent {
                 phase: "conformance",
                 prompts: pending,

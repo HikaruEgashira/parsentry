@@ -981,8 +981,9 @@ async function scanPage(id: string) {
       const worst = rows.map((r) => r.result).sort((x, y) => (rank.indexOf(x) + 99) % 99 - ((rank.indexOf(y) + 99) % 99))[0] ?? "";
       nodes.push({ id, kind: "asset", label: `${g} (${rows.length})`, state: worst, task: null, note: [kinds.join(", "), ...rows.slice(0, 20).map((r) => r.asset.name), rows.length > 20 ? "…" : ""].filter(Boolean).join("\n"), ts: "" });
       if (inv) assetEdges.push({ src: inv.id, dst: id, rel: "found" });
-      const evalTask = nodes.find((n) => n.kind === "task" && rows[0].asset.service && n.label === `assets-${rows[0].asset.service}`);
-      if (evalTask) assetEdges.push({ src: id, dst: evalTask.id, rel: "evaluated" });
+      // Its review tasks: assets-<service>, or assets-<service>-NN when batched.
+      const svc = rows[0].asset.service;
+      for (const n of nodes) if (svc && n.kind === "task" && (n.label === `assets-${svc}` || new RegExp(`^assets-${svc.replace(/[^\w-]/g, "_")}-\\d+$`).test(n.label))) assetEdges.push({ src: id, dst: n.id, rel: "evaluated" });
     }
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const edges = [...(d.path?.edges ?? []), ...assetEdges].filter((e) => byId.has(e.src) && byId.has(e.dst));
