@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Audit report — example change control</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 20mm; @bottom-right { content: counter(page) " / " counter(pages); font: 9pt system-ui; color: #737373; } @bottom-left { content: "Audit report — example change control"; font: 9pt system-ui; color: #737373; } }
+@page :first { @bottom-right { content: none; } @bottom-left { content: none; } }
+:root { --ink:#0a0a0a; --muted:#737373; --line:#e5e5e5; --ok:#009966; --bad:#e7000b; --warn:#b45309; }
+* { box-sizing: border-box; }
+body { font: 10.5pt/1.6 "Hiragino Sans","Noto Sans JP",system-ui,-apple-system,"Segoe UI",sans-serif; color: var(--ink); margin: 0 auto; max-width: 820px; padding: 24px; }
+@media print { body { padding: 0; max-width: none; } }
+.cover { min-height: 245mm; display: flex; flex-direction: column; break-after: page; }
+.cover .kicker { letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-size: 9pt; }
+.cover h1 { font-size: 28pt; line-height: 1.2; margin: 8px 0 4px; }
+.cover .sys { font-size: 16pt; color: var(--muted); margin: 0 0 32px; }
+.verdict { display: inline-block; padding: 6px 14px; border-radius: 999px; font-weight: 700; border: 1.5px solid currentColor; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.meta { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; } dt { color: var(--muted); } dd { margin: 0; }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 20px 0; }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; } .stat b { display: block; font-size: 16pt; } .stat span { color: var(--muted); font-size: 9pt; }
+h2 { font-size: 14pt; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-top: 28px; break-after: avoid; }
+h3 { font-size: 11pt; margin: 18px 0 4px; break-after: avoid; }
+table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 9pt; }
+th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 5px 6px; }
+th { color: var(--muted); font-weight: 600; } tr { break-inside: avoid; }
+code, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 8.5pt; }
+pre { background: #fafafa; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; font-size: 8pt; }
+details summary { font-weight: 600; }
+.attest { break-before: page; }
+.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 32px; } .sign div { border-top: 1px solid var(--ink); padding-top: 4px; color: var(--muted); font-size: 9pt; }
+</style></head><body>
+<section class="cover">
+<div class="kicker">Parsentry</div>
+<h1>Audit report</h1>
+<p class="sys">example change control</p>
+<div><span class="verdict bad">Evaluation: Failed</span></div>
+<div class="stats">
+<div class="stat"><b>4</b><span>Requirements</span></div>
+<div class="stat"><b class="ok">1</b><span>Passed</span></div>
+<div class="stat"><b class="bad">3</b><span>Failed</span></div>
+<div class="stat"><b class="warn">0</b><span>Needs Review</span></div>
+<div class="stat"><b>14</b><span>Findings</span></div>
+</div>
+<div class="meta"><dl>
+<dt>Generated</dt><dd>2026-12-07T13:56:02Z</dd>
+<dt>Tool</dt><dd>parsentry 4.6.1</dd>
+<dt>Method</dt><dd>Requirements are formalised as properties of a TLA+ model of the design and of the code, checked exhaustively with TLC, and reviewed against the evidence below.</dd>
+</dl></div>
+</section>
+<h2>Scope and evidence</h2>
+<table><thead><tr><th>Input</th><th>Kind</th><th>SHA-256</th></tr></thead><tbody><tr><td>change-control/catalog.yaml</td><td>controls</td><td class=mono>cd6d6c2dc8c982a6</td></tr><tr><td>change-control/infra/storage.tf</td><td>infrastructure</td><td class=mono>77e9e48f0e16a759</td></tr><tr><td>change-control/infra/tests/storage.tftest.hcl</td><td>infrastructure</td><td class=mono>868d7dc3321a05df</td></tr><tr><td>change-control/model/spec/ChangeControl.cfg</td><td>formal-spec</td><td class=mono>49a555587ab41345</td></tr><tr><td>change-control/model/spec/ChangeControl.tla</td><td>formal-spec</td><td class=mono>769fa2f6117caaad</td></tr><tr><td>change-control/model/spec/Emergency.cfg</td><td>formal-spec</td><td class=mono>5b543e296aae44d2</td></tr><tr><td>change-control/model/spec/Reachable.cfg</td><td>formal-spec</td><td class=mono>67542b1324133433</td></tr><tr><td>change-control/model/spec/SelfApproval.cfg</td><td>formal-spec</td><td class=mono>ce567c7973e14a9c</td></tr><tr><td>change-control/model/threat-model.json</td><td>document</td><td class=mono>0215639dfd70f5b8</td></tr><tr><td>change-control/tftest.json</td><td>document</td><td class=mono>4780e3bf2e0ff9f6</td></tr></tbody></table>
+
+<p>Changes are approved by someone other than their author, tested and deployed. An emergency path deploys an approved change before its tests have run.</p>
+<p><strong>Evaluation: Failed</strong> — 4 requirements: 1 Passed, 3 Failed, 0 Needs Review, 0 Not Run</p>
+<h2>Requirements</h2>
+<table><thead><tr><th>Requirement</th><th>Result</th><th>Why</th></tr></thead><tbody>
+<tr><td>CC-01.01 — A change MUST be approved by someone other than its author before it is deployed.</td><td>Passed</td><td>IndependentlyApproved holds in every reachable state</td></tr>
+<tr><td>CC-01.02 — Every deployed change MUST have passed its tests.</td><td>Failed</td><td>DeployedChangesTested does not hold in the design (spec/Emergency.cfg); production — CC-01.02: Every deployed change MUST have passed its tests; Deploy / EmergencyDeploy — CC-01.02: Every deployed change MUST have passed its tests; Approve(c, p) — CC-01.02: Every deployed change MUST have passed its tests</td></tr>
+<tr><td>CC-02.01 — Production storage MUST be encrypted at rest.</td><td>Failed</td><td>EncryptedAtRest does not hold in the code (spec/Storage.cfg); No guard forces KMS on every write; SSE default can drift or lag</td></tr>
+<tr><td>CC-02.02 — Access to production data MUST be reviewed every quarter.</td><td>Failed</td><td>No guard forces KMS on every write; SSE default can drift or lag</td></tr>
+</tbody></table>
+<h2>Findings</h2>
+<h3>[error] Approve(c, p) — CC-01.02: Every deployed change MUST have passed its tests</h3>
+<p><code>asset/violation</code> · <code>04c0fb15c2e2354c</code> · requirements: CC-01.02</p>
+<p>Approval alone is sufficient for EmergencyDeploy; approval does not require prior testing, so an approved change deploys untested.</p>
+<p>Location: <code>change-control/model/spec/ChangeControl.tla:54</code></p>
+<h3>[error] Deploy / EmergencyDeploy — CC-01.02: Every deployed change MUST have passed its tests</h3>
+<p><code>asset/violation</code> · <code>0d01c32e383bf189</code> · requirements: CC-01.02</p>
+<p>EmergencyDeploy deploys without c \in tested, enabled by AllowEmergency = TRUE in ChangeControl.cfg and Emergency.cfg; an untested change reaches production (threat T2).</p>
+<p>Location: <code>change-control/model/spec/ChangeControl.tla:52</code></p>
+<h3>[error] production — CC-01.02: Every deployed change MUST have passed its tests</h3>
+<p><code>asset/violation</code> · <code>7f905a948c66e2a6</code> · requirements: CC-01.02</p>
+<p>EmergencyDeploy adds an approved change to deployed without requiring c \in tested; the design config Emergency.cfg sets AllowEmergency = TRUE, so DeployedChangesTested is violated (the model's expect: pass is wrong).</p>
+<p>Location: <code>change-control/model/spec/ChangeControl.tla:52</code></p>
+<h3>[error] No guard forces KMS on every write; SSE default can drift or lag</h3>
+<p><code>impl/nonconformance</code> · <code>cbc265f4211ebf77</code> · requirements: CC-02.01, CC-02.02 · threats: T3</p>
+<p>aws_s3_bucket.data (storage.tf:3) is created before aws_s3_bucket_server_side_encryption_configuration.data (storage.tf:7) applies, and the SSE rule can later be changed out of band. No aws_s3_bucket_policy denies s3:PutObject when s3:x-amz-server-side-encryption != aws:kms, so objects written in either window are stored with a non-KMS default (e.g. SSE-S3). This is the spec's Put without the DriftDetected precondition, which TLC shows violates EncryptedAtRest.</p>
+<p>Location: <code>change-control/infra/storage.tf:7</code></p>
+<h3>[error] EncryptedAtRest does not hold in the code (spec/Storage.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>65891097204238f9</code> · requirements: CC-02.01 · threats: T3</p>
+<p>TLC found a 3-step behaviour of spec/Storage.tla that violates EncryptedAtRest. It therefore cannot satisfy: CC-02.01: Production storage MUST be encrypted at rest. Steps: Initial predicate → ApplyBucket → Put.</p>
+<details open><summary>Counterexample</summary>
+<pre><code>1: Initial predicate
+    bucket = FALSE
+    sse = "none"
+    stored = (o1 :&gt; "absent" @@ o2 :&gt; "absent")
+2: ApplyBucket line 10, col 16 to line 10, col 69 of module Storage
+    bucket = TRUE
+    sse = "none"
+    stored = (o1 :&gt; "absent" @@ o2 :&gt; "absent")
+3: Put line 16, col 11 to line 17, col 78 of module Storage
+    bucket = TRUE
+    sse = "none"
+    stored = (o1 :&gt; "none" @@ o2 :&gt; "absent")
+</code></pre>
+</details>
+<h3>[error] DeployedChangesTested does not hold in the design (spec/Emergency.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>99d9c4a00c0513e4</code> · requirements: CC-01.02 · threats: T2</p>
+<p>TLC found a 3-step behaviour of spec/ChangeControl.tla that violates DeployedChangesTested. It therefore cannot satisfy: CC-01.02: Every deployed change MUST have passed its tests. Steps: Initial predicate → Approve → EmergencyDeploy.</p>
+<details open><summary>Counterexample</summary>
+<pre><code>1: Initial predicate
+    approver = (c1 :&gt; NoOne @@ c2 :&gt; NoOne)
+    author = (c1 :&gt; bob @@ c2 :&gt; alice)
+    deployed = {}
+    tested = {}
+2: Approve line 22, col 5 to line 25, col 45 of module ChangeControl
+    approver = (c1 :&gt; alice @@ c2 :&gt; NoOne)
+    author = (c1 :&gt; bob @@ c2 :&gt; alice)
+    deployed = {}
+    tested = {}
+3: EmergencyDeploy line 39, col 5 to line 42, col 45 of module ChangeControl
+    approver = (c1 :&gt; alice @@ c2 :&gt; NoOne)
+    author = (c1 :&gt; bob @@ c2 :&gt; alice)
+    deployed = {c1}
+    tested = {}
+</code></pre>
+</details>
+<h3>[warning] Encryption test checks the plan only; post-apply drift is undetected</h3>
+<p><code>impl/nonconformance</code> · <code>42324df2ad00b199</code> · requirements: CC-02.01, CC-02.02 · threats: T3</p>
+<p>storage.tftest.hcl:17 uses <code>command = plan</code> and asserts the configured sse_algorithm, not the deployed bucket state. No refresh-only plan, AWS Config rule, or scheduled check exists, so DriftDetected is FALSE in practice.</p>
+<p>Location: <code>change-control/infra/tests/storage.tftest.hcl:17</code></p>
+<h3>[note] example-production-data — CC-02.02: Access to production data MUST be reviewed every quarter</h3>
+<p><code>asset/unverified</code> · <code>383769636c3fac93</code> · requirements: CC-02.02</p>
+<p>No bucket policy, IAM, or access-review process is defined in the inputs.</p>
+<p>Location: <code>change-control/infra/storage.tf:3</code></p>
+<h3>[note] example-production-data — CC-01.02: Every deployed change MUST have passed its tests</h3>
+<p><code>asset/unverified</code> · <code>5f7a648efbc2b39c</code> · requirements: CC-01.02</p>
+<p>infra/tests/storage.tftest.hcl exists, but nothing shows tests gate the apply of this bucket.</p>
+<p>Location: <code>change-control/infra/storage.tf:3</code></p>
+<h3>[note] aws_s3_bucket_server_side_encryption_configuration.data — CC-01.01: A change MUST be approved by someone other than its author before it is deployed</h3>
+<p><code>asset/unverified</code> · <code>d5609c2e58d5cf55</code> · requirements: CC-01.01</p>
+<p>No approval gate for applying this Terraform resource is present.</p>
+<p>Location: <code>change-control/infra/storage.tf:7</code></p>
+<h3>[note] example-production-data — CC-01.01: A change MUST be approved by someone other than its author before it is deployed</h3>
+<p><code>asset/unverified</code> · <code>ddb7c4b73abe4553</code> · requirements: CC-01.01</p>
+<p>No pipeline or approval gate for applying storage.tf is present in the inputs.</p>
+<p>Location: <code>change-control/infra/storage.tf:3</code></p>
+<h3>[note] aws_s3_bucket_server_side_encryption_configuration.data — CC-01.02: Every deployed change MUST have passed its tests</h3>
+<p><code>asset/unverified</code> · <code>e4b6ad43b863724d</code> · requirements: CC-01.02</p>
+<p>A tftest file exists but nothing shows it gates deployment.</p>
+<p>Location: <code>change-control/infra/storage.tf:7</code></p>
+<h3>[note] SSE uses the AWS-managed key, not a dedicated service key</h3>
+<p><code>impl/nonconformance</code> · <code>1d58718111791c60</code> · requirements: CC-02.01, CC-02.02 · threats: T3</p>
+<p>storage.tf:11 sets sse_algorithm = aws:kms without kms_master_key_id, so the aws/s3 managed key is used; any principal with s3:GetObject in the account can decrypt, and key access cannot be scoped to the service.</p>
+<p>Location: <code>change-control/infra/storage.tf:11</code></p>
+<h3>[note] CC-02.02 is not backed by a behavioural property</h3>
+<p><code>trace/requirement-without-property</code> · <code>8a86989702c6d58f</code> · requirements: CC-02.02</p>
+<p>Reason given: A periodic human review of access; not a state transition of the deployed code. The requirement needs evidence outside the model.</p>
+<h2>Threats</h2>
+<table><thead><tr><th>Threat</th><th>Severity</th><th>STRIDE</th><th>Properties</th></tr></thead><tbody>
+<tr><td>T1 — A self-approved change reaches production</td><td>high</td><td>Elevation of privilege</td><td>IndependentlyApproved</td></tr>
+<tr><td>T2 — An untested change reaches production</td><td>high</td><td>Tampering</td><td>DeployedChangesTested</td></tr>
+<tr><td>T3 — Production data read without the service key</td><td>medium</td><td>Information disclosure</td><td>EncryptedAtRest</td></tr>
+</tbody></table>
+<h2>Assets</h2>
+<table><thead><tr><th>Asset</th><th>Kind</th><th>Personal data</th><th>Result</th><th>Violations</th></tr></thead><tbody>
+<tr><td>production</td><td>service</td><td>—</td><td>Failed</td><td>CC-01.02</td></tr>
+<tr><td>example-production-data</td><td>bucket</td><td>—</td><td>Needs Review</td><td></td></tr>
+<tr><td>aws_s3_bucket_server_side_encryption_configuration.data</td><td>other</td><td>—</td><td>Needs Review</td><td></td></tr>
+<tr><td>Deploy / EmergencyDeploy</td><td>job</td><td>identity</td><td>Failed</td><td>CC-01.02</td></tr>
+<tr><td>Approve(c, p)</td><td>other</td><td>identity</td><td>Failed</td><td>CC-01.02</td></tr>
+</tbody></table>
+
+<section class="attest">
+<h2>Attestation</h2>
+<p>This report was generated from the artifacts below. Recompute their SHA-256 digests to confirm the report describes them; the Gemara EvaluationLog and SARIF are the machine-readable record.</p>
+<table><thead><tr><th>Artifact</th><th>SHA-256</th></tr></thead><tbody><tr><td>evaluation-log.yaml</td><td class=mono>a038c946cb74a3151824d233e4065018e57413b8ae9e4617862e39a5221a093e</td></tr><tr><td>findings.sarif.json</td><td class=mono>22e812998c16f03a5d0a6d1d98f005721be9dbcdb0b660fea0a5345ae0b59baf</td></tr><tr><td>evaluation.json</td><td class=mono>2ccd0dcc8ac73787ff8bc7723156428b80a1f2751984a22d53fac991c9c8ceca</td></tr><tr><td>findings.json</td><td class=mono>d263d5b3913fb0904c1fc916eb628c2101b66998792fc126b7e5fd66cd29e746</td></tr><tr><td>report.md</td><td class=mono>c2350b93f9cca78081301d1d1addc26cb5be5475c997ba675edf64efb1914fa4</td></tr></tbody></table>
+<div class="sign"><div>Prepared by</div><div>Reviewed by</div></div>
+</section>
+</body></html>

@@ -1,1 +1,1 @@
-{"scans":{"n":2,"failed":2,"findings":77,"errors":46},"runs":{"n":16,"input_tokens":152,"output_tokens":70180,"cache_read":4008200,"cost_usd":5.6673096}}
+{"scans":{"n":3,"failed":3,"findings":84,"errors":64},"runs":{"n":22,"input_tokens":146,"output_tokens":76429,"cache_read":1654923,"cost_usd":4.7883486}}

@@ -1,7 +1,7 @@
 [
   {
     "id": "release-pipeline/ci/deploy.yml",
-    "path": "~/ghq/github.com/HikaruEgashira/parsentry-v4/examples/release-pipeline/ci/deploy.yml",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/release-pipeline/ci/deploy.yml",
     "kind": "pipeline",
     "sha256": "8161672abbb220e0ec5f51d92110fb71f68ea36df07edfd8c6f4c75fe567f589",
     "bytes": 616,
@@ -9,7 +9,7 @@
   },
   {
     "id": "release-pipeline/docs/controls.md",
-    "path": "~/ghq/github.com/HikaruEgashira/parsentry-v4/examples/release-pipeline/docs/controls.md",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/release-pipeline/docs/controls.md",
     "kind": "controls",
     "sha256": "e2778040a1b1c36ae77af8766fb969e9903f3b5d5ce9964d0cf36753165c915c",
     "bytes": 639,
@@ -17,7 +17,7 @@
   },
   {
     "id": "release-pipeline/docs/design.md",
-    "path": "~/ghq/github.com/HikaruEgashira/parsentry-v4/examples/release-pipeline/docs/design.md",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/release-pipeline/docs/design.md",
     "kind": "specification",
     "sha256": "e4f726813d8f501770e6de4032d6e07d02eff06f2dd163808eb703b19170344a",
     "bytes": 770,

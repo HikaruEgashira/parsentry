@@ -1,0 +1,26 @@
+[
+  {
+    "id": "privacy-service/db/schema.sql",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/privacy-service/db/schema.sql",
+    "kind": "source",
+    "sha256": "010002971f05bc6af1d15b762449240f03bc8c27c9114d5fe973ae3fd4ef6ac3",
+    "bytes": 503,
+    "format": "sql"
+  },
+  {
+    "id": "privacy-service/privacy-policy.md",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/privacy-service/privacy-policy.md",
+    "kind": "specification",
+    "sha256": "9390e4decfc60f82430d9a8c3f65f505fbd740c6ec498d8fec7c4b7c3dbcbf2c",
+    "bytes": 672,
+    "format": "md"
+  },
+  {
+    "id": "privacy-service/src/app.py",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/privacy-service/src/app.py",
+    "kind": "source",
+    "sha256": "26ca8cff779cb1d8876e2f11aac861eb6699e04962308ce26b8928133c7abc70",
+    "bytes": 1363,
+    "format": "python"
+  }
+]

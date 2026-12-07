@@ -1,0 +1,1 @@
+{"seq":393,"scan":"release-pipeline-bd7eca64d8","task":null,"run":null,"ts":"2026-12-07T13:53:38Z","kind":"phase","tool":null,"tool_use_id":null,"is_error":0,"summary":"phase translate","detail":"{\"phase\":\"translate\",\"strings\":5}"}

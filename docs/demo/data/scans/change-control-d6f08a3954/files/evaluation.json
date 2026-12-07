@@ -1,0 +1,83 @@
+[
+  {
+    "requirement": "CC-01.01",
+    "text": "A change MUST be approved by someone other than its author before it is deployed.",
+    "result": "Passed",
+    "reasons": [
+      "IndependentlyApproved holds in every reachable state"
+    ],
+    "findings": [
+      "ddb7c4b73abe4553",
+      "d5609c2e58d5cf55"
+    ],
+    "text_ja": "変更は、デプロイの前に作成者以外の者が承認しなければならない。",
+    "reasons_ja": [
+      "IndependentlyApproved は到達可能なすべての状態で成立する"
+    ]
+  },
+  {
+    "requirement": "CC-01.02",
+    "text": "Every deployed change MUST have passed its tests.",
+    "result": "Failed",
+    "reasons": [
+      "DeployedChangesTested does not hold in the design (spec/Emergency.cfg)",
+      "production — CC-01.02: Every deployed change MUST have passed its tests",
+      "Deploy / EmergencyDeploy — CC-01.02: Every deployed change MUST have passed its tests",
+      "Approve(c, p) — CC-01.02: Every deployed change MUST have passed its tests"
+    ],
+    "findings": [
+      "99d9c4a00c0513e4",
+      "7f905a948c66e2a6",
+      "5f7a648efbc2b39c",
+      "e4b6ad43b863724d",
+      "0d01c32e383bf189",
+      "04c0fb15c2e2354c"
+    ],
+    "text_ja": "デプロイした変更は、すべてテストに合格していなければならない。",
+    "reasons_ja": [
+      "DeployedChangesTested が設計で成り立たない (spec/Emergency.cfg)",
+      "production — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)",
+      "Deploy / EmergencyDeploy — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)",
+      "Approve(c, p) — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)"
+    ]
+  },
+  {
+    "requirement": "CC-02.01",
+    "text": "Production storage MUST be encrypted at rest.",
+    "result": "Failed",
+    "reasons": [
+      "EncryptedAtRest does not hold in the code (spec/Storage.cfg)",
+      "No guard forces KMS on every write; SSE default can drift or lag"
+    ],
+    "findings": [
+      "65891097204238f9",
+      "cbc265f4211ebf77",
+      "42324df2ad00b199",
+      "1d58718111791c60"
+    ],
+    "text_ja": "本番のストレージは保存時に暗号化しなければならない。",
+    "reasons_ja": [
+      "EncryptedAtRest がコードで成り立たない (spec/Storage.cfg)",
+      "全書き込みに KMS を強制するガードがなく、SSE 既定がドリフト・遅延しうる"
+    ]
+  },
+  {
+    "requirement": "CC-02.02",
+    "text": "Access to production data MUST be reviewed every quarter.",
+    "result": "Failed",
+    "reasons": [
+      "No guard forces KMS on every write; SSE default can drift or lag"
+    ],
+    "findings": [
+      "8a86989702c6d58f",
+      "cbc265f4211ebf77",
+      "42324df2ad00b199",
+      "1d58718111791c60",
+      "383769636c3fac93"
+    ],
+    "text_ja": "本番データへのアクセスは四半期ごとに見直さなければならない。",
+    "reasons_ja": [
+      "全書き込みに KMS を強制するガードがなく、SSE 既定がドリフト・遅延しうる"
+    ]
+  }
+]

@@ -1,0 +1,256 @@
+[
+  {
+    "requirement": "PP-1",
+    "text": "Only email address and display name are collected, solely to provide the account.",
+    "result": "Failed",
+    "reasons": [
+      "Signup persists optional birthdate",
+      "notes-api — PP-1: Only email address and display name are collected, solely to provide the account",
+      "before_request log_access — PP-1: Only email address and display name are collected, solely to provide the account",
+      "POST /signup — PP-1: Only email address and display name are collected, solely to provide the account",
+      "GET /users/<user_id> — PP-1: Only email address and display name are collected, solely to provide the account",
+      "users — PP-1: Only email address and display name are collected, solely to provide the account",
+      "access_logs — PP-1: Only email address and display name are collected, solely to provide the account",
+      "https://analytics.example.com/track — PP-1: Only email address and display name are collected, solely to provide the account"
+    ],
+    "findings": [
+      "7d046eb27bf8ee30",
+      "0a64ad513e103432",
+      "16ac7d8b7dffa537",
+      "32cef63f0843a8b2",
+      "95e868dafb1ecf38",
+      "3e61f1523e5a5f7a",
+      "3467ddaa3e12939d",
+      "16b5cf225be98ad4",
+      "6493c2bd2cb30bb6",
+      "426fbb9b41134ec6"
+    ],
+    "text_ja": "アカウント提供のみを目的として、メールアドレスと表示名のみを収集する。",
+    "reasons_ja": [
+      "signup が任意の birthdate を保存する",
+      "notes-api — PP-1: アカウント提供のみを目的として、メールアドレスと表示名のみを収集する",
+      "before_request log_access — PP-1: アカウント提供のみを目的として、メールアドレスと表示名のみを収集する",
+      "POST /signup — PP-1: アカウント提供のみを目的として、メールアドレスと表示名のみを収集する",
+      "GET /users/<user_id> — PP-1: アカウント提供のみを目的として、メールアドレスと表示名のみを収集する",
+      "users — PP-1: アカウント提供のみを目的として、メールアドレスと表示名のみを収集する",
+      "access_logs — PP-1: アカウント提供のみを目的として、メールアドレスと表示名のみを収集する",
+      "https://analytics.example.com/track — PP-1: アカウント提供のみを目的として、メールアドレスと表示名のみを収集する"
+    ]
+  },
+  {
+    "requirement": "PP-2",
+    "text": "Access logs containing IP addresses are deleted after 30 days.",
+    "result": "Failed",
+    "reasons": [
+      "LogRetention does not hold in the code (spec/NotesApiImpl_LogRetention.cfg)",
+      "No retention purge for IP access logs",
+      "before_request log_access — PP-2: Access logs containing IP addresses are deleted after 30 days",
+      "access_logs — PP-2: Access logs containing IP addresses are deleted after 30 days"
+    ],
+    "findings": [
+      "be049a45c73a60f5",
+      "dee1d815b33b6d4c",
+      "1cd28cb301264cf1",
+      "21803f07db6354b3",
+      "972f71be6b5e1ce2"
+    ],
+    "text_ja": "IP アドレスを含むアクセスログは 30 日後に削除される。",
+    "reasons_ja": [
+      "LogRetention がコードで成り立たない (spec/NotesApiImpl_LogRetention.cfg)",
+      "IP アクセスログの保持期限削除が存在しない",
+      "before_request log_access — PP-2: IP アドレスを含むアクセスログは 30 日後に削除される",
+      "access_logs — PP-2: IP アドレスを含むアクセスログは 30 日後に削除される"
+    ]
+  },
+  {
+    "requirement": "PP-3",
+    "text": "Personal information is not provided to third parties.",
+    "result": "Failed",
+    "reasons": [
+      "NoThirdPartySharing does not hold in the code (spec/NotesApiImpl.cfg)",
+      "Signup unconditionally shares email with third-party analytics",
+      "notes-api — PP-3: Personal information is not provided to third parties",
+      "POST /signup — PP-3: Personal information is not provided to third parties",
+      "GET /users/<user_id> — PP-3: Personal information is not provided to third parties",
+      "users — PP-3: Personal information is not provided to third parties",
+      "https://analytics.example.com/track — PP-3: Personal information is not provided to third parties"
+    ],
+    "findings": [
+      "625d5203f4ea03db",
+      "3f30e634f9987cd9",
+      "d4675ca7502a962a",
+      "92740d1cb0e5120a",
+      "556d081474c544f4",
+      "5ab5ff8c88f93786",
+      "1799726eda4173e4"
+    ],
+    "text_ja": "個人情報は第三者に提供されない。",
+    "reasons_ja": [
+      "NoThirdPartySharing がコードで成り立たない (spec/NotesApiImpl.cfg)",
+      "サインアップ時にメールアドレスを第三者分析サービスへ無条件に提供",
+      "notes-api — PP-3: 個人情報は第三者に提供されない",
+      "POST /signup — PP-3: 個人情報は第三者に提供されない",
+      "GET /users/<user_id> — PP-3: 個人情報は第三者に提供されない",
+      "users — PP-3: 個人情報は第三者に提供されない",
+      "https://analytics.example.com/track — PP-3: 個人情報は第三者に提供されない"
+    ]
+  },
+  {
+    "requirement": "PP-4",
+    "text": "On account deletion, personal information is deleted without delay.",
+    "result": "Failed",
+    "reasons": [
+      "DeletionErasesPII does not hold in the code (spec/NotesApiImpl_DeletionErasesPII.cfg)",
+      "Account deletion is a soft delete; PII is retained",
+      "Deleted users' PII remains readable via GET /users/<id>",
+      "notes-api — PP-4: On account deletion, personal information is deleted without delay",
+      "before_request log_access — PP-4: On account deletion, personal information is deleted without delay",
+      "POST /signup — PP-4: On account deletion, personal information is deleted without delay",
+      "GET /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay",
+      "DELETE /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay",
+      "GET /notes — PP-4: On account deletion, personal information is deleted without delay",
+      "users — PP-4: On account deletion, personal information is deleted without delay",
+      "notes — PP-4: On account deletion, personal information is deleted without delay",
+      "access_logs — PP-4: On account deletion, personal information is deleted without delay",
+      "https://analytics.example.com/track — PP-4: On account deletion, personal information is deleted without delay"
+    ],
+    "findings": [
+      "33369a07e86c5bc3",
+      "9097608d00534c87",
+      "e4009e657abbaace",
+      "73b03a7328fd3638",
+      "bdc7f5fa340799ff",
+      "e103f6da03482da6",
+      "f056ccfb1b992176",
+      "557d20d368256da6",
+      "1661865edece298f",
+      "98c3bce6f476e2bd",
+      "b620af6159e128a6",
+      "f2e399e9ab35f7d2",
+      "cf49abcb6b2481d1",
+      "17de63a37d0503e3"
+    ],
+    "text_ja": "アカウント削除時、個人情報は遅滞なく削除される。",
+    "reasons_ja": [
+      "DeletionErasesPII がコードで成り立たない (spec/NotesApiImpl_DeletionErasesPII.cfg)",
+      "アカウント削除が論理削除であり個人情報が残る",
+      "削除済みユーザーの個人情報が GET /users/<id> で読める",
+      "notes-api — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "before_request log_access — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "POST /signup — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "GET /users/<user_id> — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "DELETE /users/<user_id> — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "GET /notes — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "users — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "notes — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "access_logs — PP-4: アカウント削除時、個人情報は遅滞なく削除される",
+      "https://analytics.example.com/track — PP-4: アカウント削除時、個人情報は遅滞なく削除される"
+    ]
+  },
+  {
+    "requirement": "PP-5",
+    "text": "Only the owner can read their profile and notes.",
+    "result": "Failed",
+    "reasons": [
+      "OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg)",
+      "Profile read lacks authentication and ownership check (IDOR)",
+      "No per-request session authentication sets g.user_id",
+      "notes-api — PP-5: Only the owner can read their profile and notes",
+      "GET /users/<user_id> — PP-5: Only the owner can read their profile and notes",
+      "users — PP-5: Only the owner can read their profile and notes"
+    ],
+    "findings": [
+      "d6e8a0a61cc967bd",
+      "ec565e153be50a20",
+      "39ed6c507b3ceeb7",
+      "fedaca641dd59d2f",
+      "8cadeb322d86c822",
+      "041a08ea28623001",
+      "767076688a235a85",
+      "df606babed4865e5"
+    ],
+    "text_ja": "プロフィールとノートは本人のみが閲覧できる。",
+    "reasons_ja": [
+      "OwnerOnlyAccess がコードで成り立たない (spec/NotesApiImpl_OwnerOnlyAccess.cfg)",
+      "プロフィール読み取りに認証・所有者チェックがない (IDOR)",
+      "リクエスト毎のセッション認証が g.user_id を設定しない",
+      "notes-api — PP-5: プロフィールとノートは本人のみが閲覧できる",
+      "GET /users/<user_id> — PP-5: プロフィールとノートは本人のみが閲覧できる",
+      "users — PP-5: プロフィールとノートは本人のみが閲覧できる"
+    ]
+  },
+  {
+    "requirement": "DER-1",
+    "text": "Every request is authenticated per session before any personal data is accessed (derived).",
+    "result": "Failed",
+    "reasons": [
+      "OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg)",
+      "Profile read lacks authentication and ownership check (IDOR)",
+      "No per-request session authentication sets g.user_id",
+      "GET /users/<user_id> — DER-1: Every request is authenticated per session before any personal data is accessed (derived)"
+    ],
+    "findings": [
+      "d6e8a0a61cc967bd",
+      "ec565e153be50a20",
+      "39ed6c507b3ceeb7",
+      "fedaca641dd59d2f",
+      "e924d72c290cfaee",
+      "7889f34e559256d0",
+      "c32615e36deb77b7"
+    ],
+    "text_ja": "個人データへのアクセス前に、すべてのリクエストがセッション単位で認証される（派生要件）。",
+    "reasons_ja": [
+      "OwnerOnlyAccess がコードで成り立たない (spec/NotesApiImpl_OwnerOnlyAccess.cfg)",
+      "プロフィール読み取りに認証・所有者チェックがない (IDOR)",
+      "リクエスト毎のセッション認証が g.user_id を設定しない",
+      "GET /users/<user_id> — DER-1: 個人データへのアクセス前に、すべてのリクエストがセッション単位で認証される（派生要件）"
+    ]
+  },
+  {
+    "requirement": "DER-2",
+    "text": "Access to personal data is logged and monitored for anomalies (derived).",
+    "result": "Failed",
+    "reasons": [
+      "No retention purge for IP access logs",
+      "notes-api — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "before_request log_access — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "POST /signup — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "GET /users/<user_id> — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "DELETE /users/<user_id> — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "GET /notes — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "users — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "notes — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "access_logs — DER-2: Access to personal data is logged and monitored for anomalies (derived)",
+      "https://analytics.example.com/track — DER-2: Access to personal data is logged and monitored for anomalies (derived)"
+    ],
+    "findings": [
+      "2efdf5bf8b82d3f2",
+      "dee1d815b33b6d4c",
+      "1cd28cb301264cf1",
+      "1bf64b6f308063ba",
+      "7a300eaab374a34b",
+      "8dada55c40b97677",
+      "645047dd71bcb7db",
+      "864edf0f3336faba",
+      "a06a2cae5f1779e1",
+      "6ec44eb0ff025ad7",
+      "b8f1c1b9eb2e42a6",
+      "923d150a05cfa1e3",
+      "f74e2f60f6a632a7"
+    ],
+    "text_ja": "個人データへのアクセスは記録され、異常が監視される（派生要件）。",
+    "reasons_ja": [
+      "IP アクセスログの保持期限削除が存在しない",
+      "notes-api — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "before_request log_access — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "POST /signup — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "GET /users/<user_id> — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "DELETE /users/<user_id> — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "GET /notes — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "users — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "notes — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "access_logs — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）",
+      "https://analytics.example.com/track — DER-2: 個人データへのアクセスは記録され、異常が監視される（派生要件）"
+    ]
+  }
+]

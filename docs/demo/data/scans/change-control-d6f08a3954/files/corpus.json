@@ -1,0 +1,82 @@
+[
+  {
+    "id": "change-control/catalog.yaml",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/catalog.yaml",
+    "kind": "controls",
+    "sha256": "cd6d6c2dc8c982a6488ef4787f4756f0e08ef2f122eeb2658f6e105dbc7cce20",
+    "bytes": 1751,
+    "format": "gemara-control-catalog"
+  },
+  {
+    "id": "change-control/infra/storage.tf",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/infra/storage.tf",
+    "kind": "infrastructure",
+    "sha256": "77e9e48f0e16a759e4a240633e5beeef11871ba8b22f24e4f797c776a4781421",
+    "bytes": 423,
+    "format": "terraform"
+  },
+  {
+    "id": "change-control/infra/tests/storage.tftest.hcl",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/infra/tests/storage.tftest.hcl",
+    "kind": "infrastructure",
+    "sha256": "868d7dc3321a05df9ee3b6002661833d006151e899ad033d43559add3b73b5d2",
+    "bytes": 355,
+    "format": "terraform"
+  },
+  {
+    "id": "change-control/model/spec/ChangeControl.cfg",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/model/spec/ChangeControl.cfg",
+    "kind": "formal-spec",
+    "sha256": "49a555587ab4134549e2cac4e78ad57baf71563e918f08facc31dbc6135d2fea",
+    "bytes": 275,
+    "format": "tla+"
+  },
+  {
+    "id": "change-control/model/spec/ChangeControl.tla",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/model/spec/ChangeControl.tla",
+    "kind": "formal-spec",
+    "sha256": "769fa2f6117caaadc94eaf763b7cec531eca8e047710cf5ba073c1c5f9fb3200",
+    "bytes": 1906,
+    "format": "tla+"
+  },
+  {
+    "id": "change-control/model/spec/Emergency.cfg",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/model/spec/Emergency.cfg",
+    "kind": "formal-spec",
+    "sha256": "5b543e296aae44d2c4f5138b74bb84d573368624b88892263f67a1e8d9a33ca2",
+    "bytes": 291,
+    "format": "tla+"
+  },
+  {
+    "id": "change-control/model/spec/Reachable.cfg",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/model/spec/Reachable.cfg",
+    "kind": "formal-spec",
+    "sha256": "67542b132413343371935992b4275475061055145bfcef8d0760f702e79fa3d1",
+    "bytes": 262,
+    "format": "tla+"
+  },
+  {
+    "id": "change-control/model/spec/SelfApproval.cfg",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/model/spec/SelfApproval.cfg",
+    "kind": "formal-spec",
+    "sha256": "ce567c7973e14a9c8239d23f96297512c74c90edcdca75a8eefd01e16c81ef23",
+    "bytes": 342,
+    "format": "tla+"
+  },
+  {
+    "id": "change-control/model/threat-model.json",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/model/threat-model.json",
+    "kind": "document",
+    "sha256": "0215639dfd70f5b82b28b4644133a28d5ccbf8b12ef183248e4b8ec59134d289",
+    "bytes": 5800,
+    "format": "json"
+  },
+  {
+    "id": "change-control/tftest.json",
+    "path": "~/ghq/github.com/HikaruEgashira/parsentry/examples/change-control/tftest.json",
+    "kind": "document",
+    "sha256": "4780e3bf2e0ff9f65eb3782d36e077707c6024fabace79f95887f1f3ea82a724",
+    "bytes": 1225,
+    "format": "json"
+  }
+]

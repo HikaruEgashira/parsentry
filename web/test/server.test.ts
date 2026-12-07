@@ -49,6 +49,12 @@ test("serves the screen", async () => {
   }
 });
 
+test("the last discovery report is null before any discovery ran", async () => {
+  const r = await fetch(`${base}/api/discover/last`);
+  expect(r.status).toBe(200);
+  expect(await r.json()).toBeNull();
+});
+
 test("a scan runs with the local harness and is rendered from the shared store", async () => {
   const r = await fetch(`${base}/api/scans`, {
     method: "POST",

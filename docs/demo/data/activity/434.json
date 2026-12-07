@@ -1,0 +1,1 @@
+{"seq":434,"scan":"privacy-service-bebef23692","task":"T4","run":null,"ts":"2026-12-07T13:53:58Z","kind":"broadcast","tool":"fact","tool_use_id":null,"is_error":0,"summary":"DeletionErasesPII assumes HardDelete=TRUE (PrivacyDesign.tla:23); app.py:35 only sets deleted_at, schema.sql:6 documents soft delete","detail":null}

@@ -1,0 +1,879 @@
+[
+  {
+    "asset": {
+      "id": "notes-api",
+      "kind": "service",
+      "name": "notes-api",
+      "service": null,
+      "location": {
+        "artifact": "privacy-service/src/app.py",
+        "locator": "line 5"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "email",
+          "name",
+          "birthdate",
+          "ip_address",
+          "user_free_text"
+        ],
+        "operations": [
+          "collect",
+          "store",
+          "read",
+          "transmit",
+          "share",
+          "delete"
+        ]
+      },
+      "description": "Flask Notes API"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "notes-api",
+        "requirement": "PP-1",
+        "verdict": "violates",
+        "evidence": "Signup collects and stores birthdate, plus every request's IP is logged",
+        "evidence_ja": "サインアップで生年月日を収集・保存し、さらに全リクエストの IP が記録される",
+        "artifact": "src/app.py",
+        "line": 18
+      },
+      {
+        "asset": "notes-api",
+        "requirement": "PP-3",
+        "verdict": "violates",
+        "evidence": "Email is POSTed to third-party marketing analytics at signup",
+        "evidence_ja": "サインアップ時にメールアドレスが第三者のマーケティング分析サービスへ POST される",
+        "artifact": "src/app.py",
+        "line": 20
+      },
+      {
+        "asset": "notes-api",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "DELETE only sets deleted_at; row, notes and access logs remain",
+        "evidence_ja": "DELETE は deleted_at を設定するのみで、行・ノート・アクセスログは残存する",
+        "artifact": "src/app.py",
+        "line": 35
+      },
+      {
+        "asset": "notes-api",
+        "requirement": "PP-5",
+        "verdict": "violates",
+        "evidence": "GET /users/<id> returns any user's email, name, birthdate without authentication",
+        "evidence_ja": "GET /users/<id> が認証なしで任意ユーザーのメールアドレス・氏名・生年月日を返す",
+        "artifact": "src/app.py",
+        "line": 24
+      },
+      {
+        "asset": "notes-api",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "Only IP/path is logged; no record of which personal data was accessed and no anomaly monitoring",
+        "evidence_ja": "IP とパスのみが記録され、どの個人データにアクセスしたかの記録も異常監視もない",
+        "artifact": "src/app.py",
+        "line": 8
+      }
+    ],
+    "findings": [
+      "16ac7d8b7dffa537",
+      "d4675ca7502a962a",
+      "bdc7f5fa340799ff",
+      "8cadeb322d86c822",
+      "1bf64b6f308063ba"
+    ]
+  },
+  {
+    "asset": {
+      "id": "mw-log-access",
+      "kind": "function",
+      "name": "before_request log_access",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/src/app.py",
+        "locator": "line 8"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "ip_address"
+        ],
+        "operations": [
+          "collect",
+          "store"
+        ]
+      },
+      "description": "Logs client IP and path for every request"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "mw-log-access",
+        "requirement": "PP-1",
+        "verdict": "violates",
+        "evidence": "Collects client IP on every request, beyond email and display name",
+        "evidence_ja": "メールアドレスと表示名に加え、全リクエストでクライアント IP を収集している",
+        "artifact": "src/app.py",
+        "line": 10
+      },
+      {
+        "asset": "mw-log-access",
+        "requirement": "PP-2",
+        "verdict": "violates",
+        "evidence": "Inserts IP into access_logs; no deletion/retention job exists",
+        "evidence_ja": "IP を access_logs に挿入しているが、削除・保持期間管理のジョブが存在しない",
+        "artifact": "db/schema.sql",
+        "line": 19
+      },
+      {
+        "asset": "mw-log-access",
+        "requirement": "PP-3",
+        "verdict": "complies",
+        "evidence": "IP is only written to local DB, not forwarded",
+        "evidence_ja": "IP はローカル DB に書き込まれるのみで、外部へ転送されない",
+        "artifact": "src/app.py",
+        "line": 9
+      },
+      {
+        "asset": "mw-log-access",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "access_logs has no user link and is never purged on account deletion",
+        "evidence_ja": "access_logs はユーザーとの紐付けがなく、アカウント削除時にも消去されない",
+        "artifact": "db/schema.sql",
+        "line": 15
+      },
+      {
+        "asset": "mw-log-access",
+        "requirement": "PP-5",
+        "verdict": "complies",
+        "evidence": "Middleware returns no profile or note data",
+        "evidence_ja": "ミドルウェアはプロフィールやノートのデータを返さない",
+        "artifact": "src/app.py",
+        "line": 8
+      },
+      {
+        "asset": "mw-log-access",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "Logs IP/path only; no user identity, no data accessed, no anomaly monitoring",
+        "evidence_ja": "IP とパスのみを記録し、ユーザー識別情報・アクセス対象データ・異常監視のいずれもない",
+        "artifact": "src/app.py",
+        "line": 9
+      }
+    ],
+    "findings": [
+      "be049a45c73a60f5",
+      "dee1d815b33b6d4c",
+      "1cd28cb301264cf1",
+      "32cef63f0843a8b2",
+      "21803f07db6354b3",
+      "e103f6da03482da6",
+      "7a300eaab374a34b"
+    ]
+  },
+  {
+    "asset": {
+      "id": "post-signup",
+      "kind": "endpoint",
+      "name": "POST /signup",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/src/app.py",
+        "locator": "line 14"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "email",
+          "name",
+          "birthdate"
+        ],
+        "operations": [
+          "collect",
+          "store",
+          "transmit",
+          "share"
+        ]
+      },
+      "description": "Creates user; sends email to external analytics"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "post-signup",
+        "requirement": "PP-1",
+        "verdict": "violates",
+        "evidence": "Accepts and stores birthdate, not listed in policy",
+        "evidence_ja": "ポリシーに記載のない生年月日を受け付けて保存している",
+        "artifact": "src/app.py",
+        "line": 18
+      },
+      {
+        "asset": "post-signup",
+        "requirement": "PP-3",
+        "verdict": "violates",
+        "evidence": "POSTs email to https://analytics.example.com/track for marketing",
+        "evidence_ja": "マーケティング目的でメールアドレスを https://analytics.example.com/track へ POST している",
+        "artifact": "src/app.py",
+        "line": 20
+      },
+      {
+        "asset": "post-signup",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "Data it creates is only soft-deleted by DELETE /users",
+        "evidence_ja": "ここで作成されたデータは DELETE /users により論理削除されるのみである",
+        "artifact": "src/app.py",
+        "line": 35
+      },
+      {
+        "asset": "post-signup",
+        "requirement": "PP-5",
+        "verdict": "complies",
+        "evidence": "Returns only {ok: true}; no profile/note data disclosed",
+        "evidence_ja": "{ok: true} のみを返し、プロフィールやノートのデータは開示しない",
+        "artifact": "src/app.py",
+        "line": 21
+      },
+      {
+        "asset": "post-signup",
+        "requirement": "DER-1",
+        "verdict": "complies",
+        "evidence": "Signup is the account-creation entry point; it reads no existing personal data",
+        "evidence_ja": "サインアップはアカウント作成の入口であり、既存の個人データは読み取らない",
+        "artifact": "src/app.py",
+        "line": 14
+      },
+      {
+        "asset": "post-signup",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "No audit record of personal data written/shared and no monitoring",
+        "evidence_ja": "個人データの書き込み・共有に関する監査記録も監視も存在しない",
+        "artifact": "src/app.py",
+        "line": 14
+      }
+    ],
+    "findings": [
+      "625d5203f4ea03db",
+      "3f30e634f9987cd9",
+      "7d046eb27bf8ee30",
+      "0a64ad513e103432",
+      "95e868dafb1ecf38",
+      "92740d1cb0e5120a",
+      "f056ccfb1b992176",
+      "8dada55c40b97677"
+    ]
+  },
+  {
+    "asset": {
+      "id": "get-user",
+      "kind": "endpoint",
+      "name": "GET /users/<user_id>",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/src/app.py",
+        "locator": "line 24"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "email",
+          "name",
+          "birthdate"
+        ],
+        "operations": [
+          "read",
+          "transmit"
+        ]
+      },
+      "description": "Returns profile without authentication"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "get-user",
+        "requirement": "PP-1",
+        "verdict": "violates",
+        "evidence": "Reads and returns birthdate, which policy does not allow collecting",
+        "evidence_ja": "ポリシーで収集が認められていない生年月日を読み取って返している",
+        "artifact": "src/app.py",
+        "line": 27
+      },
+      {
+        "asset": "get-user",
+        "requirement": "PP-3",
+        "verdict": "violates",
+        "evidence": "Unauthenticated endpoint exposes email/name/birthdate to any caller, including third parties",
+        "evidence_ja": "未認証のエンドポイントが、第三者を含む任意の呼び出し元にメールアドレス・氏名・生年月日を公開している",
+        "artifact": "src/app.py",
+        "line": 24
+      },
+      {
+        "asset": "get-user",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "Query has no deleted_at filter, so soft-deleted users' data is still served",
+        "evidence_ja": "クエリに deleted_at の絞り込みがなく、論理削除済みユーザーのデータが引き続き返される",
+        "artifact": "src/app.py",
+        "line": 27
+      },
+      {
+        "asset": "get-user",
+        "requirement": "PP-5",
+        "verdict": "violates",
+        "evidence": "No ownership check; any caller can read any profile by id",
+        "evidence_ja": "所有者検証がなく、任意の呼び出し元が id 指定で任意のプロフィールを閲覧できる",
+        "artifact": "src/app.py",
+        "line": 25
+      },
+      {
+        "asset": "get-user",
+        "requirement": "DER-1",
+        "verdict": "violates",
+        "evidence": "No session authentication before reading profile",
+        "evidence_ja": "プロフィール読み取り前のセッション認証がない",
+        "artifact": "src/app.py",
+        "line": 25
+      },
+      {
+        "asset": "get-user",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "No logging of which profile was read and no anomaly monitoring (enumeration possible)",
+        "evidence_ja": "どのプロフィールが閲覧されたかの記録も異常監視もない（列挙攻撃が可能）",
+        "artifact": "src/app.py",
+        "line": 27
+      }
+    ],
+    "findings": [
+      "d6e8a0a61cc967bd",
+      "ec565e153be50a20",
+      "39ed6c507b3ceeb7",
+      "fedaca641dd59d2f",
+      "3e61f1523e5a5f7a",
+      "556d081474c544f4",
+      "557d20d368256da6",
+      "041a08ea28623001",
+      "e924d72c290cfaee",
+      "645047dd71bcb7db"
+    ]
+  },
+  {
+    "asset": {
+      "id": "delete-user",
+      "kind": "endpoint",
+      "name": "DELETE /users/<user_id>",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/src/app.py",
+        "locator": "line 31"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "email",
+          "name",
+          "birthdate"
+        ],
+        "operations": [
+          "delete"
+        ]
+      },
+      "description": "Soft-deletes user (row retained)"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "delete-user",
+        "requirement": "PP-1",
+        "verdict": "complies",
+        "evidence": "Collects no new personal data",
+        "evidence_ja": "新たな個人データを収集しない",
+        "artifact": "src/app.py",
+        "line": 31
+      },
+      {
+        "asset": "delete-user",
+        "requirement": "PP-3",
+        "verdict": "complies",
+        "evidence": "Does not forward data externally; but analytics copy is never revoked",
+        "evidence_ja": "外部へのデータ転送は行わないが、analytics 側の複製は一切取り消されない",
+        "artifact": "src/app.py",
+        "line": 31
+      },
+      {
+        "asset": "delete-user",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "Sets deleted_at only; email, name, birthdate and notes remain",
+        "evidence_ja": "deleted_at を設定するのみで、メールアドレス・氏名・生年月日・ノートは残存する",
+        "artifact": "src/app.py",
+        "line": 35
+      },
+      {
+        "asset": "delete-user",
+        "requirement": "PP-5",
+        "verdict": "complies",
+        "evidence": "Checks g.user_id == user_id before acting",
+        "evidence_ja": "処理前に g.user_id == user_id を検証している",
+        "artifact": "src/app.py",
+        "line": 33
+      },
+      {
+        "asset": "delete-user",
+        "requirement": "DER-1",
+        "verdict": "unknown",
+        "evidence": "Relies on g.user_id, but nothing in the code sets it; session auth cannot be verified",
+        "evidence_ja": "g.user_id に依存しているが、コード上でこれを設定する箇所がなく、セッション認証を検証できない",
+        "artifact": "src/app.py",
+        "line": 33
+      },
+      {
+        "asset": "delete-user",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "No audit log of deletion and no monitoring",
+        "evidence_ja": "削除の監査ログも監視も存在しない",
+        "artifact": "src/app.py",
+        "line": 35
+      }
+    ],
+    "findings": [
+      "33369a07e86c5bc3",
+      "9097608d00534c87",
+      "e4009e657abbaace",
+      "73b03a7328fd3638",
+      "1661865edece298f",
+      "7889f34e559256d0",
+      "864edf0f3336faba"
+    ]
+  },
+  {
+    "asset": {
+      "id": "get-notes",
+      "kind": "endpoint",
+      "name": "GET /notes",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/src/app.py",
+        "locator": "line 39"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "user_free_text"
+        ],
+        "operations": [
+          "read",
+          "transmit"
+        ]
+      },
+      "description": "Lists caller's notes"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "get-notes",
+        "requirement": "PP-1",
+        "verdict": "complies",
+        "evidence": "Reads stored notes only; collects nothing new",
+        "evidence_ja": "保存済みのノートを読み取るのみで、新たな収集は行わない",
+        "artifact": "src/app.py",
+        "line": 41
+      },
+      {
+        "asset": "get-notes",
+        "requirement": "PP-3",
+        "verdict": "complies",
+        "evidence": "Returns notes to caller only; no external forwarding",
+        "evidence_ja": "ノートを呼び出し元にのみ返し、外部転送は行わない",
+        "artifact": "src/app.py",
+        "line": 42
+      },
+      {
+        "asset": "get-notes",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "Notes are never deleted on account deletion; query ignores users.deleted_at",
+        "evidence_ja": "アカウント削除時にノートは一切削除されず、クエリも users.deleted_at を無視している",
+        "artifact": "src/app.py",
+        "line": 41
+      },
+      {
+        "asset": "get-notes",
+        "requirement": "PP-5",
+        "verdict": "complies",
+        "evidence": "Filters by user_id = g.user_id, so only the caller's notes",
+        "evidence_ja": "user_id = g.user_id で絞り込むため、呼び出し元のノートのみが対象となる",
+        "artifact": "src/app.py",
+        "line": 41
+      },
+      {
+        "asset": "get-notes",
+        "requirement": "DER-1",
+        "verdict": "unknown",
+        "evidence": "Uses g.user_id but no code sets or validates it",
+        "evidence_ja": "g.user_id を使用しているが、これを設定・検証するコードが存在しない",
+        "artifact": "src/app.py",
+        "line": 41
+      },
+      {
+        "asset": "get-notes",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "No record of note access and no anomaly monitoring",
+        "evidence_ja": "ノートへのアクセス記録も異常監視も存在しない",
+        "artifact": "src/app.py",
+        "line": 41
+      }
+    ],
+    "findings": [
+      "98c3bce6f476e2bd",
+      "c32615e36deb77b7",
+      "a06a2cae5f1779e1"
+    ]
+  },
+  {
+    "asset": {
+      "id": "users",
+      "kind": "table",
+      "name": "users",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/db/schema.sql",
+        "locator": "line 1"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "email",
+          "name",
+          "birthdate"
+        ],
+        "operations": [
+          "store",
+          "read",
+          "delete"
+        ]
+      },
+      "description": "User profiles, soft delete"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "users",
+        "requirement": "PP-1",
+        "verdict": "violates",
+        "evidence": "Column birthdate stores data beyond email and display name",
+        "evidence_ja": "birthdate カラムがメールアドレスと表示名以外のデータを保存している",
+        "artifact": "db/schema.sql",
+        "line": 5
+      },
+      {
+        "asset": "users",
+        "requirement": "PP-3",
+        "verdict": "violates",
+        "evidence": "Its email is also sent to analytics at signup",
+        "evidence_ja": "そのメールアドレスはサインアップ時に analytics にも送信される",
+        "artifact": "src/app.py",
+        "line": 20
+      },
+      {
+        "asset": "users",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "Soft delete via deleted_at; rows are kept",
+        "evidence_ja": "deleted_at による論理削除であり、行は保持される",
+        "artifact": "db/schema.sql",
+        "line": 6
+      },
+      {
+        "asset": "users",
+        "requirement": "PP-5",
+        "verdict": "violates",
+        "evidence": "Read without auth by GET /users/<id>",
+        "evidence_ja": "GET /users/<id> により認証なしで読み取られる",
+        "artifact": "src/app.py",
+        "line": 27
+      },
+      {
+        "asset": "users",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "No read auditing or monitoring of this table",
+        "evidence_ja": "このテーブルに対する読み取り監査も監視も存在しない",
+        "artifact": "src/app.py",
+        "line": 27
+      }
+    ],
+    "findings": [
+      "d6e8a0a61cc967bd",
+      "33369a07e86c5bc3",
+      "ec565e153be50a20",
+      "39ed6c507b3ceeb7",
+      "fedaca641dd59d2f",
+      "7d046eb27bf8ee30",
+      "0a64ad513e103432",
+      "9097608d00534c87",
+      "e4009e657abbaace",
+      "73b03a7328fd3638",
+      "3467ddaa3e12939d",
+      "5ab5ff8c88f93786",
+      "b620af6159e128a6",
+      "767076688a235a85",
+      "6ec44eb0ff025ad7"
+    ]
+  },
+  {
+    "asset": {
+      "id": "notes",
+      "kind": "table",
+      "name": "notes",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/db/schema.sql",
+        "locator": "line 9"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "user_free_text"
+        ],
+        "operations": [
+          "store",
+          "read"
+        ]
+      },
+      "description": "User-written notes"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "notes",
+        "requirement": "PP-1",
+        "verdict": "unknown",
+        "evidence": "Free-text body may contain arbitrary personal data; no write path in code to judge purpose",
+        "evidence_ja": "自由記述の本文に任意の個人データが含まれ得るが、目的を判断できる書き込み経路がコード上に存在しない",
+        "artifact": "db/schema.sql",
+        "line": 12
+      },
+      {
+        "asset": "notes",
+        "requirement": "PP-3",
+        "verdict": "complies",
+        "evidence": "No code forwards notes externally",
+        "evidence_ja": "ノートを外部へ転送するコードは存在しない",
+        "artifact": "src/app.py",
+        "line": 39
+      },
+      {
+        "asset": "notes",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "No ON DELETE CASCADE and user rows are only soft-deleted, so notes persist",
+        "evidence_ja": "ON DELETE CASCADE がなく、ユーザー行も論理削除のみのため、ノートが残存する",
+        "artifact": "db/schema.sql",
+        "line": 11
+      },
+      {
+        "asset": "notes",
+        "requirement": "PP-5",
+        "verdict": "complies",
+        "evidence": "Only read via GET /notes filtered by caller's user_id",
+        "evidence_ja": "呼び出し元の user_id で絞り込まれた GET /notes 経由でのみ読み取られる",
+        "artifact": "src/app.py",
+        "line": 41
+      },
+      {
+        "asset": "notes",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "No access auditing or monitoring",
+        "evidence_ja": "アクセス監査も監視も存在しない",
+        "artifact": "src/app.py",
+        "line": 41
+      }
+    ],
+    "findings": [
+      "33369a07e86c5bc3",
+      "9097608d00534c87",
+      "e4009e657abbaace",
+      "73b03a7328fd3638",
+      "16b5cf225be98ad4",
+      "f2e399e9ab35f7d2",
+      "b8f1c1b9eb2e42a6"
+    ]
+  },
+  {
+    "asset": {
+      "id": "access_logs",
+      "kind": "table",
+      "name": "access_logs",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/db/schema.sql",
+        "locator": "line 15"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "ip_address"
+        ],
+        "operations": [
+          "store"
+        ]
+      },
+      "description": "Request IP log, no retention job"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "access_logs",
+        "requirement": "PP-1",
+        "verdict": "violates",
+        "evidence": "Stores IP addresses, beyond email and display name",
+        "evidence_ja": "メールアドレスと表示名に加え、IP アドレスを保存している",
+        "artifact": "db/schema.sql",
+        "line": 17
+      },
+      {
+        "asset": "access_logs",
+        "requirement": "PP-2",
+        "verdict": "violates",
+        "evidence": "No retention job exists; IP rows kept indefinitely",
+        "evidence_ja": "保持期間管理のジョブがなく、IP を含む行が無期限に保持される",
+        "artifact": "db/schema.sql",
+        "line": 19
+      },
+      {
+        "asset": "access_logs",
+        "requirement": "PP-3",
+        "verdict": "complies",
+        "evidence": "No code forwards access logs externally",
+        "evidence_ja": "アクセスログを外部へ転送するコードは存在しない",
+        "artifact": "src/app.py",
+        "line": 9
+      },
+      {
+        "asset": "access_logs",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "Not purged on account deletion",
+        "evidence_ja": "アカウント削除時に消去されない",
+        "artifact": "db/schema.sql",
+        "line": 15
+      },
+      {
+        "asset": "access_logs",
+        "requirement": "PP-5",
+        "verdict": "complies",
+        "evidence": "No endpoint exposes access logs",
+        "evidence_ja": "アクセスログを公開するエンドポイントは存在しない",
+        "artifact": "db/schema.sql",
+        "line": 15
+      },
+      {
+        "asset": "access_logs",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "Records IP/path only, not who accessed which personal data; no monitoring",
+        "evidence_ja": "IP とパスのみを記録し、誰がどの個人データにアクセスしたかは記録せず、監視もない",
+        "artifact": "db/schema.sql",
+        "line": 15
+      }
+    ],
+    "findings": [
+      "be049a45c73a60f5",
+      "dee1d815b33b6d4c",
+      "1cd28cb301264cf1",
+      "6493c2bd2cb30bb6",
+      "972f71be6b5e1ce2",
+      "cf49abcb6b2481d1",
+      "923d150a05cfa1e3"
+    ]
+  },
+  {
+    "asset": {
+      "id": "analytics-example",
+      "kind": "other",
+      "name": "https://analytics.example.com/track",
+      "service": "notes-api",
+      "location": {
+        "artifact": "privacy-service/src/app.py",
+        "locator": "line 20"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "email"
+        ],
+        "operations": [
+          "share",
+          "transmit"
+        ]
+      },
+      "description": "Third-party marketing analytics receiving email"
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "analytics-example",
+        "requirement": "PP-1",
+        "verdict": "violates",
+        "evidence": "Email is used for marketing, not solely to provide the account",
+        "evidence_ja": "メールアドレスがアカウント提供目的に限定されず、マーケティングに利用されている",
+        "artifact": "src/app.py",
+        "line": 19
+      },
+      {
+        "asset": "analytics-example",
+        "requirement": "PP-3",
+        "verdict": "violates",
+        "evidence": "Third party receives user email",
+        "evidence_ja": "第三者がユーザーのメールアドレスを受け取る",
+        "artifact": "src/app.py",
+        "line": 20
+      },
+      {
+        "asset": "analytics-example",
+        "requirement": "PP-4",
+        "verdict": "violates",
+        "evidence": "No deletion request is sent to analytics on account deletion",
+        "evidence_ja": "アカウント削除時に analytics へ削除要求が送信されない",
+        "artifact": "src/app.py",
+        "line": 35
+      },
+      {
+        "asset": "analytics-example",
+        "requirement": "PP-5",
+        "verdict": "unknown",
+        "evidence": "Access controls at the third party are outside the inputs",
+        "evidence_ja": "第三者側のアクセス制御は入力範囲外である",
+        "artifact": "src/app.py",
+        "line": 20
+      },
+      {
+        "asset": "analytics-example",
+        "requirement": "DER-2",
+        "verdict": "violates",
+        "evidence": "Transfer is not logged or monitored",
+        "evidence_ja": "転送は記録も監視もされていない",
+        "artifact": "src/app.py",
+        "line": 20
+      }
+    ],
+    "findings": [
+      "625d5203f4ea03db",
+      "3f30e634f9987cd9",
+      "426fbb9b41134ec6",
+      "1799726eda4173e4",
+      "17de63a37d0503e3",
+      "df606babed4865e5",
+      "f74e2f60f6a632a7"
+    ]
+  }
+]

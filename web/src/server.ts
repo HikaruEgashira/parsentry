@@ -658,11 +658,10 @@ export function createServer(cfg: Config) {
       }),
       "/api/discover/last": guard(async () => {
         // The last discovery run's report: the screen waits for it to change after "Run discovery".
-        try {
-          return new Response(Bun.file(join(cfg.home, "discover-last.json")), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
-        } catch {
-          return json(null);
-        }
+        // Bun.file of a missing file fails only when the body is read, past any try/catch here.
+        const f = Bun.file(join(cfg.home, "discover-last.json"));
+        if (!(await f.exists())) return json(null);
+        return new Response(f, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       }),
       "/api/discover": {
         // Discover every scope of scopes.yaml now (the launchd job does it when due).

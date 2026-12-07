@@ -1,0 +1,481 @@
+[
+  {
+    "id": "99d9c4a00c0513e4",
+    "rule": "spec/property-violated",
+    "level": "error",
+    "title": "DeployedChangesTested does not hold in the design (spec/Emergency.cfg)",
+    "message": "TLC found a 3-step behaviour of spec/ChangeControl.tla that violates DeployedChangesTested. It therefore cannot satisfy: CC-01.02: Every deployed change MUST have passed its tests. Steps: Initial predicate → Approve → EmergencyDeploy.",
+    "requirements": [
+      "CC-01.02"
+    ],
+    "threats": [
+      "T2"
+    ],
+    "spec": {
+      "module": "spec/ChangeControl.tla",
+      "config": "spec/Emergency.cfg",
+      "property": "DeployedChangesTested"
+    },
+    "trace": [
+      {
+        "index": 1,
+        "action": "Initial predicate",
+        "vars": [
+          [
+            "approver",
+            "(c1 :> NoOne @@ c2 :> NoOne)"
+          ],
+          [
+            "author",
+            "(c1 :> bob @@ c2 :> alice)"
+          ],
+          [
+            "deployed",
+            "{}"
+          ],
+          [
+            "tested",
+            "{}"
+          ]
+        ]
+      },
+      {
+        "index": 2,
+        "action": "Approve line 22, col 5 to line 25, col 45 of module ChangeControl",
+        "vars": [
+          [
+            "approver",
+            "(c1 :> alice @@ c2 :> NoOne)"
+          ],
+          [
+            "author",
+            "(c1 :> bob @@ c2 :> alice)"
+          ],
+          [
+            "deployed",
+            "{}"
+          ],
+          [
+            "tested",
+            "{}"
+          ]
+        ]
+      },
+      {
+        "index": 3,
+        "action": "EmergencyDeploy line 39, col 5 to line 42, col 45 of module ChangeControl",
+        "vars": [
+          [
+            "approver",
+            "(c1 :> alice @@ c2 :> NoOne)"
+          ],
+          [
+            "author",
+            "(c1 :> bob @@ c2 :> alice)"
+          ],
+          [
+            "deployed",
+            "{c1}"
+          ],
+          [
+            "tested",
+            "{}"
+          ]
+        ]
+      }
+    ],
+    "location": null,
+    "cwe": [],
+    "assets": [],
+    "ja": {
+      "title": "DeployedChangesTested が設計で成り立たない (spec/Emergency.cfg)",
+      "message": "TLC は spec/ChangeControl.tla の 3 ステップの振る舞いで DeployedChangesTested が破れることを見つけました。そのため次を満たせません: CC-01.02: Every deployed change MUST have passed its tests。"
+    }
+  },
+  {
+    "id": "65891097204238f9",
+    "rule": "spec/property-violated",
+    "level": "error",
+    "title": "EncryptedAtRest does not hold in the code (spec/Storage.cfg)",
+    "message": "TLC found a 3-step behaviour of spec/Storage.tla that violates EncryptedAtRest. It therefore cannot satisfy: CC-02.01: Production storage MUST be encrypted at rest. Steps: Initial predicate → ApplyBucket → Put.",
+    "requirements": [
+      "CC-02.01"
+    ],
+    "threats": [
+      "T3"
+    ],
+    "spec": {
+      "module": "spec/Storage.tla",
+      "config": "spec/Storage.cfg",
+      "property": "EncryptedAtRest"
+    },
+    "trace": [
+      {
+        "index": 1,
+        "action": "Initial predicate",
+        "vars": [
+          [
+            "bucket",
+            "FALSE"
+          ],
+          [
+            "sse",
+            "\"none\""
+          ],
+          [
+            "stored",
+            "(o1 :> \"absent\" @@ o2 :> \"absent\")"
+          ]
+        ]
+      },
+      {
+        "index": 2,
+        "action": "ApplyBucket line 10, col 16 to line 10, col 69 of module Storage",
+        "vars": [
+          [
+            "bucket",
+            "TRUE"
+          ],
+          [
+            "sse",
+            "\"none\""
+          ],
+          [
+            "stored",
+            "(o1 :> \"absent\" @@ o2 :> \"absent\")"
+          ]
+        ]
+      },
+      {
+        "index": 3,
+        "action": "Put line 16, col 11 to line 17, col 78 of module Storage",
+        "vars": [
+          [
+            "bucket",
+            "TRUE"
+          ],
+          [
+            "sse",
+            "\"none\""
+          ],
+          [
+            "stored",
+            "(o1 :> \"none\" @@ o2 :> \"absent\")"
+          ]
+        ]
+      }
+    ],
+    "location": null,
+    "cwe": [],
+    "assets": [],
+    "ja": {
+      "title": "EncryptedAtRest がコードで成り立たない (spec/Storage.cfg)",
+      "message": "TLC は spec/Storage.tla の 3 ステップの振る舞いで EncryptedAtRest が破れることを見つけました。そのため次を満たせません: CC-02.01: Production storage MUST be encrypted at rest。"
+    }
+  },
+  {
+    "id": "8a86989702c6d58f",
+    "rule": "trace/requirement-without-property",
+    "level": "note",
+    "title": "CC-02.02 is not backed by a behavioural property",
+    "message": "Reason given: A periodic human review of access; not a state transition of the deployed code. The requirement needs evidence outside the model.",
+    "requirements": [
+      "CC-02.02"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": null,
+    "cwe": [],
+    "assets": [],
+    "ja": {
+      "title": "CC-02.02 を裏付ける振る舞いの性質がない",
+      "message": "理由: A periodic human review of access; not a state transition of the deployed code。この要件にはモデル外の証跡が必要です。"
+    }
+  },
+  {
+    "id": "cbc265f4211ebf77",
+    "rule": "impl/nonconformance",
+    "level": "error",
+    "title": "No guard forces KMS on every write; SSE default can drift or lag",
+    "message": "aws_s3_bucket.data (storage.tf:3) is created before aws_s3_bucket_server_side_encryption_configuration.data (storage.tf:7) applies, and the SSE rule can later be changed out of band. No aws_s3_bucket_policy denies s3:PutObject when s3:x-amz-server-side-encryption != aws:kms, so objects written in either window are stored with a non-KMS default (e.g. SSE-S3). This is the spec's Put without the DriftDetected precondition, which TLC shows violates EncryptedAtRest.",
+    "requirements": [
+      "CC-02.01",
+      "CC-02.02"
+    ],
+    "threats": [
+      "T3"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/storage.tf",
+      "line": 7
+    },
+    "cwe": [
+      "CWE-311",
+      "CWE-284"
+    ],
+    "assets": [],
+    "ja": {
+      "title": "全書き込みに KMS を強制するガードがなく、SSE 既定がドリフト・遅延しうる",
+      "message": "aws_s3_bucket.data（storage.tf:3）は aws_s3_bucket_server_side_encryption_configuration.data（storage.tf:7）の適用前に作成され、SSE ルールは後から帯域外で変更されうる。s3:x-amz-server-side-encryption != aws:kms の s3:PutObject を拒否する aws_s3_bucket_policy がないため、いずれの期間に書かれたオブジェクトも KMS 以外の既定（例: SSE-S3）で保存される。これは仕様における DriftDetected 前提のない Put に相当し、TLC で EncryptedAtRest 違反となる。"
+    }
+  },
+  {
+    "id": "42324df2ad00b199",
+    "rule": "impl/nonconformance",
+    "level": "warning",
+    "title": "Encryption test checks the plan only; post-apply drift is undetected",
+    "message": "storage.tftest.hcl:17 uses `command = plan` and asserts the configured sse_algorithm, not the deployed bucket state. No refresh-only plan, AWS Config rule, or scheduled check exists, so DriftDetected is FALSE in practice.",
+    "requirements": [
+      "CC-02.01",
+      "CC-02.02"
+    ],
+    "threats": [
+      "T3"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/tests/storage.tftest.hcl",
+      "line": 17
+    },
+    "cwe": [
+      "CWE-1068"
+    ],
+    "assets": [],
+    "ja": {
+      "title": "暗号化テストは plan のみを検査し、apply 後のドリフトを検知しない",
+      "message": "storage.tftest.hcl:17 は `command = plan` で設定上の sse_algorithm を検査するだけで、デプロイ済みバケットの状態を見ていない。refresh-only plan、AWS Config ルール、定期チェックのいずれもないため、実質的に DriftDetected は FALSE である。"
+    }
+  },
+  {
+    "id": "1d58718111791c60",
+    "rule": "impl/nonconformance",
+    "level": "note",
+    "title": "SSE uses the AWS-managed key, not a dedicated service key",
+    "message": "storage.tf:11 sets sse_algorithm = aws:kms without kms_master_key_id, so the aws/s3 managed key is used; any principal with s3:GetObject in the account can decrypt, and key access cannot be scoped to the service.",
+    "requirements": [
+      "CC-02.01",
+      "CC-02.02"
+    ],
+    "threats": [
+      "T3"
+    ],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/storage.tf",
+      "line": 11
+    },
+    "cwe": [
+      "CWE-284"
+    ],
+    "assets": [],
+    "ja": {
+      "title": "SSE が専用のサービスキーではなく AWS 管理キーを使用している",
+      "message": "storage.tf:11 は kms_master_key_id なしで sse_algorithm = aws:kms を指定しており、aws/s3 管理キーが使われる。アカウント内で s3:GetObject を持つ任意のプリンシパルが復号でき、キーへのアクセスをサービスに限定できない。"
+    }
+  },
+  {
+    "id": "7f905a948c66e2a6",
+    "rule": "asset/violation",
+    "level": "error",
+    "title": "production — CC-01.02: Every deployed change MUST have passed its tests",
+    "message": "EmergencyDeploy adds an approved change to deployed without requiring c \\in tested; the design config Emergency.cfg sets AllowEmergency = TRUE, so DeployedChangesTested is violated (the model's expect: pass is wrong).",
+    "requirements": [
+      "CC-01.02"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/model/spec/ChangeControl.tla",
+      "line": 52
+    },
+    "cwe": [],
+    "assets": [
+      "production"
+    ],
+    "ja": {
+      "title": "production — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)",
+      "message": "EmergencyDeploy は c \\in tested を要求せずに承認済みの変更を deployed に追加する。設計構成 Emergency.cfg は AllowEmergency = TRUE を設定しているため、DeployedChangesTested は違反される(モデルの expect: pass は誤りである)。"
+    }
+  },
+  {
+    "id": "ddb7c4b73abe4553",
+    "rule": "asset/unverified",
+    "level": "note",
+    "title": "example-production-data — CC-01.01: A change MUST be approved by someone other than its author before it is deployed",
+    "message": "No pipeline or approval gate for applying storage.tf is present in the inputs.",
+    "requirements": [
+      "CC-01.01"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/storage.tf",
+      "line": 3
+    },
+    "cwe": [],
+    "assets": [
+      "data-bucket"
+    ],
+    "ja": {
+      "title": "example-production-data — CC-01.01: 変更はデプロイ前に、その作成者以外の者によって承認されなければならない(MUST)",
+      "message": "入力内には storage.tf を適用するためのパイプラインも承認ゲートも存在しない。"
+    }
+  },
+  {
+    "id": "5f7a648efbc2b39c",
+    "rule": "asset/unverified",
+    "level": "note",
+    "title": "example-production-data — CC-01.02: Every deployed change MUST have passed its tests",
+    "message": "infra/tests/storage.tftest.hcl exists, but nothing shows tests gate the apply of this bucket.",
+    "requirements": [
+      "CC-01.02"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/storage.tf",
+      "line": 3
+    },
+    "cwe": [],
+    "assets": [
+      "data-bucket"
+    ],
+    "ja": {
+      "title": "example-production-data — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)",
+      "message": "infra/tests/storage.tftest.hcl は存在するが、テストがこのバケットの apply のゲートとして機能していることを示すものはない。"
+    }
+  },
+  {
+    "id": "383769636c3fac93",
+    "rule": "asset/unverified",
+    "level": "note",
+    "title": "example-production-data — CC-02.02: Access to production data MUST be reviewed every quarter",
+    "message": "No bucket policy, IAM, or access-review process is defined in the inputs.",
+    "requirements": [
+      "CC-02.02"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/storage.tf",
+      "line": 3
+    },
+    "cwe": [],
+    "assets": [
+      "data-bucket"
+    ],
+    "ja": {
+      "title": "example-production-data — CC-02.02: 本番データへのアクセスは四半期ごとにレビューされなければならない(MUST)",
+      "message": "入力内にはバケットポリシー、IAM、アクセスレビューのプロセスのいずれも定義されていない。"
+    }
+  },
+  {
+    "id": "d5609c2e58d5cf55",
+    "rule": "asset/unverified",
+    "level": "note",
+    "title": "aws_s3_bucket_server_side_encryption_configuration.data — CC-01.01: A change MUST be approved by someone other than its author before it is deployed",
+    "message": "No approval gate for applying this Terraform resource is present.",
+    "requirements": [
+      "CC-01.01"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/storage.tf",
+      "line": 7
+    },
+    "cwe": [],
+    "assets": [
+      "data-bucket-sse"
+    ],
+    "ja": {
+      "title": "aws_s3_bucket_server_side_encryption_configuration.data — CC-01.01: 変更はデプロイ前に、その作成者以外の者によって承認されなければならない(MUST)",
+      "message": "この Terraform リソースの適用に対する承認ゲートは存在しない。"
+    }
+  },
+  {
+    "id": "e4b6ad43b863724d",
+    "rule": "asset/unverified",
+    "level": "note",
+    "title": "aws_s3_bucket_server_side_encryption_configuration.data — CC-01.02: Every deployed change MUST have passed its tests",
+    "message": "A tftest file exists but nothing shows it gates deployment.",
+    "requirements": [
+      "CC-01.02"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/infra/storage.tf",
+      "line": 7
+    },
+    "cwe": [],
+    "assets": [
+      "data-bucket-sse"
+    ],
+    "ja": {
+      "title": "aws_s3_bucket_server_side_encryption_configuration.data — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)",
+      "message": "tftest ファイルは存在するが、それがデプロイのゲートとして機能していることを示すものはない。"
+    }
+  },
+  {
+    "id": "0d01c32e383bf189",
+    "rule": "asset/violation",
+    "level": "error",
+    "title": "Deploy / EmergencyDeploy — CC-01.02: Every deployed change MUST have passed its tests",
+    "message": "EmergencyDeploy deploys without c \\in tested, enabled by AllowEmergency = TRUE in ChangeControl.cfg and Emergency.cfg; an untested change reaches production (threat T2).",
+    "requirements": [
+      "CC-01.02"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/model/spec/ChangeControl.tla",
+      "line": 52
+    },
+    "cwe": [],
+    "assets": [
+      "deploy-step"
+    ],
+    "ja": {
+      "title": "Deploy / EmergencyDeploy — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)",
+      "message": "EmergencyDeploy は c \\in tested なしでデプロイを行い、これは ChangeControl.cfg および Emergency.cfg の AllowEmergency = TRUE によって有効化されている。その結果、テストされていない変更が本番環境に到達する(脅威 T2)。"
+    }
+  },
+  {
+    "id": "04c0fb15c2e2354c",
+    "rule": "asset/violation",
+    "level": "error",
+    "title": "Approve(c, p) — CC-01.02: Every deployed change MUST have passed its tests",
+    "message": "Approval alone is sufficient for EmergencyDeploy; approval does not require prior testing, so an approved change deploys untested.",
+    "requirements": [
+      "CC-01.02"
+    ],
+    "threats": [],
+    "spec": null,
+    "trace": [],
+    "location": {
+      "artifact": "change-control/model/spec/ChangeControl.tla",
+      "line": 54
+    },
+    "cwe": [],
+    "assets": [
+      "approve-step"
+    ],
+    "ja": {
+      "title": "Approve(c, p) — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)",
+      "message": "EmergencyDeploy は承認のみで実行できる。承認には事前のテストが要求されないため、承認済みの変更はテストされないままデプロイされる。"
+    }
+  }
+]

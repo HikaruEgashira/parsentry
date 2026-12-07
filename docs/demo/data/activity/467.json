@@ -1,0 +1,1 @@
+{"seq":467,"scan":"privacy-service-bebef23692","task":"T2","run":20,"ts":"2026-12-07T13:54:28Z","kind":"text","tool":null,"tool_use_id":null,"is_error":0,"summary":"Spec は `NoSharing = TRUE` を前提としていますが、実装は無条件に送信しています。","detail":"Spec は `NoSharing = TRUE` を前提としていますが、実装は無条件に送信しています。"}

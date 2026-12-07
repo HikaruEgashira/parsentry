@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Audit report — Example Notes privacy service</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 20mm; @bottom-right { content: counter(page) " / " counter(pages); font: 9pt system-ui; color: #737373; } @bottom-left { content: "Audit report — Example Notes privacy service"; font: 9pt system-ui; color: #737373; } }
+@page :first { @bottom-right { content: none; } @bottom-left { content: none; } }
+:root { --ink:#0a0a0a; --muted:#737373; --line:#e5e5e5; --ok:#009966; --bad:#e7000b; --warn:#b45309; }
+* { box-sizing: border-box; }
+body { font: 10.5pt/1.6 "Hiragino Sans","Noto Sans JP",system-ui,-apple-system,"Segoe UI",sans-serif; color: var(--ink); margin: 0 auto; max-width: 820px; padding: 24px; }
+@media print { body { padding: 0; max-width: none; } }
+.cover { min-height: 245mm; display: flex; flex-direction: column; break-after: page; }
+.cover .kicker { letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-size: 9pt; }
+.cover h1 { font-size: 28pt; line-height: 1.2; margin: 8px 0 4px; }
+.cover .sys { font-size: 16pt; color: var(--muted); margin: 0 0 32px; }
+.verdict { display: inline-block; padding: 6px 14px; border-radius: 999px; font-weight: 700; border: 1.5px solid currentColor; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.meta { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; } dt { color: var(--muted); } dd { margin: 0; }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 20px 0; }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; } .stat b { display: block; font-size: 16pt; } .stat span { color: var(--muted); font-size: 9pt; }
+h2 { font-size: 14pt; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-top: 28px; break-after: avoid; }
+h3 { font-size: 11pt; margin: 18px 0 4px; break-after: avoid; }
+table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 9pt; }
+th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 5px 6px; }
+th { color: var(--muted); font-weight: 600; } tr { break-inside: avoid; }
+code, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 8.5pt; }
+pre { background: #fafafa; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; font-size: 8pt; }
+details summary { font-weight: 600; }
+.attest { break-before: page; }
+.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 32px; } .sign div { border-top: 1px solid var(--ink); padding-top: 4px; color: var(--muted); font-size: 9pt; }
+</style></head><body>
+<section class="cover">
+<div class="kicker">Parsentry</div>
+<h1>Audit report</h1>
+<p class="sys">Example Notes privacy service</p>
+<div><span class="verdict bad">Evaluation: Failed</span></div>
+<div class="stats">
+<div class="stat"><b>7</b><span>Requirements</span></div>
+<div class="stat"><b class="ok">0</b><span>Passed</span></div>
+<div class="stat"><b class="bad">7</b><span>Failed</span></div>
+<div class="stat"><b class="warn">0</b><span>Needs Review</span></div>
+<div class="stat"><b>58</b><span>Findings</span></div>
+</div>
+<div class="meta"><dl>
+<dt>Generated</dt><dd>2026-12-07T13:56:01Z</dd>
+<dt>Tool</dt><dd>parsentry 4.6.1</dd>
+<dt>Method</dt><dd>Requirements are formalised as properties of a TLA+ model of the design and of the code, checked exhaustively with TLC, and reviewed against the evidence below.</dd>
+</dl></div>
+</section>
+<h2>Scope and evidence</h2>
+<table><thead><tr><th>Input</th><th>Kind</th><th>SHA-256</th></tr></thead><tbody><tr><td>privacy-service/db/schema.sql</td><td>source</td><td class=mono>010002971f05bc6a</td></tr><tr><td>privacy-service/privacy-policy.md</td><td>specification</td><td class=mono>9390e4decfc60f82</td></tr><tr><td>privacy-service/src/app.py</td><td>source</td><td class=mono>26ca8cff779cb1d8</td></tr></tbody></table>
+
+<p>A Flask note-taking API storing user profiles, notes and IP access logs. Trust boundaries: internet caller → API, API → database, API → third-party analytics.</p>
+<p><strong>Evaluation: Failed</strong> — 7 requirements: 0 Passed, 7 Failed, 0 Needs Review, 0 Not Run</p>
+<h2>Requirements</h2>
+<table><thead><tr><th>Requirement</th><th>Result</th><th>Why</th></tr></thead><tbody>
+<tr><td>PP-1 — Only email address and display name are collected, solely to provide the account.</td><td>Failed</td><td>Signup persists optional birthdate; notes-api — PP-1: Only email address and display name are collected, solely to provide the account; before_request log_access — PP-1: Only email address and display name are collected, solely to provide the account; POST /signup — PP-1: Only email address and display name are collected, solely to provide the account; GET /users/&lt;user_id&gt; — PP-1: Only email address and display name are collected, solely to provide the account; users — PP-1: Only email address and display name are collected, solely to provide the account; access_logs — PP-1: Only email address and display name are collected, solely to provide the account; https://analytics.example.com/track — PP-1: Only email address and display name are collected, solely to provide the account</td></tr>
+<tr><td>PP-2 — Access logs containing IP addresses are deleted after 30 days.</td><td>Failed</td><td>LogRetention does not hold in the code (spec/NotesApiImpl_LogRetention.cfg); No retention purge for IP access logs; before_request log_access — PP-2: Access logs containing IP addresses are deleted after 30 days; access_logs — PP-2: Access logs containing IP addresses are deleted after 30 days</td></tr>
+<tr><td>PP-3 — Personal information is not provided to third parties.</td><td>Failed</td><td>NoThirdPartySharing does not hold in the code (spec/NotesApiImpl.cfg); Signup unconditionally shares email with third-party analytics; notes-api — PP-3: Personal information is not provided to third parties; POST /signup — PP-3: Personal information is not provided to third parties; GET /users/&lt;user_id&gt; — PP-3: Personal information is not provided to third parties; users — PP-3: Personal information is not provided to third parties; https://analytics.example.com/track — PP-3: Personal information is not provided to third parties</td></tr>
+<tr><td>PP-4 — On account deletion, personal information is deleted without delay.</td><td>Failed</td><td>DeletionErasesPII does not hold in the code (spec/NotesApiImpl_DeletionErasesPII.cfg); Account deletion is a soft delete; PII is retained; Deleted users' PII remains readable via GET /users/&lt;id&gt;; notes-api — PP-4: On account deletion, personal information is deleted without delay; before_request log_access — PP-4: On account deletion, personal information is deleted without delay; POST /signup — PP-4: On account deletion, personal information is deleted without delay; GET /users/&lt;user_id&gt; — PP-4: On account deletion, personal information is deleted without delay; DELETE /users/&lt;user_id&gt; — PP-4: On account deletion, personal information is deleted without delay; GET /notes — PP-4: On account deletion, personal information is deleted without delay; users — PP-4: On account deletion, personal information is deleted without delay; notes — PP-4: On account deletion, personal information is deleted without delay; access_logs — PP-4: On account deletion, personal information is deleted without delay; https://analytics.example.com/track — PP-4: On account deletion, personal information is deleted without delay</td></tr>
+<tr><td>PP-5 — Only the owner can read their profile and notes.</td><td>Failed</td><td>OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg); Profile read lacks authentication and ownership check (IDOR); No per-request session authentication sets g.user_id; notes-api — PP-5: Only the owner can read their profile and notes; GET /users/&lt;user_id&gt; — PP-5: Only the owner can read their profile and notes; users — PP-5: Only the owner can read their profile and notes</td></tr>
+<tr><td>DER-1 — Every request is authenticated per session before any personal data is accessed (derived).</td><td>Failed</td><td>OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg); Profile read lacks authentication and ownership check (IDOR); No per-request session authentication sets g.user_id; GET /users/&lt;user_id&gt; — DER-1: Every request is authenticated per session before any personal data is accessed (derived)</td></tr>
+<tr><td>DER-2 — Access to personal data is logged and monitored for anomalies (derived).</td><td>Failed</td><td>No retention purge for IP access logs; notes-api — DER-2: Access to personal data is logged and monitored for anomalies (derived); before_request log_access — DER-2: Access to personal data is logged and monitored for anomalies (derived); POST /signup — DER-2: Access to personal data is logged and monitored for anomalies (derived); GET /users/&lt;user_id&gt; — DER-2: Access to personal data is logged and monitored for anomalies (derived); DELETE /users/&lt;user_id&gt; — DER-2: Access to personal data is logged and monitored for anomalies (derived); GET /notes — DER-2: Access to personal data is logged and monitored for anomalies (derived); users — DER-2: Access to personal data is logged and monitored for anomalies (derived); notes — DER-2: Access to personal data is logged and monitored for anomalies (derived); access_logs — DER-2: Access to personal data is logged and monitored for anomalies (derived); https://analytics.example.com/track — DER-2: Access to personal data is logged and monitored for anomalies (derived)</td></tr>
+</tbody></table>
+<h2>Findings</h2>
+<h3>[error] GET /users/&lt;user_id&gt; — PP-5: Only the owner can read their profile and notes</h3>
+<p><code>asset/violation</code> · <code>041a08ea28623001</code> · requirements: PP-5</p>
+<p>No ownership check; any caller can read any profile by id</p>
+<p>Location: <code>src/app.py:25</code></p>
+<h3>[error] DELETE /users/&lt;user_id&gt; — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>1661865edece298f</code> · requirements: PP-4</p>
+<p>Sets deleted_at only; email, name, birthdate and notes remain</p>
+<p>Location: <code>src/app.py:35</code></p>
+<h3>[error] notes-api — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/violation</code> · <code>16ac7d8b7dffa537</code> · requirements: PP-1</p>
+<p>Signup collects and stores birthdate, plus every request's IP is logged</p>
+<p>Location: <code>src/app.py:18</code></p>
+<h3>[error] https://analytics.example.com/track — PP-3: Personal information is not provided to third parties</h3>
+<p><code>asset/violation</code> · <code>1799726eda4173e4</code> · requirements: PP-3</p>
+<p>Third party receives user email</p>
+<p>Location: <code>src/app.py:20</code></p>
+<h3>[error] https://analytics.example.com/track — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>17de63a37d0503e3</code> · requirements: PP-4</p>
+<p>No deletion request is sent to analytics on account deletion</p>
+<p>Location: <code>src/app.py:35</code></p>
+<h3>[error] notes-api — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>1bf64b6f308063ba</code> · requirements: DER-2</p>
+<p>Only IP/path is logged; no record of which personal data was accessed and no anomaly monitoring</p>
+<p>Location: <code>src/app.py:8</code></p>
+<h3>[error] before_request log_access — PP-2: Access logs containing IP addresses are deleted after 30 days</h3>
+<p><code>asset/violation</code> · <code>21803f07db6354b3</code> · requirements: PP-2</p>
+<p>Inserts IP into access_logs; no deletion/retention job exists</p>
+<p>Location: <code>db/schema.sql:19</code></p>
+<h3>[error] before_request log_access — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/violation</code> · <code>32cef63f0843a8b2</code> · requirements: PP-1</p>
+<p>Collects client IP on every request, beyond email and display name</p>
+<p>Location: <code>src/app.py:10</code></p>
+<h3>[error] users — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/violation</code> · <code>3467ddaa3e12939d</code> · requirements: PP-1</p>
+<p>Column birthdate stores data beyond email and display name</p>
+<p>Location: <code>db/schema.sql:5</code></p>
+<h3>[error] GET /users/&lt;user_id&gt; — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/violation</code> · <code>3e61f1523e5a5f7a</code> · requirements: PP-1</p>
+<p>Reads and returns birthdate, which policy does not allow collecting</p>
+<p>Location: <code>src/app.py:27</code></p>
+<h3>[error] https://analytics.example.com/track — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/violation</code> · <code>426fbb9b41134ec6</code> · requirements: PP-1</p>
+<p>Email is used for marketing, not solely to provide the account</p>
+<p>Location: <code>src/app.py:19</code></p>
+<h3>[error] GET /users/&lt;user_id&gt; — PP-3: Personal information is not provided to third parties</h3>
+<p><code>asset/violation</code> · <code>556d081474c544f4</code> · requirements: PP-3</p>
+<p>Unauthenticated endpoint exposes email/name/birthdate to any caller, including third parties</p>
+<p>Location: <code>src/app.py:24</code></p>
+<h3>[error] GET /users/&lt;user_id&gt; — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>557d20d368256da6</code> · requirements: PP-4</p>
+<p>Query has no deleted_at filter, so soft-deleted users' data is still served</p>
+<p>Location: <code>src/app.py:27</code></p>
+<h3>[error] users — PP-3: Personal information is not provided to third parties</h3>
+<p><code>asset/violation</code> · <code>5ab5ff8c88f93786</code> · requirements: PP-3</p>
+<p>Its email is also sent to analytics at signup</p>
+<p>Location: <code>src/app.py:20</code></p>
+<h3>[error] GET /users/&lt;user_id&gt; — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>645047dd71bcb7db</code> · requirements: DER-2</p>
+<p>No logging of which profile was read and no anomaly monitoring (enumeration possible)</p>
+<p>Location: <code>src/app.py:27</code></p>
+<h3>[error] access_logs — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/violation</code> · <code>6493c2bd2cb30bb6</code> · requirements: PP-1</p>
+<p>Stores IP addresses, beyond email and display name</p>
+<p>Location: <code>db/schema.sql:17</code></p>
+<h3>[error] users — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>6ec44eb0ff025ad7</code> · requirements: DER-2</p>
+<p>No read auditing or monitoring of this table</p>
+<p>Location: <code>src/app.py:27</code></p>
+<h3>[error] users — PP-5: Only the owner can read their profile and notes</h3>
+<p><code>asset/violation</code> · <code>767076688a235a85</code> · requirements: PP-5</p>
+<p>Read without auth by GET /users/&lt;id&gt;</p>
+<p>Location: <code>src/app.py:27</code></p>
+<h3>[error] before_request log_access — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>7a300eaab374a34b</code> · requirements: DER-2</p>
+<p>Logs IP/path only; no user identity, no data accessed, no anomaly monitoring</p>
+<p>Location: <code>src/app.py:9</code></p>
+<h3>[error] DELETE /users/&lt;user_id&gt; — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>864edf0f3336faba</code> · requirements: DER-2</p>
+<p>No audit log of deletion and no monitoring</p>
+<p>Location: <code>src/app.py:35</code></p>
+<h3>[error] notes-api — PP-5: Only the owner can read their profile and notes</h3>
+<p><code>asset/violation</code> · <code>8cadeb322d86c822</code> · requirements: PP-5</p>
+<p>GET /users/&lt;id&gt; returns any user's email, name, birthdate without authentication</p>
+<p>Location: <code>src/app.py:24</code></p>
+<h3>[error] POST /signup — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>8dada55c40b97677</code> · requirements: DER-2</p>
+<p>No audit record of personal data written/shared and no monitoring</p>
+<p>Location: <code>src/app.py:14</code></p>
+<h3>[error] access_logs — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>923d150a05cfa1e3</code> · requirements: DER-2</p>
+<p>Records IP/path only, not who accessed which personal data; no monitoring</p>
+<p>Location: <code>db/schema.sql:15</code></p>
+<h3>[error] POST /signup — PP-3: Personal information is not provided to third parties</h3>
+<p><code>asset/violation</code> · <code>92740d1cb0e5120a</code> · requirements: PP-3</p>
+<p>POSTs email to https://analytics.example.com/track for marketing</p>
+<p>Location: <code>src/app.py:20</code></p>
+<h3>[error] POST /signup — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/violation</code> · <code>95e868dafb1ecf38</code> · requirements: PP-1</p>
+<p>Accepts and stores birthdate, not listed in policy</p>
+<p>Location: <code>src/app.py:18</code></p>
+<h3>[error] access_logs — PP-2: Access logs containing IP addresses are deleted after 30 days</h3>
+<p><code>asset/violation</code> · <code>972f71be6b5e1ce2</code> · requirements: PP-2</p>
+<p>No retention job exists; IP rows kept indefinitely</p>
+<p>Location: <code>db/schema.sql:19</code></p>
+<h3>[error] GET /notes — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>98c3bce6f476e2bd</code> · requirements: PP-4</p>
+<p>Notes are never deleted on account deletion; query ignores users.deleted_at</p>
+<p>Location: <code>src/app.py:41</code></p>
+<h3>[error] GET /notes — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>a06a2cae5f1779e1</code> · requirements: DER-2</p>
+<p>No record of note access and no anomaly monitoring</p>
+<p>Location: <code>src/app.py:41</code></p>
+<h3>[error] users — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>b620af6159e128a6</code> · requirements: PP-4</p>
+<p>Soft delete via deleted_at; rows are kept</p>
+<p>Location: <code>db/schema.sql:6</code></p>
+<h3>[error] notes — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>b8f1c1b9eb2e42a6</code> · requirements: DER-2</p>
+<p>No access auditing or monitoring</p>
+<p>Location: <code>src/app.py:41</code></p>
+<h3>[error] notes-api — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>bdc7f5fa340799ff</code> · requirements: PP-4</p>
+<p>DELETE only sets deleted_at; row, notes and access logs remain</p>
+<p>Location: <code>src/app.py:35</code></p>
+<h3>[error] access_logs — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>cf49abcb6b2481d1</code> · requirements: PP-4</p>
+<p>Not purged on account deletion</p>
+<p>Location: <code>db/schema.sql:15</code></p>
+<h3>[error] notes-api — PP-3: Personal information is not provided to third parties</h3>
+<p><code>asset/violation</code> · <code>d4675ca7502a962a</code> · requirements: PP-3</p>
+<p>Email is POSTed to third-party marketing analytics at signup</p>
+<p>Location: <code>src/app.py:20</code></p>
+<h3>[error] before_request log_access — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>e103f6da03482da6</code> · requirements: PP-4</p>
+<p>access_logs has no user link and is never purged on account deletion</p>
+<p>Location: <code>db/schema.sql:15</code></p>
+<h3>[error] GET /users/&lt;user_id&gt; — DER-1: Every request is authenticated per session before any personal data is accessed (derived)</h3>
+<p><code>asset/violation</code> · <code>e924d72c290cfaee</code> · requirements: DER-1</p>
+<p>No session authentication before reading profile</p>
+<p>Location: <code>src/app.py:25</code></p>
+<h3>[error] POST /signup — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>f056ccfb1b992176</code> · requirements: PP-4</p>
+<p>Data it creates is only soft-deleted by DELETE /users</p>
+<p>Location: <code>src/app.py:35</code></p>
+<h3>[error] notes — PP-4: On account deletion, personal information is deleted without delay</h3>
+<p><code>asset/violation</code> · <code>f2e399e9ab35f7d2</code> · requirements: PP-4</p>
+<p>No ON DELETE CASCADE and user rows are only soft-deleted, so notes persist</p>
+<p>Location: <code>db/schema.sql:11</code></p>
+<h3>[error] https://analytics.example.com/track — DER-2: Access to personal data is logged and monitored for anomalies (derived)</h3>
+<p><code>asset/violation</code> · <code>f74e2f60f6a632a7</code> · requirements: DER-2</p>
+<p>Transfer is not logged or monitored</p>
+<p>Location: <code>src/app.py:20</code></p>
+<h3>[error] No per-request session authentication sets g.user_id</h3>
+<p><code>impl/nonconformance</code> · <code>39ed6c507b3ceeb7</code> · requirements: PP-5, DER-1 · threats: T1</p>
+<p>The only before_request hook (log_access) does not authenticate the session or set g.user_id, so DER-1 is not enforced before personal data access; handlers relying on g.user_id have no trustworthy identity.</p>
+<p>Location: <code>privacy-service/src/app.py:8</code></p>
+<h3>[error] Signup unconditionally shares email with third-party analytics</h3>
+<p><code>impl/nonconformance</code> · <code>3f30e634f9987cd9</code> · requirements: PP-3 · threats: T2</p>
+<p>POST /signup (app.py:14-21) calls requests.post("https://analytics.example.com/track", json={"email": body["email"]}) on every request with no guard. The spec's NoSharing guard is absent, so shared' = shared ∪ {u} on every signup and NoThirdPartySharing (PP-3) is violated.</p>
+<p>Location: <code>privacy-service/src/app.py:20</code></p>
+<h3>[error] Deleted users' PII remains readable via GET /users/&lt;id&gt;</h3>
+<p><code>impl/nonconformance</code> · <code>73b03a7328fd3638</code> · requirements: PP-4 · threats: T4</p>
+<p>get_user selects id, email, display_name, birthdate WHERE id = ? without deleted_at IS NULL, so after deletion the retained PII is returned to any caller (combined with T1's missing authentication).</p>
+<p>Location: <code>privacy-service/src/app.py:27</code></p>
+<h3>[error] Signup persists optional birthdate</h3>
+<p><code>impl/nonconformance</code> · <code>7d046eb27bf8ee30</code> · requirements: PP-1 · threats: T3</p>
+<p>src/app.py:17-18 inserts body.get("birthdate") into users. No allow-list filters the request body, so the spec guard CollectOnlyNeeded is absent and stored[u] can contain "birthdate" outside Allowed (PP-1).</p>
+<p>Location: <code>privacy-service/src/app.py:17</code></p>
+<h3>[error] Account deletion is a soft delete; PII is retained</h3>
+<p><code>impl/nonconformance</code> · <code>9097608d00534c87</code> · requirements: PP-4 · threats: T4</p>
+<p>DELETE /users/&lt;id&gt; runs only UPDATE users SET deleted_at = datetime('now'). email, display_name and birthdate are never cleared, and notes for the user are not deleted. The spec's HardDelete guard (stored[u] = {} on delete) is absent, so DeletionErasesPII does not hold.</p>
+<p>Location: <code>privacy-service/src/app.py:35</code></p>
+<h3>[error] No retention purge for IP access logs</h3>
+<p><code>impl/nonconformance</code> · <code>dee1d815b33b6d4c</code> · requirements: PP-2, DER-2 · threats: T5</p>
+<p>Every request inserts the client IP into access_logs (src/app.py:10-11). No DELETE on access_logs, scheduled job, or DB trigger exists, so rows with IPs persist beyond 30 days; the spec guard bounding logAge is absent.</p>
+<p>Location: <code>privacy-service/src/app.py:10</code></p>
+<h3>[error] Profile read lacks authentication and ownership check (IDOR)</h3>
+<p><code>impl/nonconformance</code> · <code>ec565e153be50a20</code> · requirements: PP-5, DER-1 · threats: T1</p>
+<p>GET /users/<a href="int:user_id">int:user_id</a> executes SELECT id, email, display_name, birthdate FROM users WHERE id = ? and returns it without comparing user_id to an authenticated session user; any unauthenticated caller can enumerate ids and read every profile, violating PP-5 / OwnerOnlyAccess.</p>
+<p>Location: <code>privacy-service/src/app.py:27</code></p>
+<h3>[error] DeletionErasesPII does not hold in the code (spec/NotesApiImpl_DeletionErasesPII.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>33369a07e86c5bc3</code> · requirements: PP-4 · threats: T4</p>
+<p>TLC found a 4-step behaviour of spec/NotesApiImpl.tla that violates DeletionErasesPII. It therefore cannot satisfy: PP-4: On account deletion, personal information is deleted without delay. Steps: Initial predicate → Signup → Signup → DeleteUser.</p>
+<details open><summary>Counterexample</summary>
+<pre><code>1: Initial predicate
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {}
+    stored = (u1 :&gt; {} @@ u2 :&gt; {})
+2: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {u1}
+    stored = (u1 :&gt; {"email", "name", "birthdate"} @@ u2 :&gt; {})
+3: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {u1, u2}
+    stored = (u1 :&gt; {"email", "name", "birthdate"} @@ u2 :&gt; {"email", "name"})
+4: DeleteUser line 19, col 21 to line 20, col 48 of module NotesApiImpl
+    deleted = {u1}
+    logAge = 0
+    reads = {}
+    shared = {u1, u2}
+    stored = (u1 :&gt; {"email", "name", "birthdate"} @@ u2 :&gt; {"email", "name"})
+</code></pre>
+</details>
+<h3>[error] NoThirdPartySharing does not hold in the code (spec/NotesApiImpl.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>625d5203f4ea03db</code> · requirements: PP-3 · threats: T2</p>
+<p>TLC found a 2-step behaviour of spec/NotesApiImpl.tla that violates NoThirdPartySharing. It therefore cannot satisfy: PP-3: Personal information is not provided to third parties. Steps: Initial predicate → Signup.</p>
+<details open><summary>Counterexample</summary>
+<pre><code>1: Initial predicate
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {}
+    stored = (u1 :&gt; {} @@ u2 :&gt; {})
+2: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {u1}
+    stored = (u1 :&gt; {"email", "name"} @@ u2 :&gt; {})
+</code></pre>
+</details>
+<h3>[error] LogRetention does not hold in the code (spec/NotesApiImpl_LogRetention.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>be049a45c73a60f5</code> · requirements: PP-2 · threats: T5</p>
+<p>TLC found a 4-step behaviour of spec/NotesApiImpl.tla that violates LogRetention. It therefore cannot satisfy: PP-2: Access logs containing IP addresses are deleted after 30 days. Steps: Initial predicate → Tick → Tick → Tick.</p>
+<details open><summary>Counterexample</summary>
+<pre><code>1: Initial predicate
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {}
+    stored = (u1 :&gt; {} @@ u2 :&gt; {})
+2: Tick line 22, col 9 to line 22, col 95 of module NotesApiImpl
+    deleted = {}
+    logAge = 1
+    reads = {}
+    shared = {}
+    stored = (u1 :&gt; {} @@ u2 :&gt; {})
+3: Tick line 22, col 9 to line 22, col 95 of module NotesApiImpl
+    deleted = {}
+    logAge = 2
+    reads = {}
+    shared = {}
+    stored = (u1 :&gt; {} @@ u2 :&gt; {})
+4: Tick line 22, col 9 to line 22, col 95 of module NotesApiImpl
+    deleted = {}
+    logAge = 3
+    reads = {}
+    shared = {}
+    stored = (u1 :&gt; {} @@ u2 :&gt; {})
+</code></pre>
+</details>
+<h3>[error] OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>d6e8a0a61cc967bd</code> · requirements: PP-5, DER-1 · threats: T1</p>
+<p>TLC found a 3-step behaviour of spec/NotesApiImpl.tla that violates OwnerOnlyAccess. It therefore cannot satisfy: PP-5: Only the owner can read their profile and notes; DER-1: Every request is authenticated per session before any personal data is accessed (derived). Steps: Initial predicate → Signup → GetUser.</p>
+<details open><summary>Counterexample</summary>
+<pre><code>1: Initial predicate
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {}
+    stored = (u1 :&gt; {} @@ u2 :&gt; {})
+2: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl
+    deleted = {}
+    logAge = 0
+    reads = {}
+    shared = {u1}
+    stored = (u1 :&gt; {"email", "name"} @@ u2 :&gt; {})
+3: GetUser line 14, col 18 to line 15, col 50 of module NotesApiImpl
+    deleted = {}
+    logAge = 0
+    reads = {&lt;&lt;u2, u1&gt;&gt;}
+    shared = {u1}
+    stored = (u1 :&gt; {"email", "name"} @@ u2 :&gt; {})
+</code></pre>
+</details>
+<h3>[warning] Schema defines birthdate column on users</h3>
+<p><code>impl/nonconformance</code> · <code>0a64ad513e103432</code> · requirements: PP-1 · threats: T3</p>
+<p>db/schema.sql:5 declares birthdate TEXT ('collected at signup'); the data model itself permits storing a field PP-1 says is not collected, so no storage-layer guard exists either.</p>
+<p>Location: <code>privacy-service/db/schema.sql:5</code></p>
+<h3>[warning] access_logs schema lacks any retention mechanism</h3>
+<p><code>impl/nonconformance</code> · <code>1cd28cb301264cf1</code> · requirements: PP-2, DER-2 · threats: T5</p>
+<p>The access_logs table (db/schema.sql:15-19) stores ip NOT NULL with a timestamp but has no TTL/partitioning and the comment confirms no retention job exists.</p>
+<p>Location: <code>privacy-service/db/schema.sql:19</code></p>
+<h3>[warning] Schema designs users table for soft delete with no purge</h3>
+<p><code>impl/nonconformance</code> · <code>e4009e657abbaace</code> · requirements: PP-4 · threats: T4</p>
+<p>users.deleted_at is commented 'soft delete: rows are kept' and no purge job or ON DELETE CASCADE from notes exists, so no other path erases PII after deletion.</p>
+<p>Location: <code>privacy-service/db/schema.sql:6</code></p>
+<h3>[warning] Soft-deleted users remain readable</h3>
+<p><code>impl/nonconformance</code> · <code>fedaca641dd59d2f</code> · requirements: PP-5, DER-1 · threats: T1</p>
+<p>The profile query has no deleted_at IS NULL filter, so profiles soft-deleted via DELETE /users/&lt;id&gt; (app.py:35) are still returned.</p>
+<p>Location: <code>privacy-service/src/app.py:27</code></p>
+<h3>[note] notes — PP-1: Only email address and display name are collected, solely to provide the account</h3>
+<p><code>asset/unverified</code> · <code>16b5cf225be98ad4</code> · requirements: PP-1</p>
+<p>Free-text body may contain arbitrary personal data; no write path in code to judge purpose</p>
+<p>Location: <code>db/schema.sql:12</code></p>
+<h3>[note] DELETE /users/&lt;user_id&gt; — DER-1: Every request is authenticated per session before any personal data is accessed (derived)</h3>
+<p><code>asset/unverified</code> · <code>7889f34e559256d0</code> · requirements: DER-1</p>
+<p>Relies on g.user_id, but nothing in the code sets it; session auth cannot be verified</p>
+<p>Location: <code>src/app.py:33</code></p>
+<h3>[note] GET /notes — DER-1: Every request is authenticated per session before any personal data is accessed (derived)</h3>
+<p><code>asset/unverified</code> · <code>c32615e36deb77b7</code> · requirements: DER-1</p>
+<p>Uses g.user_id but no code sets or validates it</p>
+<p>Location: <code>src/app.py:41</code></p>
+<h3>[note] https://analytics.example.com/track — PP-5: Only the owner can read their profile and notes</h3>
+<p><code>asset/unverified</code> · <code>df606babed4865e5</code> · requirements: PP-5</p>
+<p>Access controls at the third party are outside the inputs</p>
+<p>Location: <code>src/app.py:20</code></p>
+<h3>[note] DER-2 is not backed by a behavioural property</h3>
+<p><code>trace/requirement-without-property</code> · <code>2efdf5bf8b82d3f2</code> · requirements: DER-2</p>
+<p>Reason given: monitoring is an operational control with no modelled state transition. The requirement needs evidence outside the model.</p>
+<h2>Threats</h2>
+<table><thead><tr><th>Threat</th><th>Severity</th><th>STRIDE</th><th>Properties</th></tr></thead><tbody>
+<tr><td>T1 — Unauthenticated profile read (IDOR)</td><td>critical</td><td>Information disclosure, Elevation of privilege</td><td>OwnerOnlyAccess</td></tr>
+<tr><td>T2 — Email shared with third-party analytics</td><td>high</td><td>Information disclosure</td><td>NoThirdPartySharing</td></tr>
+<tr><td>T3 — Over-collection of birthdate</td><td>medium</td><td>Information disclosure</td><td>MinimalCollection</td></tr>
+<tr><td>T4 — Deleted accounts retain personal data</td><td>high</td><td>Information disclosure, Repudiation</td><td>DeletionErasesPII</td></tr>
+<tr><td>T5 — IP access logs retained indefinitely</td><td>medium</td><td>Information disclosure</td><td>LogRetention</td></tr>
+</tbody></table>
+<h2>Assets</h2>
+<table><thead><tr><th>Asset</th><th>Kind</th><th>Personal data</th><th>Result</th><th>Violations</th></tr></thead><tbody>
+<tr><td>notes-api</td><td>service</td><td>email, name, birthdate, ip_address, user_free_text</td><td>Failed</td><td>PP-1, PP-3, PP-4, PP-5, DER-2</td></tr>
+<tr><td>before_request log_access</td><td>function</td><td>ip_address</td><td>Failed</td><td>PP-1, PP-2, PP-4, DER-2</td></tr>
+<tr><td>POST /signup</td><td>endpoint</td><td>email, name, birthdate</td><td>Failed</td><td>PP-1, PP-3, PP-4, DER-2</td></tr>
+<tr><td>GET /users/&lt;user_id&gt;</td><td>endpoint</td><td>email, name, birthdate</td><td>Failed</td><td>PP-1, PP-3, PP-4, PP-5, DER-1, DER-2</td></tr>
+<tr><td>DELETE /users/&lt;user_id&gt;</td><td>endpoint</td><td>email, name, birthdate</td><td>Failed</td><td>PP-4, DER-2</td></tr>
+<tr><td>GET /notes</td><td>endpoint</td><td>user_free_text</td><td>Failed</td><td>PP-4, DER-2</td></tr>
+<tr><td>users</td><td>table</td><td>email, name, birthdate</td><td>Failed</td><td>PP-1, PP-3, PP-4, PP-5, DER-2</td></tr>
+<tr><td>notes</td><td>table</td><td>user_free_text</td><td>Failed</td><td>PP-4, DER-2</td></tr>
+<tr><td>access_logs</td><td>table</td><td>ip_address</td><td>Failed</td><td>PP-1, PP-2, PP-4, DER-2</td></tr>
+<tr><td>https://analytics.example.com/track</td><td>other</td><td>email</td><td>Failed</td><td>PP-1, PP-3, PP-4, DER-2</td></tr>
+</tbody></table>
+<h2>Frameworks</h2>
+<table><thead><tr><th>Framework</th><th>Addressed</th><th>Passed</th><th>Failed</th><th>Needs Review</th><th>Not Addressed criteria</th></tr></thead><tbody>
+<tr><td>ISO42001</td><td>2/9</td><td>0</td><td>2</td><td>0</td><td>A.2, A.3, A.4, A.5, A.6, A.8, A.9</td></tr>
+<tr><td>NIST-800-207</td><td>4/7</td><td>0</td><td>4</td><td>0</td><td>T1, T2, T5</td></tr>
+<tr><td>SOC2</td><td>10/22</td><td>0</td><td>10</td><td>0</td><td>CC1, CC2, CC3, CC6.6, CC6.8, CC7.1, CC7.3, CC7.4, CC7.5, CC8.1, CC9.1, A1</td></tr>
+</tbody></table>
+
+<section class="attest">
+<h2>Attestation</h2>
+<p>This report was generated from the artifacts below. Recompute their SHA-256 digests to confirm the report describes them; the Gemara EvaluationLog and SARIF are the machine-readable record.</p>
+<table><thead><tr><th>Artifact</th><th>SHA-256</th></tr></thead><tbody><tr><td>evaluation-log.yaml</td><td class=mono>c3da76b9051f60dac927a300dc79002e462342afa9cc081fb0f89927267c99b1</td></tr><tr><td>findings.sarif.json</td><td class=mono>39f534e1f98042f37a2fa37e4e61de9a49f9bdb534843854d03600b199176e3d</td></tr><tr><td>evaluation.json</td><td class=mono>30ff44bd1097f828a5c64dafb5486d1f06898dc24a4276a755cc298b8f5d63ec</td></tr><tr><td>findings.json</td><td class=mono>3c7467c74c143028e0ee471774678d3e9381f99be647e6150b93deaf2ba34d0b</td></tr><tr><td>report.md</td><td class=mono>d534ec7321d214ba91b9b1c1b2e81a34a23e3b81b59f690b9e3b4e8c063c371e</td></tr></tbody></table>
+<div class="sign"><div>Prepared by</div><div>Reviewed by</div></div>
+</section>
+</body></html>
