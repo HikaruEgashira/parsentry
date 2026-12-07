@@ -76,7 +76,7 @@ pub fn config_path() -> PathBuf {
     crate::store::home().join("harness.yaml")
 }
 
-/// Profiles from config, or the harnesses found on PATH.
+/// Profiles from config, or the harnesses found on PATH when config lists none.
 pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
     if let Some(cmd) = agent_override {
         return Ok(vec![Profile {
@@ -90,8 +90,12 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
     let mut ps = if path.is_file() {
         serde_yaml::from_str::<HarnessConfig>(&std::fs::read_to_string(&path)?)?.profiles
     } else {
-        detected()
+        vec![]
     };
+    // harness.yaml with only language/egress keeps the detected harnesses
+    if ps.is_empty() {
+        ps = detected();
+    }
     if ps.is_empty() {
         bail!(
             "no agent harness found: install Claude Code or Codex CLI, or describe one in {}",
