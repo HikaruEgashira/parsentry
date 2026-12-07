@@ -39,6 +39,12 @@ pub struct Profile {
     /// passed to the agent. Resolved once per profile and process; values are never logged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_exec: Option<String>,
+    /// With `agent:`: `--model` for the harness (e.g. `claude-opus-5-5`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// With `agent: claude`: `--effort` (low | medium | high | xhigh | max).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// Lower runs first.
     #[serde(default)]
     pub priority: i32,
@@ -94,6 +100,8 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
             max_concurrent: 4,
             agent: None,
             env_exec: None,
+            model: None,
+            effort: None,
         }]);
     }
     let path = config_path();
@@ -114,14 +122,47 @@ pub fn profiles(agent_override: Option<&str>) -> Result<Vec<Profile>> {
     }
     for p in &mut ps {
         if p.command.trim().is_empty() {
-            p.command = match p.agent.as_deref() {
-                Some("claude") => CLAUDE_COMMAND.into(),
-                Some("codex") => CODEX_COMMAND.into(),
+            let safe = |v: &str| {
+                v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
+            };
+            if ![&p.model, &p.effort]
+                .iter()
+                .all(|v| v.as_deref().is_none_or(safe))
+            {
+                bail!(
+                    "profile `{}`: model / effort may hold only letters, digits, - . _",
+                    p.name
+                );
+            }
+            let (base, model, effort) = match p.agent.as_deref() {
+                Some("claude") => (
+                    CLAUDE_COMMAND.to_string(),
+                    p.model.as_ref().map(|m| format!(" --model {m}")),
+                    p.effort.as_ref().map(|e| format!(" --effort {e}")),
+                ),
+                Some("codex") => (
+                    CODEX_COMMAND.trim_end_matches(" -").to_string(),
+                    p.model.as_ref().map(|m| format!(" --model {m}")),
+                    p.effort
+                        .as_ref()
+                        .map(|e| format!(" -c model_reasoning_effort={e}")),
+                ),
                 other => bail!(
                     "profile `{}`: no command, and agent {other:?} is not claude or codex",
                     p.name
                 ),
             };
+            let tail = if p.agent.as_deref() == Some("codex") {
+                " -"
+            } else {
+                ""
+            };
+            p.command = format!(
+                "{base}{}{}{tail}",
+                model.unwrap_or_default(),
+                effort.unwrap_or_default()
+            );
         }
     }
     ps.sort_by_key(|p| p.priority);
@@ -200,6 +241,8 @@ pub fn detected() -> Vec<Profile> {
             max_concurrent: 4,
             agent: None,
             env_exec: None,
+            model: None,
+            effort: None,
         });
     }
     if on_path("codex") {
@@ -210,6 +253,8 @@ pub fn detected() -> Vec<Profile> {
             max_concurrent: 4,
             agent: None,
             env_exec: None,
+            model: None,
+            effort: None,
         });
     }
     v
@@ -1066,6 +1111,8 @@ mod tests {
             max_concurrent: 4,
             agent: None,
             env_exec: None,
+            model: None,
+            effort: None,
         }
     }
 
