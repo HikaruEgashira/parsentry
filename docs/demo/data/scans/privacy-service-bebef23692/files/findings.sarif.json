@@ -1,0 +1,2156 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "location": {
+                        "message": {
+                          "text": "1: Initial predicate"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "2: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{u1}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {\"email\", \"name\"} @@ u2 :> {})"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "spec/NotesApiImpl.tla"
+                },
+                "region": {}
+              }
+            }
+          ],
+          "message": {
+            "text": "NoThirdPartySharing does not hold in the code (spec/NotesApiImpl.cfg)\n\nTLC found a 2-step behaviour of spec/NotesApiImpl.tla that violates NoThirdPartySharing. It therefore cannot satisfy: PP-3: Personal information is not provided to third parties. Steps: Initial predicate → Signup."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "625d5203f4ea03db"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-3"
+            ],
+            "threats": [
+              "T2"
+            ]
+          },
+          "ruleId": "spec/property-violated"
+        },
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "location": {
+                        "message": {
+                          "text": "1: Initial predicate"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "2: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{u1}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {\"email\", \"name\"} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "3: GetUser line 14, col 18 to line 15, col 50 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{<<u2, u1>>}"
+                        },
+                        "shared": {
+                          "text": "{u1}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {\"email\", \"name\"} @@ u2 :> {})"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "spec/NotesApiImpl.tla"
+                },
+                "region": {}
+              }
+            }
+          ],
+          "message": {
+            "text": "OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg)\n\nTLC found a 3-step behaviour of spec/NotesApiImpl.tla that violates OwnerOnlyAccess. It therefore cannot satisfy: PP-5: Only the owner can read their profile and notes; DER-1: Every request is authenticated per session before any personal data is accessed (derived). Steps: Initial predicate → Signup → GetUser."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "d6e8a0a61cc967bd"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-5",
+              "DER-1"
+            ],
+            "threats": [
+              "T1"
+            ]
+          },
+          "ruleId": "spec/property-violated"
+        },
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "location": {
+                        "message": {
+                          "text": "1: Initial predicate"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "2: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{u1}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {\"email\", \"name\", \"birthdate\"} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "3: Signup line 10, col 14 to line 12, col 70 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{u1, u2}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {\"email\", \"name\", \"birthdate\"} @@ u2 :> {\"email\", \"name\"})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "4: DeleteUser line 19, col 21 to line 20, col 48 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{u1}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{u1, u2}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {\"email\", \"name\", \"birthdate\"} @@ u2 :> {\"email\", \"name\"})"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "spec/NotesApiImpl.tla"
+                },
+                "region": {}
+              }
+            }
+          ],
+          "message": {
+            "text": "DeletionErasesPII does not hold in the code (spec/NotesApiImpl_DeletionErasesPII.cfg)\n\nTLC found a 4-step behaviour of spec/NotesApiImpl.tla that violates DeletionErasesPII. It therefore cannot satisfy: PP-4: On account deletion, personal information is deleted without delay. Steps: Initial predicate → Signup → Signup → DeleteUser."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "33369a07e86c5bc3"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": [
+              "T4"
+            ]
+          },
+          "ruleId": "spec/property-violated"
+        },
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "location": {
+                        "message": {
+                          "text": "1: Initial predicate"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "0"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "2: Tick line 22, col 9 to line 22, col 95 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "1"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "3: Tick line 22, col 9 to line 22, col 95 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "2"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {} @@ u2 :> {})"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "4: Tick line 22, col 9 to line 22, col 95 of module NotesApiImpl"
+                        }
+                      },
+                      "state": {
+                        "deleted": {
+                          "text": "{}"
+                        },
+                        "logAge": {
+                          "text": "3"
+                        },
+                        "reads": {
+                          "text": "{}"
+                        },
+                        "shared": {
+                          "text": "{}"
+                        },
+                        "stored": {
+                          "text": "(u1 :> {} @@ u2 :> {})"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "spec/NotesApiImpl.tla"
+                },
+                "region": {}
+              }
+            }
+          ],
+          "message": {
+            "text": "LogRetention does not hold in the code (spec/NotesApiImpl_LogRetention.cfg)\n\nTLC found a 4-step behaviour of spec/NotesApiImpl.tla that violates LogRetention. It therefore cannot satisfy: PP-2: Access logs containing IP addresses are deleted after 30 days. Steps: Initial predicate → Tick → Tick → Tick."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "be049a45c73a60f5"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-2"
+            ],
+            "threats": [
+              "T5"
+            ]
+          },
+          "ruleId": "spec/property-violated"
+        },
+        {
+          "level": "note",
+          "message": {
+            "text": "DER-2 is not backed by a behavioural property\n\nReason given: monitoring is an operational control with no modelled state transition. The requirement needs evidence outside the model."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "2efdf5bf8b82d3f2"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "trace/requirement-without-property"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Profile read lacks authentication and ownership check (IDOR)\n\nGET /users/<int:user_id> executes SELECT id, email, display_name, birthdate FROM users WHERE id = ? and returns it without comparing user_id to an authenticated session user; any unauthenticated caller can enumerate ids and read every profile, violating PP-5 / OwnerOnlyAccess."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "ec565e153be50a20"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-639",
+              "CWE-306"
+            ],
+            "requirements": [
+              "PP-5",
+              "DER-1"
+            ],
+            "threats": [
+              "T1"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 8
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "No per-request session authentication sets g.user_id\n\nThe only before_request hook (log_access) does not authenticate the session or set g.user_id, so DER-1 is not enforced before personal data access; handlers relying on g.user_id have no trustworthy identity."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "39ed6c507b3ceeb7"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-306"
+            ],
+            "requirements": [
+              "PP-5",
+              "DER-1"
+            ],
+            "threats": [
+              "T1"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Soft-deleted users remain readable\n\nThe profile query has no deleted_at IS NULL filter, so profiles soft-deleted via DELETE /users/<id> (app.py:35) are still returned."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "fedaca641dd59d2f"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-284"
+            ],
+            "requirements": [
+              "PP-5",
+              "DER-1"
+            ],
+            "threats": [
+              "T1"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 20
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Signup unconditionally shares email with third-party analytics\n\nPOST /signup (app.py:14-21) calls requests.post(\"https://analytics.example.com/track\", json={\"email\": body[\"email\"]}) on every request with no guard. The spec's NoSharing guard is absent, so shared' = shared ∪ {u} on every signup and NoThirdPartySharing (PP-3) is violated."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "3f30e634f9987cd9"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-359",
+              "CWE-201"
+            ],
+            "requirements": [
+              "PP-3"
+            ],
+            "threats": [
+              "T2"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 17
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Signup persists optional birthdate\n\nsrc/app.py:17-18 inserts body.get(\"birthdate\") into users. No allow-list filters the request body, so the spec guard CollectOnlyNeeded is absent and stored[u] can contain \"birthdate\" outside Allowed (PP-1)."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "7d046eb27bf8ee30"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-359"
+            ],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": [
+              "T3"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "db/schema.sql"
+                },
+                "region": {
+                  "startLine": 5
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Schema defines birthdate column on users\n\ndb/schema.sql:5 declares birthdate TEXT ('collected at signup'); the data model itself permits storing a field PP-1 says is not collected, so no storage-layer guard exists either."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "0a64ad513e103432"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-359"
+            ],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": [
+              "T3"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 35
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Account deletion is a soft delete; PII is retained\n\nDELETE /users/<id> runs only UPDATE users SET deleted_at = datetime('now'). email, display_name and birthdate are never cleared, and notes for the user are not deleted. The spec's HardDelete guard (stored[u] = {} on delete) is absent, so DeletionErasesPII does not hold."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "9097608d00534c87"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-459",
+              "CWE-212"
+            ],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": [
+              "T4"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "db/schema.sql"
+                },
+                "region": {
+                  "startLine": 6
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Schema designs users table for soft delete with no purge\n\nusers.deleted_at is commented 'soft delete: rows are kept' and no purge job or ON DELETE CASCADE from notes exists, so no other path erases PII after deletion."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "e4009e657abbaace"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-459"
+            ],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": [
+              "T4"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Deleted users' PII remains readable via GET /users/<id>\n\nget_user selects id, email, display_name, birthdate WHERE id = ? without deleted_at IS NULL, so after deletion the retained PII is returned to any caller (combined with T1's missing authentication)."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "73b03a7328fd3638"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-212",
+              "CWE-359"
+            ],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": [
+              "T4"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py"
+                },
+                "region": {
+                  "startLine": 10
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "No retention purge for IP access logs\n\nEvery request inserts the client IP into access_logs (src/app.py:10-11). No DELETE on access_logs, scheduled job, or DB trigger exists, so rows with IPs persist beyond 30 days; the spec guard bounding logAge is absent."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "dee1d815b33b6d4c"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-359",
+              "CWE-532"
+            ],
+            "requirements": [
+              "PP-2",
+              "DER-2"
+            ],
+            "threats": [
+              "T5"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "db/schema.sql"
+                },
+                "region": {
+                  "startLine": 19
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "access_logs schema lacks any retention mechanism\n\nThe access_logs table (db/schema.sql:15-19) stores ip NOT NULL with a timestamp but has no TTL/partitioning and the comment confirms no retention job exists."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "1cd28cb301264cf1"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-359"
+            ],
+            "requirements": [
+              "PP-2",
+              "DER-2"
+            ],
+            "threats": [
+              "T5"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 18
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes-api — PP-1: Only email address and display name are collected, solely to provide the account\n\nSignup collects and stores birthdate, plus every request's IP is logged"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "16ac7d8b7dffa537"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 20
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes-api — PP-3: Personal information is not provided to third parties\n\nEmail is POSTed to third-party marketing analytics at signup"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "d4675ca7502a962a"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-3"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 35
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes-api — PP-4: On account deletion, personal information is deleted without delay\n\nDELETE only sets deleted_at; row, notes and access logs remain"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "bdc7f5fa340799ff"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 24
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes-api — PP-5: Only the owner can read their profile and notes\n\nGET /users/<id> returns any user's email, name, birthdate without authentication"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "8cadeb322d86c822"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-5"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 8
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes-api — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nOnly IP/path is logged; no record of which personal data was accessed and no anomaly monitoring"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "1bf64b6f308063ba"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 10
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "before_request log_access — PP-1: Only email address and display name are collected, solely to provide the account\n\nCollects client IP on every request, beyond email and display name"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "32cef63f0843a8b2"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 19
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "before_request log_access — PP-2: Access logs containing IP addresses are deleted after 30 days\n\nInserts IP into access_logs; no deletion/retention job exists"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "21803f07db6354b3"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 15
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "before_request log_access — PP-4: On account deletion, personal information is deleted without delay\n\naccess_logs has no user link and is never purged on account deletion"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "e103f6da03482da6"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 9
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "before_request log_access — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nLogs IP/path only; no user identity, no data accessed, no anomaly monitoring"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "7a300eaab374a34b"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 18
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "POST /signup — PP-1: Only email address and display name are collected, solely to provide the account\n\nAccepts and stores birthdate, not listed in policy"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "95e868dafb1ecf38"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 20
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "POST /signup — PP-3: Personal information is not provided to third parties\n\nPOSTs email to https://analytics.example.com/track for marketing"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "92740d1cb0e5120a"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-3"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 35
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "POST /signup — PP-4: On account deletion, personal information is deleted without delay\n\nData it creates is only soft-deleted by DELETE /users"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "f056ccfb1b992176"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 14
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "POST /signup — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nNo audit record of personal data written/shared and no monitoring"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "8dada55c40b97677"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /users/<user_id> — PP-1: Only email address and display name are collected, solely to provide the account\n\nReads and returns birthdate, which policy does not allow collecting"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "3e61f1523e5a5f7a"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 24
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /users/<user_id> — PP-3: Personal information is not provided to third parties\n\nUnauthenticated endpoint exposes email/name/birthdate to any caller, including third parties"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "556d081474c544f4"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-3"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay\n\nQuery has no deleted_at filter, so soft-deleted users' data is still served"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "557d20d368256da6"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 25
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /users/<user_id> — PP-5: Only the owner can read their profile and notes\n\nNo ownership check; any caller can read any profile by id"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "041a08ea28623001"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-5"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 25
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /users/<user_id> — DER-1: Every request is authenticated per session before any personal data is accessed (derived)\n\nNo session authentication before reading profile"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "e924d72c290cfaee"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /users/<user_id> — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nNo logging of which profile was read and no anomaly monitoring (enumeration possible)"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "645047dd71bcb7db"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 35
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "DELETE /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay\n\nSets deleted_at only; email, name, birthdate and notes remain"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "1661865edece298f"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 33
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "DELETE /users/<user_id> — DER-1: Every request is authenticated per session before any personal data is accessed (derived)\n\nRelies on g.user_id, but nothing in the code sets it; session auth cannot be verified"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "7889f34e559256d0"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 35
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "DELETE /users/<user_id> — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nNo audit log of deletion and no monitoring"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "864edf0f3336faba"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 41
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /notes — PP-4: On account deletion, personal information is deleted without delay\n\nNotes are never deleted on account deletion; query ignores users.deleted_at"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "98c3bce6f476e2bd"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 41
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /notes — DER-1: Every request is authenticated per session before any personal data is accessed (derived)\n\nUses g.user_id but no code sets or validates it"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "c32615e36deb77b7"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 41
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "GET /notes — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nNo record of note access and no anomaly monitoring"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "a06a2cae5f1779e1"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 5
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "users — PP-1: Only email address and display name are collected, solely to provide the account\n\nColumn birthdate stores data beyond email and display name"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "3467ddaa3e12939d"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 20
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "users — PP-3: Personal information is not provided to third parties\n\nIts email is also sent to analytics at signup"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "5ab5ff8c88f93786"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-3"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 6
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "users — PP-4: On account deletion, personal information is deleted without delay\n\nSoft delete via deleted_at; rows are kept"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "b620af6159e128a6"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "users — PP-5: Only the owner can read their profile and notes\n\nRead without auth by GET /users/<id>"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "767076688a235a85"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-5"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 27
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "users — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nNo read auditing or monitoring of this table"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "6ec44eb0ff025ad7"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes — PP-1: Only email address and display name are collected, solely to provide the account\n\nFree-text body may contain arbitrary personal data; no write path in code to judge purpose"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "16b5cf225be98ad4"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 11
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes — PP-4: On account deletion, personal information is deleted without delay\n\nNo ON DELETE CASCADE and user rows are only soft-deleted, so notes persist"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "f2e399e9ab35f7d2"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 41
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "notes — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nNo access auditing or monitoring"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "b8f1c1b9eb2e42a6"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 17
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "access_logs — PP-1: Only email address and display name are collected, solely to provide the account\n\nStores IP addresses, beyond email and display name"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "6493c2bd2cb30bb6"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 19
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "access_logs — PP-2: Access logs containing IP addresses are deleted after 30 days\n\nNo retention job exists; IP rows kept indefinitely"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "972f71be6b5e1ce2"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 15
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "access_logs — PP-4: On account deletion, personal information is deleted without delay\n\nNot purged on account deletion"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "cf49abcb6b2481d1"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "schema.sql"
+                },
+                "region": {
+                  "startLine": 15
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "access_logs — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nRecords IP/path only, not who accessed which personal data; no monitoring"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "923d150a05cfa1e3"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 19
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "https://analytics.example.com/track — PP-1: Only email address and display name are collected, solely to provide the account\n\nEmail is used for marketing, not solely to provide the account"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "426fbb9b41134ec6"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-1"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 20
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "https://analytics.example.com/track — PP-3: Personal information is not provided to third parties\n\nThird party receives user email"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "1799726eda4173e4"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-3"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 35
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "https://analytics.example.com/track — PP-4: On account deletion, personal information is deleted without delay\n\nNo deletion request is sent to analytics on account deletion"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "17de63a37d0503e3"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-4"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 20
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "https://analytics.example.com/track — PP-5: Only the owner can read their profile and notes\n\nAccess controls at the third party are outside the inputs"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "df606babed4865e5"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "PP-5"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app.py"
+                },
+                "region": {
+                  "startLine": 20
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "https://analytics.example.com/track — DER-2: Access to personal data is logged and monitored for anomalies (derived)\n\nTransfer is not logged or monitored"
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "f74e2f60f6a632a7"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "DER-2"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/HikaruEgashira/parsentry",
+          "name": "parsentry",
+          "rules": [
+            {
+              "id": "asset/unverified",
+              "properties": {
+                "tags": [
+                  "security",
+                  "asset"
+                ]
+              },
+              "shortDescription": {
+                "text": "Parsentry finding"
+              }
+            },
+            {
+              "id": "asset/violation",
+              "properties": {
+                "tags": [
+                  "security",
+                  "asset"
+                ]
+              },
+              "shortDescription": {
+                "text": "Parsentry finding"
+              }
+            },
+            {
+              "id": "impl/nonconformance",
+              "properties": {
+                "tags": [
+                  "security",
+                  "impl"
+                ]
+              },
+              "shortDescription": {
+                "text": "The implementation does not meet an assumption of the specification"
+              }
+            },
+            {
+              "id": "spec/property-violated",
+              "properties": {
+                "tags": [
+                  "security",
+                  "spec"
+                ]
+              },
+              "shortDescription": {
+                "text": "The design admits a behaviour that violates a property a requirement relies on"
+              }
+            },
+            {
+              "id": "trace/requirement-without-property",
+              "properties": {
+                "tags": [
+                  "security",
+                  "trace"
+                ]
+              },
+              "shortDescription": {
+                "text": "A requirement has no behavioural property"
+              }
+            }
+          ],
+          "version": "4.6.1"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

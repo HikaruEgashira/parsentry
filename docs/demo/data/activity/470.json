@@ -1,0 +1,1 @@
+{"seq":470,"scan":"privacy-service-bebef23692","task":"T2","run":null,"ts":"2026-12-07T13:54:37Z","kind":"broadcast","tool":"fact","tool_use_id":null,"is_error":0,"summary":"app.py:20 unconditionally POSTs body.email to analytics.example.com on every /signup; no consent/config guard","detail":null}

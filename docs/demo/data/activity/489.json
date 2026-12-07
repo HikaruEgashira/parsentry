@@ -1,0 +1,1 @@
+{"seq":489,"scan":"privacy-service-bebef23692","task":"T1","run":null,"ts":"2026-12-07T13:55:01Z","kind":"broadcast","tool":"decision","tool_use_id":null,"is_error":0,"summary":"T1 deviates: OwnerOnlyAccess and DER-1 guards absent in implementation","detail":null}

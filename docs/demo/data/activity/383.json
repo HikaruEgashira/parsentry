@@ -1,0 +1,1 @@
+{"seq":383,"scan":"privacy-service-bebef23692","task":"T5","run":null,"ts":"2026-12-07T13:53:32Z","kind":"broadcast","tool":"fact","tool_use_id":null,"is_error":0,"summary":"app.py:10-11 logs request.remote_addr into access_logs on every request; schema.sql:19 notes no retention job; no DELETE on access_logs anywhere","detail":null}

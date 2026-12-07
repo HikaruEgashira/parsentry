@@ -72,7 +72,7 @@ finding の規則と要件評価は `worker/src/findings.rs`。期待 pass の�
 
 ```bash
 cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test
-cd web && bun test        # target/debug/parsentry を使う
+cd web && bun run test    # target/debug/parsentry を使う (timeout 60s。素の bun test は 5s で切れる)
 ```
 
 e2e は Java と tla2tools.jar (`parsentry setup`) が要る。CI では欠けていれば失敗する。

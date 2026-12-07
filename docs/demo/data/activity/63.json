@@ -1,1 +1,1 @@
-{"seq":63,"scan":"release-pipeline-bd7eca64d8","task":null,"run":null,"ts":"2026-12-06T06:40:02Z","kind":"check","tool":null,"tool_use_id":null,"is_error":0,"summary":"TLC spec/EarlyClose.cfg running","detail":"{\"config\":\"spec/EarlyClose.cfg\",\"module\":\"spec/Pipeline.tla\",\"status\":\"running\"}"}
+{"seq":63,"scan":"privacy-service-bebef23692","task":null,"run":null,"ts":"2026-12-07T13:50:39Z","kind":"phase","tool":null,"tool_use_id":null,"is_error":0,"summary":"phase model","detail":"{\"errors\":[],\"phase\":\"model\"}"}

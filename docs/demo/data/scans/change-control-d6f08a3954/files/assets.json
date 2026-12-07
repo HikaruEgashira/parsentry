@@ -1,0 +1,260 @@
+[
+  {
+    "asset": {
+      "id": "production",
+      "kind": "service",
+      "name": "production",
+      "service": null,
+      "location": {
+        "artifact": "change-control/model/threat-model.json",
+        "locator": "assets[A1]"
+      },
+      "personal_data": {
+        "handles": false,
+        "categories": [],
+        "operations": []
+      },
+      "description": "Deploy target of the change-control process (threat model asset A1)."
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "production",
+        "requirement": "CC-01.01",
+        "verdict": "complies",
+        "evidence": "Both Deploy and EmergencyDeploy require approver[c] /= NoOne, and Approve guards p /= author[c] when RequireIndependentApproval, which the design config ChangeControl.cfg sets TRUE; invariant IndependentlyApproved is checked.",
+        "evidence_ja": "Deploy と EmergencyDeploy はいずれも approver[c] /= NoOne を要求し、Approve は RequireIndependentApproval が有効な場合に p /= author[c] をガードする。設計構成 ChangeControl.cfg ではこれが TRUE に設定されており、不変条件 IndependentlyApproved が検査されている。",
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "line": 37
+      },
+      {
+        "asset": "production",
+        "requirement": "CC-01.02",
+        "verdict": "violates",
+        "evidence": "EmergencyDeploy adds an approved change to deployed without requiring c \\in tested; the design config Emergency.cfg sets AllowEmergency = TRUE, so DeployedChangesTested is violated (the model's expect: pass is wrong).",
+        "evidence_ja": "EmergencyDeploy は c \\in tested を要求せずに承認済みの変更を deployed に追加する。設計構成 Emergency.cfg は AllowEmergency = TRUE を設定しているため、DeployedChangesTested は違反される(モデルの expect: pass は誤りである)。",
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "line": 52
+      }
+    ],
+    "findings": [
+      "99d9c4a00c0513e4",
+      "7f905a948c66e2a6"
+    ]
+  },
+  {
+    "asset": {
+      "id": "data-bucket",
+      "kind": "bucket",
+      "name": "example-production-data",
+      "service": "production",
+      "location": {
+        "artifact": "change-control/infra/storage.tf",
+        "locator": "line 3"
+      },
+      "personal_data": {
+        "handles": false,
+        "categories": [],
+        "operations": [
+          "store"
+        ]
+      },
+      "description": "Production S3 bucket, SSE aws:kms. Contents unspecified; treated as production data subject to quarterly access review (CC-02.02)."
+    },
+    "result": "Needs Review",
+    "verdicts": [
+      {
+        "asset": "data-bucket",
+        "requirement": "CC-01.01",
+        "verdict": "unknown",
+        "evidence": "No pipeline or approval gate for applying storage.tf is present in the inputs.",
+        "evidence_ja": "入力内には storage.tf を適用するためのパイプラインも承認ゲートも存在しない。",
+        "artifact": "change-control/infra/storage.tf",
+        "line": 3
+      },
+      {
+        "asset": "data-bucket",
+        "requirement": "CC-01.02",
+        "verdict": "unknown",
+        "evidence": "infra/tests/storage.tftest.hcl exists, but nothing shows tests gate the apply of this bucket.",
+        "evidence_ja": "infra/tests/storage.tftest.hcl は存在するが、テストがこのバケットの apply のゲートとして機能していることを示すものはない。",
+        "artifact": "change-control/infra/storage.tf",
+        "line": 3
+      },
+      {
+        "asset": "data-bucket",
+        "requirement": "CC-02.01",
+        "verdict": "complies",
+        "evidence": "aws_s3_bucket_server_side_encryption_configuration.data applies sse_algorithm aws:kms by default to this bucket.",
+        "evidence_ja": "aws_s3_bucket_server_side_encryption_configuration.data は、このバケットにデフォルトで sse_algorithm aws:kms を適用する。",
+        "artifact": "change-control/infra/storage.tf",
+        "line": 11
+      },
+      {
+        "asset": "data-bucket",
+        "requirement": "CC-02.02",
+        "verdict": "unknown",
+        "evidence": "No bucket policy, IAM, or access-review process is defined in the inputs.",
+        "evidence_ja": "入力内にはバケットポリシー、IAM、アクセスレビューのプロセスのいずれも定義されていない。",
+        "artifact": "change-control/infra/storage.tf",
+        "line": 3
+      }
+    ],
+    "findings": [
+      "65891097204238f9",
+      "cbc265f4211ebf77",
+      "42324df2ad00b199",
+      "1d58718111791c60",
+      "ddb7c4b73abe4553",
+      "5f7a648efbc2b39c",
+      "383769636c3fac93"
+    ]
+  },
+  {
+    "asset": {
+      "id": "data-bucket-sse",
+      "kind": "other",
+      "name": "aws_s3_bucket_server_side_encryption_configuration.data",
+      "service": "production",
+      "location": {
+        "artifact": "change-control/infra/storage.tf",
+        "locator": "line 7"
+      },
+      "personal_data": {
+        "handles": false,
+        "categories": [],
+        "operations": []
+      },
+      "description": "Encryption-at-rest configuration for the production bucket (CC-02.01)."
+    },
+    "result": "Needs Review",
+    "verdicts": [
+      {
+        "asset": "data-bucket-sse",
+        "requirement": "CC-01.01",
+        "verdict": "unknown",
+        "evidence": "No approval gate for applying this Terraform resource is present.",
+        "evidence_ja": "この Terraform リソースの適用に対する承認ゲートは存在しない。",
+        "artifact": "change-control/infra/storage.tf",
+        "line": 7
+      },
+      {
+        "asset": "data-bucket-sse",
+        "requirement": "CC-01.02",
+        "verdict": "unknown",
+        "evidence": "A tftest file exists but nothing shows it gates deployment.",
+        "evidence_ja": "tftest ファイルは存在するが、それがデプロイのゲートとして機能していることを示すものはない。",
+        "artifact": "change-control/infra/storage.tf",
+        "line": 7
+      },
+      {
+        "asset": "data-bucket-sse",
+        "requirement": "CC-02.01",
+        "verdict": "complies",
+        "evidence": "Default server-side encryption rule with sse_algorithm = aws:kms.",
+        "evidence_ja": "sse_algorithm = aws:kms によるデフォルトのサーバー側暗号化ルール。",
+        "artifact": "change-control/infra/storage.tf",
+        "line": 11
+      }
+    ],
+    "findings": [
+      "d5609c2e58d5cf55",
+      "e4b6ad43b863724d"
+    ]
+  },
+  {
+    "asset": {
+      "id": "deploy-step",
+      "kind": "job",
+      "name": "Deploy / EmergencyDeploy",
+      "service": "production",
+      "location": {
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "locator": "line 32"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "identity"
+        ],
+        "operations": [
+          "read"
+        ]
+      },
+      "description": "Deploy step across boundary B1; modeled by Deploy(c) and EmergencyDeploy(c), the latter bypassing tests."
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "deploy-step",
+        "requirement": "CC-01.01",
+        "verdict": "complies",
+        "evidence": "Deploy and EmergencyDeploy both require a recorded approver, and approvals are independent under the design config (RequireIndependentApproval = TRUE).",
+        "evidence_ja": "Deploy と EmergencyDeploy はいずれも記録された承認者を要求し、設計構成(RequireIndependentApproval = TRUE)のもとでは承認は作成者から独立している。",
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "line": 54
+      },
+      {
+        "asset": "deploy-step",
+        "requirement": "CC-01.02",
+        "verdict": "violates",
+        "evidence": "EmergencyDeploy deploys without c \\in tested, enabled by AllowEmergency = TRUE in ChangeControl.cfg and Emergency.cfg; an untested change reaches production (threat T2).",
+        "evidence_ja": "EmergencyDeploy は c \\in tested なしでデプロイを行い、これは ChangeControl.cfg および Emergency.cfg の AllowEmergency = TRUE によって有効化されている。その結果、テストされていない変更が本番環境に到達する(脅威 T2)。",
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "line": 52
+      }
+    ],
+    "findings": [
+      "99d9c4a00c0513e4",
+      "0d01c32e383bf189"
+    ]
+  },
+  {
+    "asset": {
+      "id": "approve-step",
+      "kind": "other",
+      "name": "Approve(c, p)",
+      "service": "production",
+      "location": {
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "locator": "line 21"
+      },
+      "personal_data": {
+        "handles": true,
+        "categories": [
+          "identity"
+        ],
+        "operations": [
+          "collect",
+          "store",
+          "read"
+        ]
+      },
+      "description": "Approval action recording the approver identity per change; author/approver identities are compared for self-approval (CC-01.01)."
+    },
+    "result": "Failed",
+    "verdicts": [
+      {
+        "asset": "approve-step",
+        "requirement": "CC-01.01",
+        "verdict": "complies",
+        "evidence": "Approve requires p /= author[c] when RequireIndependentApproval, set TRUE in the design config; SelfApproval.cfg confirms the guard is what makes the invariant hold.",
+        "evidence_ja": "Approve は RequireIndependentApproval が有効な場合に p /= author[c] を要求し、設計構成ではこれが TRUE に設定されている。SelfApproval.cfg により、このガードこそが不変条件を成立させていることが確認される。",
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "line": 37
+      },
+      {
+        "asset": "approve-step",
+        "requirement": "CC-01.02",
+        "verdict": "violates",
+        "evidence": "Approval alone is sufficient for EmergencyDeploy; approval does not require prior testing, so an approved change deploys untested.",
+        "evidence_ja": "EmergencyDeploy は承認のみで実行できる。承認には事前のテストが要求されないため、承認済みの変更はテストされないままデプロイされる。",
+        "artifact": "change-control/model/spec/ChangeControl.tla",
+        "line": 54
+      }
+    ],
+    "findings": [
+      "04c0fb15c2e2354c"
+    ]
+  }
+]

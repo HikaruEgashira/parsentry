@@ -1,1 +1,1 @@
-{"seq":124,"scan":"release-pipeline-bd7eca64d8","task":"model","run":7,"ts":"2026-12-06T07:17:08Z","kind":"text","tool":null,"tool_use_id":null,"is_error":0,"summary":"Write ツールで書きます。","detail":"Write ツールで書きます。"}
+{"seq":124,"scan":"change-control-d6f08a3954","task":null,"run":null,"ts":"2026-12-07T13:51:47Z","kind":"check","tool":null,"tool_use_id":null,"is_error":0,"summary":"TLC spec/Storage.cfg running","detail":"{\"config\":\"spec/Storage.cfg\",\"module\":\"spec/Storage.tla\",\"status\":\"running\"}"}

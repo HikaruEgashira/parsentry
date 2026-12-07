@@ -1,0 +1,1 @@
+{"seq":436,"scan":"privacy-service-bebef23692","task":"T4","run":null,"ts":"2026-12-07T13:53:58Z","kind":"path","tool":"finding","tool_use_id":null,"is_error":0,"summary":"+ t4-get-deleted GET /users/<id> does not filter deleted_at (app.py:27) [confirmed] ← t4-soft-delete","detail":null}

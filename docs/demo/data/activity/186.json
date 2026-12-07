@@ -1,0 +1,1 @@
+{"seq":186,"scan":"privacy-service-bebef23692","task":"fix","run":9,"ts":"2026-12-07T13:51:58Z","kind":"guard","tool":"fs","tool_use_id":null,"is_error":1,"summary":"deny write /private/tmp/cc-socks-501","detail":"{\"bytes_down\":null,\"bytes_up\":null,\"decision\":\"deny\",\"guard\":\"fs\",\"op\":\"write\",\"source\":\"kernel\",\"target\":\"/private/tmp/cc-socks-501\"}"}

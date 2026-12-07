@@ -1,0 +1,1 @@
+{"seq":437,"scan":"privacy-service-bebef23692","task":"T4","run":null,"ts":"2026-12-07T13:53:58Z","kind":"broadcast","tool":"decision","tool_use_id":null,"is_error":0,"summary":"T4 deviates: HardDelete guard absent; deleted users' email/name/birthdate and notes remain and are readable via GET /users/<id>","detail":null}

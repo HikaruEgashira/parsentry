@@ -1,0 +1,97 @@
+evaluations:
+- assessment-logs:
+  - applicability:
+    - production
+    description: A change MUST be approved by someone other than its author before it is deployed.
+    end: 2026-12-07T13:53:24Z
+    message: IndependentlyApproved holds in every reachable state
+    requirement:
+      entry-id: CC-01.01
+      reference-id: example-change-control
+    result: Passed
+    start: 2026-12-07T13:53:24Z
+    steps:
+    - catalog change-control/catalog.yaml (sha256:cd6d6c2dc8c982a6488ef4787f4756f0e08ef2f122eeb2658f6e105dbc7cce20)
+    - threat model model/threat-model.json (sha256:1fb3cb90cf90aaa33072e814340f7c6f56dc58438e63d7779a0fb7d2b6bdbaa7)
+    - 'tlc 1.7.4: spec/ChangeControl.tla (sha256:769fa2f6117caaadc94eaf763b7cec531eca8e047710cf5ba073c1c5f9fb3200) with spec/ChangeControl.cfg (sha256:49a555587ab4134549e2cac4e78ad57baf71563e918f08facc31dbc6135d2fea), expect pass: pass'
+    - 'tlc 1.7.4: spec/ChangeControl.tla (sha256:769fa2f6117caaadc94eaf763b7cec531eca8e047710cf5ba073c1c5f9fb3200) with spec/SelfApproval.cfg (sha256:ce567c7973e14a9c8239d23f96297512c74c90edcdca75a8eefd01e16c81ef23), expect violation: violation'
+    steps-executed: 4
+  - applicability:
+    - production
+    description: Every deployed change MUST have passed its tests.
+    end: 2026-12-07T13:53:24Z
+    message: 'DeployedChangesTested does not hold in the design (spec/Emergency.cfg); production — CC-01.02: Every deployed change MUST have passed its tests; Deploy / EmergencyDeploy — CC-01.02: Every deployed change MUST have passed its tests; Approve(c, p) — CC-01.02: Every deployed change MUST have passed its tests'
+    requirement:
+      entry-id: CC-01.02
+      reference-id: example-change-control
+    result: Failed
+    start: 2026-12-07T13:53:24Z
+    steps:
+    - catalog change-control/catalog.yaml (sha256:cd6d6c2dc8c982a6488ef4787f4756f0e08ef2f122eeb2658f6e105dbc7cce20)
+    - threat model model/threat-model.json (sha256:1fb3cb90cf90aaa33072e814340f7c6f56dc58438e63d7779a0fb7d2b6bdbaa7)
+    - 'tlc 1.7.4: spec/ChangeControl.tla (sha256:769fa2f6117caaadc94eaf763b7cec531eca8e047710cf5ba073c1c5f9fb3200) with spec/Emergency.cfg (sha256:5b543e296aae44d2c4f5138b74bb84d573368624b88892263f67a1e8d9a33ca2), expect pass: violation'
+    steps-executed: 3
+  control:
+    entry-id: CC-01
+    reference-id: example-change-control
+  message: 2 requirement(s) evaluated
+  name: CC-01
+  result: Failed
+- assessment-logs:
+  - applicability:
+    - production
+    description: Production storage MUST be encrypted at rest.
+    end: 2026-12-07T13:53:24Z
+    message: EncryptedAtRest does not hold in the code (spec/Storage.cfg); No guard forces KMS on every write; SSE default can drift or lag
+    requirement:
+      entry-id: CC-02.01
+      reference-id: example-change-control
+    result: Failed
+    start: 2026-12-07T13:53:24Z
+    steps:
+    - catalog change-control/catalog.yaml (sha256:cd6d6c2dc8c982a6488ef4787f4756f0e08ef2f122eeb2658f6e105dbc7cce20)
+    - threat model model/threat-model.json (sha256:1fb3cb90cf90aaa33072e814340f7c6f56dc58438e63d7779a0fb7d2b6bdbaa7)
+    - 'tlc 1.7.4: spec/Storage.tla (sha256:ba3669cbde46d894d35019f662a3fce194b76c441fb81d390ac9367dce74cd13) with spec/Storage.cfg (sha256:6dc58bc74ec6108e8aec9044348f7466fd1aa3779d5d80b6a43061bec0457e07), expect pass: violation'
+    - 'tlc 1.7.4: spec/Storage.tla (sha256:ba3669cbde46d894d35019f662a3fce194b76c441fb81d390ac9367dce74cd13) with spec/StorageNoKms.cfg (sha256:e40caece70ddb4f02928ba7992c67ce9c2b680aa896186a3aab003390d203116), expect violation: violation'
+    - 'conformance review of T3 by claude-opus-5-5: deviates'
+    steps-executed: 5
+  - applicability:
+    - production
+    description: Access to production data MUST be reviewed every quarter.
+    end: 2026-12-07T13:53:24Z
+    message: No guard forces KMS on every write; SSE default can drift or lag
+    requirement:
+      entry-id: CC-02.02
+      reference-id: example-change-control
+    result: Failed
+    start: 2026-12-07T13:53:24Z
+    steps:
+    - catalog change-control/catalog.yaml (sha256:cd6d6c2dc8c982a6488ef4787f4756f0e08ef2f122eeb2658f6e105dbc7cce20)
+    - 'conformance review of T3 by claude-opus-5-5: deviates'
+    steps-executed: 2
+  control:
+    entry-id: CC-02
+    reference-id: example-change-control
+  message: 2 requirement(s) evaluated
+  name: CC-02
+  result: Failed
+metadata:
+  author:
+    id: parsentry
+    name: parsentry
+    type: Software
+    version: 4.6.1
+  date: 2026-12-07T13:53:24Z
+  description: Spec-driven evaluation of example change control
+  gemara-version: 1.6.0
+  id: parsentry-c92966aa
+  mapping-references:
+  - id: example-change-control
+    title: Example change control
+    version: 1.0.0
+  type: EvaluationLog
+result: Failed
+target:
+  id: example-change-control
+  name: example change control
+  type: Software

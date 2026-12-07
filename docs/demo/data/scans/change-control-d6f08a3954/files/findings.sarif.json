@@ -1,0 +1,626 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "location": {
+                        "message": {
+                          "text": "1: Initial predicate"
+                        }
+                      },
+                      "state": {
+                        "approver": {
+                          "text": "(c1 :> NoOne @@ c2 :> NoOne)"
+                        },
+                        "author": {
+                          "text": "(c1 :> bob @@ c2 :> alice)"
+                        },
+                        "deployed": {
+                          "text": "{}"
+                        },
+                        "tested": {
+                          "text": "{}"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "2: Approve line 22, col 5 to line 25, col 45 of module ChangeControl"
+                        }
+                      },
+                      "state": {
+                        "approver": {
+                          "text": "(c1 :> alice @@ c2 :> NoOne)"
+                        },
+                        "author": {
+                          "text": "(c1 :> bob @@ c2 :> alice)"
+                        },
+                        "deployed": {
+                          "text": "{}"
+                        },
+                        "tested": {
+                          "text": "{}"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "3: EmergencyDeploy line 39, col 5 to line 42, col 45 of module ChangeControl"
+                        }
+                      },
+                      "state": {
+                        "approver": {
+                          "text": "(c1 :> alice @@ c2 :> NoOne)"
+                        },
+                        "author": {
+                          "text": "(c1 :> bob @@ c2 :> alice)"
+                        },
+                        "deployed": {
+                          "text": "{c1}"
+                        },
+                        "tested": {
+                          "text": "{}"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "spec/ChangeControl.tla"
+                },
+                "region": {}
+              }
+            }
+          ],
+          "message": {
+            "text": "DeployedChangesTested does not hold in the design (spec/Emergency.cfg)\n\nTLC found a 3-step behaviour of spec/ChangeControl.tla that violates DeployedChangesTested. It therefore cannot satisfy: CC-01.02: Every deployed change MUST have passed its tests. Steps: Initial predicate → Approve → EmergencyDeploy."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "99d9c4a00c0513e4"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.02"
+            ],
+            "threats": [
+              "T2"
+            ]
+          },
+          "ruleId": "spec/property-violated"
+        },
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "location": {
+                        "message": {
+                          "text": "1: Initial predicate"
+                        }
+                      },
+                      "state": {
+                        "bucket": {
+                          "text": "FALSE"
+                        },
+                        "sse": {
+                          "text": "\"none\""
+                        },
+                        "stored": {
+                          "text": "(o1 :> \"absent\" @@ o2 :> \"absent\")"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "2: ApplyBucket line 10, col 16 to line 10, col 69 of module Storage"
+                        }
+                      },
+                      "state": {
+                        "bucket": {
+                          "text": "TRUE"
+                        },
+                        "sse": {
+                          "text": "\"none\""
+                        },
+                        "stored": {
+                          "text": "(o1 :> \"absent\" @@ o2 :> \"absent\")"
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "message": {
+                          "text": "3: Put line 16, col 11 to line 17, col 78 of module Storage"
+                        }
+                      },
+                      "state": {
+                        "bucket": {
+                          "text": "TRUE"
+                        },
+                        "sse": {
+                          "text": "\"none\""
+                        },
+                        "stored": {
+                          "text": "(o1 :> \"none\" @@ o2 :> \"absent\")"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "spec/Storage.tla"
+                },
+                "region": {}
+              }
+            }
+          ],
+          "message": {
+            "text": "EncryptedAtRest does not hold in the code (spec/Storage.cfg)\n\nTLC found a 3-step behaviour of spec/Storage.tla that violates EncryptedAtRest. It therefore cannot satisfy: CC-02.01: Production storage MUST be encrypted at rest. Steps: Initial predicate → ApplyBucket → Put."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "65891097204238f9"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-02.01"
+            ],
+            "threats": [
+              "T3"
+            ]
+          },
+          "ruleId": "spec/property-violated"
+        },
+        {
+          "level": "note",
+          "message": {
+            "text": "CC-02.02 is not backed by a behavioural property\n\nReason given: A periodic human review of access; not a state transition of the deployed code. The requirement needs evidence outside the model."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "8a86989702c6d58f"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-02.02"
+            ],
+            "threats": []
+          },
+          "ruleId": "trace/requirement-without-property"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/storage.tf"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "No guard forces KMS on every write; SSE default can drift or lag\n\naws_s3_bucket.data (storage.tf:3) is created before aws_s3_bucket_server_side_encryption_configuration.data (storage.tf:7) applies, and the SSE rule can later be changed out of band. No aws_s3_bucket_policy denies s3:PutObject when s3:x-amz-server-side-encryption != aws:kms, so objects written in either window are stored with a non-KMS default (e.g. SSE-S3). This is the spec's Put without the DriftDetected precondition, which TLC shows violates EncryptedAtRest."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "cbc265f4211ebf77"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-311",
+              "CWE-284"
+            ],
+            "requirements": [
+              "CC-02.01",
+              "CC-02.02"
+            ],
+            "threats": [
+              "T3"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/tests/storage.tftest.hcl"
+                },
+                "region": {
+                  "startLine": 17
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Encryption test checks the plan only; post-apply drift is undetected\n\nstorage.tftest.hcl:17 uses `command = plan` and asserts the configured sse_algorithm, not the deployed bucket state. No refresh-only plan, AWS Config rule, or scheduled check exists, so DriftDetected is FALSE in practice."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "42324df2ad00b199"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-1068"
+            ],
+            "requirements": [
+              "CC-02.01",
+              "CC-02.02"
+            ],
+            "threats": [
+              "T3"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/storage.tf"
+                },
+                "region": {
+                  "startLine": 11
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "SSE uses the AWS-managed key, not a dedicated service key\n\nstorage.tf:11 sets sse_algorithm = aws:kms without kms_master_key_id, so the aws/s3 managed key is used; any principal with s3:GetObject in the account can decrypt, and key access cannot be scoped to the service."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "1d58718111791c60"
+          },
+          "properties": {
+            "cwe": [
+              "CWE-284"
+            ],
+            "requirements": [
+              "CC-02.01",
+              "CC-02.02"
+            ],
+            "threats": [
+              "T3"
+            ]
+          },
+          "ruleId": "impl/nonconformance"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "model/spec/ChangeControl.tla"
+                },
+                "region": {
+                  "startLine": 52
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "production — CC-01.02: Every deployed change MUST have passed its tests\n\nEmergencyDeploy adds an approved change to deployed without requiring c \\in tested; the design config Emergency.cfg sets AllowEmergency = TRUE, so DeployedChangesTested is violated (the model's expect: pass is wrong)."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "7f905a948c66e2a6"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.02"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/storage.tf"
+                },
+                "region": {
+                  "startLine": 3
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "example-production-data — CC-01.01: A change MUST be approved by someone other than its author before it is deployed\n\nNo pipeline or approval gate for applying storage.tf is present in the inputs."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "ddb7c4b73abe4553"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.01"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/storage.tf"
+                },
+                "region": {
+                  "startLine": 3
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "example-production-data — CC-01.02: Every deployed change MUST have passed its tests\n\ninfra/tests/storage.tftest.hcl exists, but nothing shows tests gate the apply of this bucket."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "5f7a648efbc2b39c"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.02"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/storage.tf"
+                },
+                "region": {
+                  "startLine": 3
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "example-production-data — CC-02.02: Access to production data MUST be reviewed every quarter\n\nNo bucket policy, IAM, or access-review process is defined in the inputs."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "383769636c3fac93"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-02.02"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/storage.tf"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "aws_s3_bucket_server_side_encryption_configuration.data — CC-01.01: A change MUST be approved by someone other than its author before it is deployed\n\nNo approval gate for applying this Terraform resource is present."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "d5609c2e58d5cf55"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.01"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "infra/storage.tf"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "aws_s3_bucket_server_side_encryption_configuration.data — CC-01.02: Every deployed change MUST have passed its tests\n\nA tftest file exists but nothing shows it gates deployment."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "e4b6ad43b863724d"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.02"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/unverified"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "model/spec/ChangeControl.tla"
+                },
+                "region": {
+                  "startLine": 52
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Deploy / EmergencyDeploy — CC-01.02: Every deployed change MUST have passed its tests\n\nEmergencyDeploy deploys without c \\in tested, enabled by AllowEmergency = TRUE in ChangeControl.cfg and Emergency.cfg; an untested change reaches production (threat T2)."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "0d01c32e383bf189"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.02"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "model/spec/ChangeControl.tla"
+                },
+                "region": {
+                  "startLine": 54
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Approve(c, p) — CC-01.02: Every deployed change MUST have passed its tests\n\nApproval alone is sufficient for EmergencyDeploy; approval does not require prior testing, so an approved change deploys untested."
+          },
+          "partialFingerprints": {
+            "parsentry/v4": "04c0fb15c2e2354c"
+          },
+          "properties": {
+            "cwe": [],
+            "requirements": [
+              "CC-01.02"
+            ],
+            "threats": []
+          },
+          "ruleId": "asset/violation"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/HikaruEgashira/parsentry",
+          "name": "parsentry",
+          "rules": [
+            {
+              "id": "asset/unverified",
+              "properties": {
+                "tags": [
+                  "security",
+                  "asset"
+                ]
+              },
+              "shortDescription": {
+                "text": "Parsentry finding"
+              }
+            },
+            {
+              "id": "asset/violation",
+              "properties": {
+                "tags": [
+                  "security",
+                  "asset"
+                ]
+              },
+              "shortDescription": {
+                "text": "Parsentry finding"
+              }
+            },
+            {
+              "id": "impl/nonconformance",
+              "properties": {
+                "tags": [
+                  "security",
+                  "impl"
+                ]
+              },
+              "shortDescription": {
+                "text": "The implementation does not meet an assumption of the specification"
+              }
+            },
+            {
+              "id": "spec/property-violated",
+              "properties": {
+                "tags": [
+                  "security",
+                  "spec"
+                ]
+              },
+              "shortDescription": {
+                "text": "The design admits a behaviour that violates a property a requirement relies on"
+              }
+            },
+            {
+              "id": "trace/requirement-without-property",
+              "properties": {
+                "tags": [
+                  "security",
+                  "trace"
+                ]
+              },
+              "shortDescription": {
+                "text": "A requirement has no behavioural property"
+              }
+            }
+          ],
+          "version": "4.6.1"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

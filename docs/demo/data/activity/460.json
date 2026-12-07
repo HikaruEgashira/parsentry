@@ -1,0 +1,1 @@
+{"seq":460,"scan":"privacy-service-bebef23692","task":"T2","run":20,"ts":"2026-12-07T13:54:24Z","kind":"guard","tool":"fs","tool_use_id":null,"is_error":1,"summary":"deny write ~/.claude/skills/synced","detail":"{\"bytes_down\":null,\"bytes_up\":null,\"decision\":\"deny\",\"guard\":\"fs\",\"op\":\"write\",\"source\":\"kernel\",\"target\":\"~/.claude/skills/synced\"}"}

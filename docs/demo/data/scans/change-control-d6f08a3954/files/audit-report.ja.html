@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>監査報告書 — example change control</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 20mm; @bottom-right { content: counter(page) " / " counter(pages); font: 9pt system-ui; color: #737373; } @bottom-left { content: "監査報告書 — example change control"; font: 9pt system-ui; color: #737373; } }
+@page :first { @bottom-right { content: none; } @bottom-left { content: none; } }
+:root { --ink:#0a0a0a; --muted:#737373; --line:#e5e5e5; --ok:#009966; --bad:#e7000b; --warn:#b45309; }
+* { box-sizing: border-box; }
+body { font: 10.5pt/1.6 "Hiragino Sans","Noto Sans JP",system-ui,-apple-system,"Segoe UI",sans-serif; color: var(--ink); margin: 0 auto; max-width: 820px; padding: 24px; }
+@media print { body { padding: 0; max-width: none; } }
+.cover { min-height: 245mm; display: flex; flex-direction: column; break-after: page; }
+.cover .kicker { letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-size: 9pt; }
+.cover h1 { font-size: 28pt; line-height: 1.2; margin: 8px 0 4px; }
+.cover .sys { font-size: 16pt; color: var(--muted); margin: 0 0 32px; }
+.verdict { display: inline-block; padding: 6px 14px; border-radius: 999px; font-weight: 700; border: 1.5px solid currentColor; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.meta { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; } dt { color: var(--muted); } dd { margin: 0; }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 20px 0; }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; } .stat b { display: block; font-size: 16pt; } .stat span { color: var(--muted); font-size: 9pt; }
+h2 { font-size: 14pt; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-top: 28px; break-after: avoid; }
+h3 { font-size: 11pt; margin: 18px 0 4px; break-after: avoid; }
+table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 9pt; }
+th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 5px 6px; }
+th { color: var(--muted); font-weight: 600; } tr { break-inside: avoid; }
+code, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 8.5pt; }
+pre { background: #fafafa; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; font-size: 8pt; }
+details summary { font-weight: 600; }
+.attest { break-before: page; }
+.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 32px; } .sign div { border-top: 1px solid var(--ink); padding-top: 4px; color: var(--muted); font-size: 9pt; }
+</style></head><body>
+<section class="cover">
+<div class="kicker">Parsentry</div>
+<h1>監査報告書</h1>
+<p class="sys">example change control</p>
+<div><span class="verdict bad">評価: 不適合</span></div>
+<div class="stats">
+<div class="stat"><b>4</b><span>要件</span></div>
+<div class="stat"><b class="ok">1</b><span>適合</span></div>
+<div class="stat"><b class="bad">3</b><span>不適合</span></div>
+<div class="stat"><b class="warn">0</b><span>要確認</span></div>
+<div class="stat"><b>14</b><span>検出事項</span></div>
+</div>
+<div class="meta"><dl>
+<dt>作成日時</dt><dd>2026-12-07T13:56:02Z</dd>
+<dt>ツール</dt><dd>parsentry 4.6.1</dd>
+<dt>方法</dt><dd>要件を設計とコードの TLA+ モデル上の性質として形式化し、TLC で網羅的に検査したうえで、下記の証跡と照合しました。</dd>
+</dl></div>
+</section>
+<h2>対象範囲と証跡</h2>
+<table><thead><tr><th>入力</th><th>種別</th><th>SHA-256</th></tr></thead><tbody><tr><td>change-control/catalog.yaml</td><td>controls</td><td class=mono>cd6d6c2dc8c982a6</td></tr><tr><td>change-control/infra/storage.tf</td><td>infrastructure</td><td class=mono>77e9e48f0e16a759</td></tr><tr><td>change-control/infra/tests/storage.tftest.hcl</td><td>infrastructure</td><td class=mono>868d7dc3321a05df</td></tr><tr><td>change-control/model/spec/ChangeControl.cfg</td><td>formal-spec</td><td class=mono>49a555587ab41345</td></tr><tr><td>change-control/model/spec/ChangeControl.tla</td><td>formal-spec</td><td class=mono>769fa2f6117caaad</td></tr><tr><td>change-control/model/spec/Emergency.cfg</td><td>formal-spec</td><td class=mono>5b543e296aae44d2</td></tr><tr><td>change-control/model/spec/Reachable.cfg</td><td>formal-spec</td><td class=mono>67542b1324133433</td></tr><tr><td>change-control/model/spec/SelfApproval.cfg</td><td>formal-spec</td><td class=mono>ce567c7973e14a9c</td></tr><tr><td>change-control/model/threat-model.json</td><td>document</td><td class=mono>0215639dfd70f5b8</td></tr><tr><td>change-control/tftest.json</td><td>document</td><td class=mono>4780e3bf2e0ff9f6</td></tr></tbody></table>
+
+<p>変更は作成者以外が承認し、テストしてからデプロイする。緊急経路では、承認済みの変更をテストの前にデプロイできる。</p>
+<p><strong>評価: 不適合</strong> — 4 件の要件: 1 適合、3 不適合、0 要確認、0 未実行</p>
+<h2>要件</h2>
+<table><thead><tr><th>要件</th><th>結果</th><th>理由</th></tr></thead><tbody>
+<tr><td>CC-01.01 — 変更は、デプロイの前に作成者以外の者が承認しなければならない。</td><td>適合</td><td>IndependentlyApproved は到達可能なすべての状態で成立する</td></tr>
+<tr><td>CC-01.02 — デプロイした変更は、すべてテストに合格していなければならない。</td><td>不適合</td><td>DeployedChangesTested が設計で成り立たない (spec/Emergency.cfg); production — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST); Deploy / EmergencyDeploy — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST); Approve(c, p) — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)</td></tr>
+<tr><td>CC-02.01 — 本番のストレージは保存時に暗号化しなければならない。</td><td>不適合</td><td>EncryptedAtRest がコードで成り立たない (spec/Storage.cfg); 全書き込みに KMS を強制するガードがなく、SSE 既定がドリフト・遅延しうる</td></tr>
+<tr><td>CC-02.02 — 本番データへのアクセスは四半期ごとに見直さなければならない。</td><td>不適合</td><td>全書き込みに KMS を強制するガードがなく、SSE 既定がドリフト・遅延しうる</td></tr>
+</tbody></table>
+<h2>検出事項</h2>
+<h3>[error] Approve(c, p) — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)</h3>
+<p><code>asset/violation</code> · <code>04c0fb15c2e2354c</code> · 件の要件: CC-01.02</p>
+<p>EmergencyDeploy は承認のみで実行できる。承認には事前のテストが要求されないため、承認済みの変更はテストされないままデプロイされる。</p>
+<p>場所: <code>change-control/model/spec/ChangeControl.tla:54</code></p>
+<h3>[error] Deploy / EmergencyDeploy — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)</h3>
+<p><code>asset/violation</code> · <code>0d01c32e383bf189</code> · 件の要件: CC-01.02</p>
+<p>EmergencyDeploy は c \in tested なしでデプロイを行い、これは ChangeControl.cfg および Emergency.cfg の AllowEmergency = TRUE によって有効化されている。その結果、テストされていない変更が本番環境に到達する(脅威 T2)。</p>
+<p>場所: <code>change-control/model/spec/ChangeControl.tla:52</code></p>
+<h3>[error] production — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)</h3>
+<p><code>asset/violation</code> · <code>7f905a948c66e2a6</code> · 件の要件: CC-01.02</p>
+<p>EmergencyDeploy は c \in tested を要求せずに承認済みの変更を deployed に追加する。設計構成 Emergency.cfg は AllowEmergency = TRUE を設定しているため、DeployedChangesTested は違反される(モデルの expect: pass は誤りである)。</p>
+<p>場所: <code>change-control/model/spec/ChangeControl.tla:52</code></p>
+<h3>[error] 全書き込みに KMS を強制するガードがなく、SSE 既定がドリフト・遅延しうる</h3>
+<p><code>impl/nonconformance</code> · <code>cbc265f4211ebf77</code> · 件の要件: CC-02.01, CC-02.02 · 脅威: T3</p>
+<p>aws_s3_bucket.data（storage.tf:3）は aws_s3_bucket_server_side_encryption_configuration.data（storage.tf:7）の適用前に作成され、SSE ルールは後から帯域外で変更されうる。s3:x-amz-server-side-encryption != aws:kms の s3:PutObject を拒否する aws_s3_bucket_policy がないため、いずれの期間に書かれたオブジェクトも KMS 以外の既定（例: SSE-S3）で保存される。これは仕様における DriftDetected 前提のない Put に相当し、TLC で EncryptedAtRest 違反となる。</p>
+<p>場所: <code>change-control/infra/storage.tf:7</code></p>
+<h3>[error] EncryptedAtRest がコードで成り立たない (spec/Storage.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>65891097204238f9</code> · 件の要件: CC-02.01 · 脅威: T3</p>
+<p>TLC は spec/Storage.tla の 3 ステップの振る舞いで EncryptedAtRest が破れることを見つけました。そのため次を満たせません: CC-02.01: Production storage MUST be encrypted at rest。</p>
+<details open><summary>反例</summary>
+<pre><code>1: Initial predicate
+    bucket = FALSE
+    sse = "none"
+    stored = (o1 :&gt; "absent" @@ o2 :&gt; "absent")
+2: ApplyBucket line 10, col 16 to line 10, col 69 of module Storage
+    bucket = TRUE
+    sse = "none"
+    stored = (o1 :&gt; "absent" @@ o2 :&gt; "absent")
+3: Put line 16, col 11 to line 17, col 78 of module Storage
+    bucket = TRUE
+    sse = "none"
+    stored = (o1 :&gt; "none" @@ o2 :&gt; "absent")
+</code></pre>
+</details>
+<h3>[error] DeployedChangesTested が設計で成り立たない (spec/Emergency.cfg)</h3>
+<p><code>spec/property-violated</code> · <code>99d9c4a00c0513e4</code> · 件の要件: CC-01.02 · 脅威: T2</p>
+<p>TLC は spec/ChangeControl.tla の 3 ステップの振る舞いで DeployedChangesTested が破れることを見つけました。そのため次を満たせません: CC-01.02: Every deployed change MUST have passed its tests。</p>
+<details open><summary>反例</summary>
+<pre><code>1: Initial predicate
+    approver = (c1 :&gt; NoOne @@ c2 :&gt; NoOne)
+    author = (c1 :&gt; bob @@ c2 :&gt; alice)
+    deployed = {}
+    tested = {}
+2: Approve line 22, col 5 to line 25, col 45 of module ChangeControl
+    approver = (c1 :&gt; alice @@ c2 :&gt; NoOne)
+    author = (c1 :&gt; bob @@ c2 :&gt; alice)
+    deployed = {}
+    tested = {}
+3: EmergencyDeploy line 39, col 5 to line 42, col 45 of module ChangeControl
+    approver = (c1 :&gt; alice @@ c2 :&gt; NoOne)
+    author = (c1 :&gt; bob @@ c2 :&gt; alice)
+    deployed = {c1}
+    tested = {}
+</code></pre>
+</details>
+<h3>[warning] 暗号化テストは plan のみを検査し、apply 後のドリフトを検知しない</h3>
+<p><code>impl/nonconformance</code> · <code>42324df2ad00b199</code> · 件の要件: CC-02.01, CC-02.02 · 脅威: T3</p>
+<p>storage.tftest.hcl:17 は <code>command = plan</code> で設定上の sse_algorithm を検査するだけで、デプロイ済みバケットの状態を見ていない。refresh-only plan、AWS Config ルール、定期チェックのいずれもないため、実質的に DriftDetected は FALSE である。</p>
+<p>場所: <code>change-control/infra/tests/storage.tftest.hcl:17</code></p>
+<h3>[note] example-production-data — CC-02.02: 本番データへのアクセスは四半期ごとにレビューされなければならない(MUST)</h3>
+<p><code>asset/unverified</code> · <code>383769636c3fac93</code> · 件の要件: CC-02.02</p>
+<p>入力内にはバケットポリシー、IAM、アクセスレビューのプロセスのいずれも定義されていない。</p>
+<p>場所: <code>change-control/infra/storage.tf:3</code></p>
+<h3>[note] example-production-data — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)</h3>
+<p><code>asset/unverified</code> · <code>5f7a648efbc2b39c</code> · 件の要件: CC-01.02</p>
+<p>infra/tests/storage.tftest.hcl は存在するが、テストがこのバケットの apply のゲートとして機能していることを示すものはない。</p>
+<p>場所: <code>change-control/infra/storage.tf:3</code></p>
+<h3>[note] aws_s3_bucket_server_side_encryption_configuration.data — CC-01.01: 変更はデプロイ前に、その作成者以外の者によって承認されなければならない(MUST)</h3>
+<p><code>asset/unverified</code> · <code>d5609c2e58d5cf55</code> · 件の要件: CC-01.01</p>
+<p>この Terraform リソースの適用に対する承認ゲートは存在しない。</p>
+<p>場所: <code>change-control/infra/storage.tf:7</code></p>
+<h3>[note] example-production-data — CC-01.01: 変更はデプロイ前に、その作成者以外の者によって承認されなければならない(MUST)</h3>
+<p><code>asset/unverified</code> · <code>ddb7c4b73abe4553</code> · 件の要件: CC-01.01</p>
+<p>入力内には storage.tf を適用するためのパイプラインも承認ゲートも存在しない。</p>
+<p>場所: <code>change-control/infra/storage.tf:3</code></p>
+<h3>[note] aws_s3_bucket_server_side_encryption_configuration.data — CC-01.02: デプロイされるすべての変更は、そのテストに合格していなければならない(MUST)</h3>
+<p><code>asset/unverified</code> · <code>e4b6ad43b863724d</code> · 件の要件: CC-01.02</p>
+<p>tftest ファイルは存在するが、それがデプロイのゲートとして機能していることを示すものはない。</p>
+<p>場所: <code>change-control/infra/storage.tf:7</code></p>
+<h3>[note] SSE が専用のサービスキーではなく AWS 管理キーを使用している</h3>
+<p><code>impl/nonconformance</code> · <code>1d58718111791c60</code> · 件の要件: CC-02.01, CC-02.02 · 脅威: T3</p>
+<p>storage.tf:11 は kms_master_key_id なしで sse_algorithm = aws:kms を指定しており、aws/s3 管理キーが使われる。アカウント内で s3:GetObject を持つ任意のプリンシパルが復号でき、キーへのアクセスをサービスに限定できない。</p>
+<p>場所: <code>change-control/infra/storage.tf:11</code></p>
+<h3>[note] CC-02.02 を裏付ける振る舞いの性質がない</h3>
+<p><code>trace/requirement-without-property</code> · <code>8a86989702c6d58f</code> · 件の要件: CC-02.02</p>
+<p>理由: A periodic human review of access; not a state transition of the deployed code。この要件にはモデル外の証跡が必要です。</p>
+<h2>脅威</h2>
+<table><thead><tr><th>脅威</th><th>深刻度</th><th>STRIDE</th><th>性質</th></tr></thead><tbody>
+<tr><td>T1 — 自己承認した変更が本番に届く</td><td>high</td><td>Elevation of privilege</td><td>IndependentlyApproved</td></tr>
+<tr><td>T2 — テストしていない変更が本番に届く</td><td>high</td><td>Tampering</td><td>DeployedChangesTested</td></tr>
+<tr><td>T3 — サービス鍵なしで本番データが読まれる</td><td>medium</td><td>Information disclosure</td><td>EncryptedAtRest</td></tr>
+</tbody></table>
+<h2>資産</h2>
+<table><thead><tr><th>資産</th><th>種類</th><th>個人情報</th><th>結果</th><th>不適合の要件</th></tr></thead><tbody>
+<tr><td>production</td><td>service</td><td>—</td><td>不適合</td><td>CC-01.02</td></tr>
+<tr><td>example-production-data</td><td>bucket</td><td>—</td><td>要確認</td><td></td></tr>
+<tr><td>aws_s3_bucket_server_side_encryption_configuration.data</td><td>other</td><td>—</td><td>要確認</td><td></td></tr>
+<tr><td>Deploy / EmergencyDeploy</td><td>job</td><td>identity</td><td>不適合</td><td>CC-01.02</td></tr>
+<tr><td>Approve(c, p)</td><td>other</td><td>identity</td><td>不適合</td><td>CC-01.02</td></tr>
+</tbody></table>
+
+<section class="attest">
+<h2>証明</h2>
+<p>本報告書は下記の成果物から生成されました。SHA-256 を再計算すれば、本報告書がそれらを記述していることを確認できます。機械可読な記録は Gemara EvaluationLog と SARIF です。</p>
+<table><thead><tr><th>成果物</th><th>SHA-256</th></tr></thead><tbody><tr><td>evaluation-log.yaml</td><td class=mono>a038c946cb74a3151824d233e4065018e57413b8ae9e4617862e39a5221a093e</td></tr><tr><td>findings.sarif.json</td><td class=mono>22e812998c16f03a5d0a6d1d98f005721be9dbcdb0b660fea0a5345ae0b59baf</td></tr><tr><td>evaluation.json</td><td class=mono>2ccd0dcc8ac73787ff8bc7723156428b80a1f2751984a22d53fac991c9c8ceca</td></tr><tr><td>findings.json</td><td class=mono>d263d5b3913fb0904c1fc916eb628c2101b66998792fc126b7e5fd66cd29e746</td></tr><tr><td>report.md</td><td class=mono>c2350b93f9cca78081301d1d1addc26cb5be5475c997ba675edf64efb1914fa4</td></tr></tbody></table>
+<div class="sign"><div>作成者</div><div>確認者</div></div>
+</section>
+</body></html>

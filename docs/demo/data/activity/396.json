@@ -1,0 +1,1 @@
+{"seq":396,"scan":"release-pipeline-bd7eca64d8","task":"translate","run":17,"ts":"2026-12-07T13:53:39Z","kind":"guard","tool":"fs","tool_use_id":null,"is_error":1,"summary":"deny write /private/tmp/cc-socks-501","detail":"{\"bytes_down\":null,\"bytes_up\":null,\"decision\":\"deny\",\"guard\":\"fs\",\"op\":\"write\",\"source\":\"kernel\",\"target\":\"/private/tmp/cc-socks-501\"}"}

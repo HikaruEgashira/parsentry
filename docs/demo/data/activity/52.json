@@ -1,1 +1,1 @@
-{"seq":52,"scan":"release-pipeline-bd7eca64d8","task":null,"run":null,"ts":"2026-12-06T06:39:59Z","kind":"ingest","tool":null,"tool_use_id":null,"is_error":0,"summary":"ingested 3 artifacts","detail":"{\"artifacts\":3,\"kinds\":{\"controls\":1,\"pipeline\":1,\"specification\":1}}"}
+{"seq":52,"scan":"change-control-d6f08a3954","task":null,"run":null,"ts":"2026-12-07T13:50:37Z","kind":"phase","tool":null,"tool_use_id":null,"is_error":0,"summary":"phase model","detail":"{\"errors\":[],\"phase\":\"model\"}"}

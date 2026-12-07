@@ -1,0 +1,198 @@
+evaluations:
+- assessment-logs:
+  - applicability:
+    - default
+    description: Every request is authenticated per session before any personal data is accessed (derived).
+    end: 2026-12-07T13:56:01Z
+    message: 'OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg); Profile read lacks authentication and ownership check (IDOR); No per-request session authentication sets g.user_id; GET /users/<user_id> — DER-1: Every request is authenticated per session before any personal data is accessed (derived)'
+    requirement:
+      entry-id: DER-1
+      reference-id: parsentry-model
+    result: Failed
+    start: 2026-12-07T13:56:01Z
+    steps:
+    - input privacy-service/src/app.py (sha256:26ca8cff779cb1d8876e2f11aac861eb6699e04962308ce26b8928133c7abc70)
+    - threat model model/threat-model.json (sha256:ebd6ad9ad5c515facb6a13763044b1f1277ea84c10e372cadb3b1e564f3ba61e)
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyDesign.cfg (sha256:00b723cef502d25b4133546b3df08a681b458688de15aa6cb3032cf2f6a0937b), expect pass: pass'
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyNoOwnerCheck.cfg (sha256:2bad27a7402a356ff9ec2d27724d3020869bc2a44bec6320716e239712268655), expect violation: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl.cfg (sha256:e34458298847403ca64c198a98f3113a5ad4a6d552bda9ecb239e329a16a89e1), expect pass: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl_OwnerOnlyAccess.cfg (sha256:ad69e1b16fbda243e6d529ae88d83fab7c748fbc486803b27b974f6be883bba5), expect pass: violation'
+    - 'conformance review of T1 by claude-opus-5-5: deviates'
+    steps-executed: 7
+  control:
+    entry-id: DER-1
+    reference-id: parsentry-model
+  message: 1 requirement(s) evaluated
+  name: DER-1
+  result: Failed
+- assessment-logs:
+  - applicability:
+    - default
+    description: Access to personal data is logged and monitored for anomalies (derived).
+    end: 2026-12-07T13:56:01Z
+    message: 'No retention purge for IP access logs; notes-api — DER-2: Access to personal data is logged and monitored for anomalies (derived); before_request log_access — DER-2: Access to personal data is logged and monitored for anomalies (derived); POST /signup — DER-2: Access to personal data is logged and monitored for anomalies (derived); GET /users/<user_id> — DER-2: Access to personal data is logged and monitored for anomalies (derived); DELETE /users/<user_id> — DER-2: Access to personal data is logged and monitored for anomalies (derived); GET /notes — DER-2: Access to personal data is logged and monitored for anomalies (derived); users — DER-2: Access to personal data is logged and monitored for anomalies (derived); notes — DER-2: Access to personal data is logged and monitored for anomalies (derived); access_logs — DER-2: Access to personal data is logged and monitored for anomalies (derived); https://analytics.example.com/track — DER-2: Access to personal data is logged and monitored for anomalies (derived)'
+    requirement:
+      entry-id: DER-2
+      reference-id: parsentry-model
+    result: Failed
+    start: 2026-12-07T13:56:01Z
+    steps:
+    - input privacy-service/src/app.py (sha256:26ca8cff779cb1d8876e2f11aac861eb6699e04962308ce26b8928133c7abc70)
+    - 'conformance review of T5 by claude-opus-5-5: deviates'
+    steps-executed: 2
+  control:
+    entry-id: DER-2
+    reference-id: parsentry-model
+  message: 1 requirement(s) evaluated
+  name: DER-2
+  result: Failed
+- assessment-logs:
+  - applicability:
+    - default
+    description: Only email address and display name are collected, solely to provide the account.
+    end: 2026-12-07T13:56:01Z
+    message: 'Signup persists optional birthdate; notes-api — PP-1: Only email address and display name are collected, solely to provide the account; before_request log_access — PP-1: Only email address and display name are collected, solely to provide the account; POST /signup — PP-1: Only email address and display name are collected, solely to provide the account; GET /users/<user_id> — PP-1: Only email address and display name are collected, solely to provide the account; users — PP-1: Only email address and display name are collected, solely to provide the account; access_logs — PP-1: Only email address and display name are collected, solely to provide the account; https://analytics.example.com/track — PP-1: Only email address and display name are collected, solely to provide the account'
+    requirement:
+      entry-id: PP-1
+      reference-id: parsentry-model
+    result: Failed
+    start: 2026-12-07T13:56:01Z
+    steps:
+    - input privacy-service/privacy-policy.md (sha256:9390e4decfc60f82430d9a8c3f65f505fbd740c6ec498d8fec7c4b7c3dbcbf2c)
+    - threat model model/threat-model.json (sha256:ebd6ad9ad5c515facb6a13763044b1f1277ea84c10e372cadb3b1e564f3ba61e)
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyDesign.cfg (sha256:00b723cef502d25b4133546b3df08a681b458688de15aa6cb3032cf2f6a0937b), expect pass: pass'
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyNoOwnerCheck.cfg (sha256:2bad27a7402a356ff9ec2d27724d3020869bc2a44bec6320716e239712268655), expect violation: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl.cfg (sha256:e34458298847403ca64c198a98f3113a5ad4a6d552bda9ecb239e329a16a89e1), expect pass: violation'
+    - 'conformance review of T3 by claude-opus-5-5: deviates'
+    steps-executed: 6
+  control:
+    entry-id: PP-1
+    reference-id: parsentry-model
+  message: 1 requirement(s) evaluated
+  name: PP-1
+  result: Failed
+- assessment-logs:
+  - applicability:
+    - default
+    description: Access logs containing IP addresses are deleted after 30 days.
+    end: 2026-12-07T13:56:01Z
+    message: 'LogRetention does not hold in the code (spec/NotesApiImpl_LogRetention.cfg); No retention purge for IP access logs; before_request log_access — PP-2: Access logs containing IP addresses are deleted after 30 days; access_logs — PP-2: Access logs containing IP addresses are deleted after 30 days'
+    requirement:
+      entry-id: PP-2
+      reference-id: parsentry-model
+    result: Failed
+    start: 2026-12-07T13:56:01Z
+    steps:
+    - input privacy-service/privacy-policy.md (sha256:9390e4decfc60f82430d9a8c3f65f505fbd740c6ec498d8fec7c4b7c3dbcbf2c)
+    - threat model model/threat-model.json (sha256:ebd6ad9ad5c515facb6a13763044b1f1277ea84c10e372cadb3b1e564f3ba61e)
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyDesign.cfg (sha256:00b723cef502d25b4133546b3df08a681b458688de15aa6cb3032cf2f6a0937b), expect pass: pass'
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyNoOwnerCheck.cfg (sha256:2bad27a7402a356ff9ec2d27724d3020869bc2a44bec6320716e239712268655), expect violation: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl.cfg (sha256:e34458298847403ca64c198a98f3113a5ad4a6d552bda9ecb239e329a16a89e1), expect pass: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl_LogRetention.cfg (sha256:41a87efe3e87af5488f1d049e94aaefb712c1a3a6c65b42dd6438f8b96572f92), expect pass: violation'
+    - 'conformance review of T5 by claude-opus-5-5: deviates'
+    steps-executed: 7
+  control:
+    entry-id: PP-2
+    reference-id: parsentry-model
+  message: 1 requirement(s) evaluated
+  name: PP-2
+  result: Failed
+- assessment-logs:
+  - applicability:
+    - default
+    description: Personal information is not provided to third parties.
+    end: 2026-12-07T13:56:01Z
+    message: 'NoThirdPartySharing does not hold in the code (spec/NotesApiImpl.cfg); Signup unconditionally shares email with third-party analytics; notes-api — PP-3: Personal information is not provided to third parties; POST /signup — PP-3: Personal information is not provided to third parties; GET /users/<user_id> — PP-3: Personal information is not provided to third parties; users — PP-3: Personal information is not provided to third parties; https://analytics.example.com/track — PP-3: Personal information is not provided to third parties'
+    requirement:
+      entry-id: PP-3
+      reference-id: parsentry-model
+    result: Failed
+    start: 2026-12-07T13:56:01Z
+    steps:
+    - input privacy-service/privacy-policy.md (sha256:9390e4decfc60f82430d9a8c3f65f505fbd740c6ec498d8fec7c4b7c3dbcbf2c)
+    - threat model model/threat-model.json (sha256:ebd6ad9ad5c515facb6a13763044b1f1277ea84c10e372cadb3b1e564f3ba61e)
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyDesign.cfg (sha256:00b723cef502d25b4133546b3df08a681b458688de15aa6cb3032cf2f6a0937b), expect pass: pass'
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyNoOwnerCheck.cfg (sha256:2bad27a7402a356ff9ec2d27724d3020869bc2a44bec6320716e239712268655), expect violation: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl.cfg (sha256:e34458298847403ca64c198a98f3113a5ad4a6d552bda9ecb239e329a16a89e1), expect pass: violation'
+    - 'conformance review of T2 by claude-opus-5-5: deviates'
+    steps-executed: 6
+  control:
+    entry-id: PP-3
+    reference-id: parsentry-model
+  message: 1 requirement(s) evaluated
+  name: PP-3
+  result: Failed
+- assessment-logs:
+  - applicability:
+    - default
+    description: On account deletion, personal information is deleted without delay.
+    end: 2026-12-07T13:56:01Z
+    message: 'DeletionErasesPII does not hold in the code (spec/NotesApiImpl_DeletionErasesPII.cfg); Account deletion is a soft delete; PII is retained; Deleted users'' PII remains readable via GET /users/<id>; notes-api — PP-4: On account deletion, personal information is deleted without delay; before_request log_access — PP-4: On account deletion, personal information is deleted without delay; POST /signup — PP-4: On account deletion, personal information is deleted without delay; GET /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay; DELETE /users/<user_id> — PP-4: On account deletion, personal information is deleted without delay; GET /notes — PP-4: On account deletion, personal information is deleted without delay; users — PP-4: On account deletion, personal information is deleted without delay; notes — PP-4: On account deletion, personal information is deleted without delay; access_logs — PP-4: On account deletion, personal information is deleted without delay; https://analytics.example.com/track — PP-4: On account deletion, personal information is deleted without delay'
+    requirement:
+      entry-id: PP-4
+      reference-id: parsentry-model
+    result: Failed
+    start: 2026-12-07T13:56:01Z
+    steps:
+    - input privacy-service/privacy-policy.md (sha256:9390e4decfc60f82430d9a8c3f65f505fbd740c6ec498d8fec7c4b7c3dbcbf2c)
+    - threat model model/threat-model.json (sha256:ebd6ad9ad5c515facb6a13763044b1f1277ea84c10e372cadb3b1e564f3ba61e)
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyDesign.cfg (sha256:00b723cef502d25b4133546b3df08a681b458688de15aa6cb3032cf2f6a0937b), expect pass: pass'
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyNoOwnerCheck.cfg (sha256:2bad27a7402a356ff9ec2d27724d3020869bc2a44bec6320716e239712268655), expect violation: violation'
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacySoftDelete.cfg (sha256:8a794bad5a435c6a9b921e8a344f1f46037135dfa713306da4ce4266167e8d63), expect violation: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl.cfg (sha256:e34458298847403ca64c198a98f3113a5ad4a6d552bda9ecb239e329a16a89e1), expect pass: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl_DeletionErasesPII.cfg (sha256:ece264525f7ca88d422c31624e22ffa9e810ab51cbaff3fe715871f983b6a5bb), expect pass: violation'
+    - 'conformance review of T4 by claude-opus-5-5: deviates'
+    steps-executed: 8
+  control:
+    entry-id: PP-4
+    reference-id: parsentry-model
+  message: 1 requirement(s) evaluated
+  name: PP-4
+  result: Failed
+- assessment-logs:
+  - applicability:
+    - default
+    description: Only the owner can read their profile and notes.
+    end: 2026-12-07T13:56:01Z
+    message: 'OwnerOnlyAccess does not hold in the code (spec/NotesApiImpl_OwnerOnlyAccess.cfg); Profile read lacks authentication and ownership check (IDOR); No per-request session authentication sets g.user_id; notes-api — PP-5: Only the owner can read their profile and notes; GET /users/<user_id> — PP-5: Only the owner can read their profile and notes; users — PP-5: Only the owner can read their profile and notes'
+    requirement:
+      entry-id: PP-5
+      reference-id: parsentry-model
+    result: Failed
+    start: 2026-12-07T13:56:01Z
+    steps:
+    - input privacy-service/privacy-policy.md (sha256:9390e4decfc60f82430d9a8c3f65f505fbd740c6ec498d8fec7c4b7c3dbcbf2c)
+    - threat model model/threat-model.json (sha256:ebd6ad9ad5c515facb6a13763044b1f1277ea84c10e372cadb3b1e564f3ba61e)
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyDesign.cfg (sha256:00b723cef502d25b4133546b3df08a681b458688de15aa6cb3032cf2f6a0937b), expect pass: pass'
+    - 'tlc 1.7.4: spec/PrivacyDesign.tla (sha256:619b357e60044a7d6cf901b6cd66b77812530d584be05462b0a0af1a7aca40d6) with spec/PrivacyNoOwnerCheck.cfg (sha256:2bad27a7402a356ff9ec2d27724d3020869bc2a44bec6320716e239712268655), expect violation: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl.cfg (sha256:e34458298847403ca64c198a98f3113a5ad4a6d552bda9ecb239e329a16a89e1), expect pass: violation'
+    - 'tlc 1.7.4: spec/NotesApiImpl.tla (sha256:c258ae726af33158b83a556db94917cea06d67eb91422699b836e9180f1da69a) with spec/NotesApiImpl_OwnerOnlyAccess.cfg (sha256:ad69e1b16fbda243e6d529ae88d83fab7c748fbc486803b27b974f6be883bba5), expect pass: violation'
+    - 'conformance review of T1 by claude-opus-5-5: deviates'
+    steps-executed: 7
+  control:
+    entry-id: PP-5
+    reference-id: parsentry-model
+  message: 1 requirement(s) evaluated
+  name: PP-5
+  result: Failed
+metadata:
+  author:
+    id: parsentry
+    name: parsentry
+    type: Software
+    version: 4.6.1
+  date: 2026-12-07T13:56:01Z
+  description: Spec-driven evaluation of Example Notes privacy service
+  gemara-version: 1.6.0
+  id: parsentry-72c6cabe
+  mapping-references:
+  - description: The threat model parsentry evaluated (model/threat-model.json)
+    id: parsentry-model
+    title: Threat model of Example Notes privacy service
+    version: 647fd96555ca
+  type: EvaluationLog
+result: Failed
+target:
+  id: example-notes-privacy-service
+  name: Example Notes privacy service
+  type: Software

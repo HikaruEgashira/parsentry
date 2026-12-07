@@ -2,13 +2,17 @@
   {
     "requirement": "RP-01.01",
     "text": "A pull request's job MUST NOT obtain production deploy credentials.",
-    "result": "Needs Review",
+    "result": "Failed",
     "reasons": [
-      "Deploy role trust policy pinning to refs/heads/main is asserted but not implemented in any artifact"
+      "Deploy job requests OIDC credentials on any dispatched ref"
     ],
     "findings": [
-      "35d9833aa7baf488",
-      "0345b9e96c21b267"
+      "d1bfd6cbcbae3481",
+      "70973e19b8b17221"
+    ],
+    "text_ja": "pull request のジョブは本番環境のデプロイ用認証情報を取得してはならない（MUST NOT）。",
+    "reasons_ja": [
+      "deploy job が dispatch された任意の ref で OIDC 資格情報を要求する"
     ]
   },
   {
@@ -18,23 +22,31 @@
     "reasons": [
       "OnlyCheckedCommitsDeployed does not hold in the design (spec/Pipeline.cfg)",
       "OnlyCheckedCommitsDeployed does not hold in the code (spec/DeployWorkflow.cfg)",
-      "deploy runs with if: always(), so the checks gate can be bypassed",
-      "workflow_dispatch skips checks and deploys an unchecked commit",
-      "Deploy job runs even when main checks fail or are skipped (if: always())",
-      "workflow_dispatch hotfix path deploys without main checks",
-      "deploy runs regardless of checks result (if: always())",
-      "workflow_dispatch deploys with checks skipped, from any ref"
+      "OnlyCheckedCommitsDeployed does not hold in the code (spec/Fixed.cfg)",
+      "Manual workflow_dispatch deploys without main checks",
+      "Deploy runs even when push checks fail",
+      "deploy runs after failed checks due to if: always()",
+      "workflow_dispatch deploys without running checks"
     ],
     "findings": [
       "04e775d0254ce21f",
       "4d9edd3e3fd1df8b",
-      "618606e1044030dc",
-      "f96eb1b876b4ca82",
-      "97c10b41c53a72f9",
-      "e39644754da1d466",
-      "12c422e11c687bfb",
-      "e0069f9d4e49576f",
-      "1fb911ab8513b390"
+      "9ec815fbe1156339",
+      "f35daf2b94b80b7b",
+      "d204ef17e7defa74",
+      "05375480ded4683a",
+      "62b2d5db0371fdb4",
+      "6318912129092f53"
+    ],
+    "text_ja": "pull request と main の両方でチェックに合格したコミットのみをデプロイしなければならない（MUST）。",
+    "reasons_ja": [
+      "OnlyCheckedCommitsDeployed が設計で成り立たない (spec/Pipeline.cfg)",
+      "OnlyCheckedCommitsDeployed がコードで成り立たない (spec/DeployWorkflow.cfg)",
+      "OnlyCheckedCommitsDeployed がコードで成り立たない (spec/Fixed.cfg)",
+      "手動 workflow_dispatch が main の checks なしでデプロイする",
+      "push 時の checks 失敗でもデプロイされる",
+      "if: always() によりチェック失敗後も deploy が実行される",
+      "workflow_dispatch でチェックなしにデプロイされる"
     ]
   },
   {
@@ -42,12 +54,14 @@
     "text": "Every out-of-band change to production MUST be tracked in an Issue until it is remediated.",
     "result": "Failed",
     "reasons": [
-      "Scheduled drift check is not implemented (DriftCheckEnabled assumption unmet)",
-      "Drift Issue closure is not gated on a recheck (CloseRequiresRecheck assumption unmet)"
+      "Scheduled drift check promised by design is not implemented"
     ],
     "findings": [
-      "80afb644df320bae",
-      "c5ab908524584bd4"
+      "e403f71ce9ae38b6"
+    ],
+    "text_ja": "本番環境に対する正規手順外（out-of-band）の変更はすべて、是正されるまで Issue で追跡しなければならない（MUST）。",
+    "reasons_ja": [
+      "設計が約束する定期ドリフトチェックが未実装"
     ]
   },
   {
@@ -55,10 +69,14 @@
     "text": "Production storage MUST be encrypted at rest with a customer-managed key.",
     "result": "Needs Review",
     "reasons": [
-      "static configuration value (KMS CMK on storage); no state transition"
+      "static configuration value (storage encryption key); no state transition, and no IaC in corpus"
     ],
     "findings": [
       "65697aa470bfd6b3"
+    ],
+    "text_ja": "本番環境のストレージは、カスタマー管理キーを用いて保存時に暗号化しなければならない（MUST）。",
+    "reasons_ja": [
+      "静的な設定値（ストレージ暗号化キー）であり、状態遷移を伴わず、対象コーパスに IaC も存在しない"
     ]
   }
 ]
