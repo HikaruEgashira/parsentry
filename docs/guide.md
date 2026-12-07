@@ -294,8 +294,8 @@ model (`--model`); without one it stops with exit 2.
 
 | Exit | Meaning |
 |---|---|
-| 0 | The scan completed (any result, unless `--fail-on-error`) |
-| 1 | `--fail-on-error` and the evaluation is Failed |
+| 0 | The scan completed (any result, unless `--fail-on-error`); with `--fail-on-error`, also a Failed evaluation whose only errors are known, unexpired violations |
+| 1 | `--fail-on-error` and the evaluation is Failed by an error that is not a known, unexpired violation: a new violation, an expired known one, a failed check (`impl/check-failed`), a model that could not be checked (`spec/model-error`), … |
 | 2 | The scan could not run: an invalid model, no model, unreadable inputs or results |
 
 `parsentry results <workdir> --json` is the contract for what you build on top — issues, notifications,
@@ -307,8 +307,33 @@ log retention stay on your side. The output is stable for the same state (no tim
   "failing": [ /* the requirements that are not Passed */ ],
   "baseline": "evaluation.previous.json",
   "changes": { "new": [], "resolved": ["CC-01.02"], "changed": [ { "requirement": "CC-01.02", "from": "Failed", "to": "Passed" } ] },
-  "findings": [ /* --level / --rule apply here */ ] }
+  "findings": [ /* --level / --rule apply here */ ],
+  "known": [ { "requirement": "CC-01.02", "property": "DeployedChangesTested", "module": "spec/ChangeControl.tla",
+               "ref": "https://example.com/issues/1", "until": "2026-12-31", "expired": false, "finding": "99d9…" } ] }
 ```
+
+### Known violations
+
+A violation the implementation is known to have — recorded in a tracked issue, fix pending — can be marked
+in a hand-written model so the gate does not stop on it, while it stays visible. Add `known` to the spec:
+
+```json
+{ "module": "spec/ChangeControl.tla", "models": [ … ],
+  "known": { "DeployedChangesTested": { "ref": "https://example.com/issues/1", "until": "2026-12-31" } } }
+```
+
+`known` is a reference (`"https://…"`), `{"ref": …, "until": "YYYY-MM-DD"}`, or a map from property to
+either; a bare reference or object covers every expect=pass model of the spec. A known violation is still an
+`spec/property-violated` error finding with `known` (and `known_until`, `known_expired`) set, the requirement
+is still Failed, and the EvaluationLog keeps Failed with the reference in its message. Only the exit code
+differs: `--fail-on-error` exits 0 when every error is known and unexpired. Past `until` (compared in UTC;
+`until` itself is still covered) the violation gates again, and the finding and the requirement's reasons
+say it expired. `PARSENTRY_TODAY=YYYY-MM-DD` fixes today's date, for tests.
+
+The report's *Known violations* table and `results --json` `known` list every known violation each run
+(requirement, property, ref, until, expired), so a passing gate does not hide them. When a marked property
+holds again in every expect=pass model that checks it, a `model/known-resolved` warning asks you to remove
+the mark; left in place, it would let a recurrence through.
 
 `changes` compares against `--baseline <file>` (an earlier `results --json` or `evaluation.json`, e.g. the
 last run's artifact), else the scan's previous evaluation in the same work directory; it is `null` when

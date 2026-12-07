@@ -637,8 +637,9 @@ fn headless_ci_run_decides_without_an_agent() {
             .args(args);
         c
     };
-    let scan = || {
+    let scan_on = |today: &str| {
         ci(&["scan", "--no-agent", "--fail-on-error", "--workdir"])
+            .env("PARSENTRY_TODAY", today)
             .arg(work.path())
             .arg("--model")
             .arg(copy.path().join("model"))
@@ -648,6 +649,7 @@ fn headless_ci_run_decides_without_an_agent() {
             .output()
             .unwrap()
     };
+    let scan = || scan_on("2026-06-01");
     let results = |extra: &[&str]| -> serde_json::Value {
         let o = ci(&["results", "--json"])
             .arg(work.path())
@@ -711,6 +713,74 @@ fn headless_ci_run_decides_without_an_agent() {
     assert_eq!(results(&[]), r);
     let first = work.path().join("first.json");
     std::fs::write(&first, r.to_string()).unwrap();
+    assert_eq!(r["known"], serde_json::json!([]));
+
+    // The violation is known and recorded: the gate passes, the requirement stays Failed.
+    let mut m: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&mp).unwrap()).unwrap();
+    m["specs"][0]["known"] = serde_json::json!({
+        "DeployedChangesTested": { "ref": "https://example.com/issues/1", "until": "2026-12-31" }
+    });
+    std::fs::write(&mp, m.to_string()).unwrap();
+    let out = scan();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "a known violation does not gate: {s}"
+    );
+    let k = results(&[]);
+    assert_eq!(k["result"], "Failed");
+    assert_eq!(k["known"].as_array().unwrap().len(), 1, "{}", k["known"]);
+    let row = &k["known"][0];
+    assert_eq!(row["requirement"], "CC-01.02");
+    assert_eq!(row["property"], "DeployedChangesTested");
+    assert_eq!(row["ref"], "https://example.com/issues/1");
+    assert_eq!(row["until"], "2026-12-31");
+    assert_eq!(row["expired"], false);
+    let f = k["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "spec/property-violated")
+        .unwrap();
+    assert_eq!(f["known"], "https://example.com/issues/1");
+    let req = |v: &serde_json::Value, id: &str| {
+        v["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["requirement"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert!(
+        req(&k, "CC-01.02")["reasons"]
+            .to_string()
+            .contains("known until 2026-12-31")
+    );
+    let md = std::fs::read_to_string(work.path().join("report.en.md")).unwrap();
+    assert!(md.contains("## Known violations"), "{md}");
+    let log = std::fs::read_to_string(work.path().join("evaluation-log.yaml")).unwrap();
+    assert!(
+        log.contains("https://example.com/issues/1"),
+        "the log keeps the reference"
+    );
+
+    // Past `until` (UTC) it gates again, and says why.
+    let out = scan_on("2027-01-01");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "an expired known violation gates"
+    );
+    let k = results(&[]);
+    assert_eq!(k["known"][0]["expired"], true);
+    assert!(
+        req(&k, "CC-01.02")["reasons"]
+            .to_string()
+            .contains("(expired)")
+    );
 
     // The emergency path is closed: CC-01.02 is resolved against the baseline.
     let cfg = copy.path().join("model/spec/Emergency.cfg");
@@ -729,6 +799,16 @@ fn headless_ci_run_decides_without_an_agent() {
         assert_eq!(r["result"], "Needs Review");
         assert_eq!(r["changes"]["resolved"], serde_json::json!(["CC-01.02"]));
         assert_eq!(r["changes"]["new"], serde_json::json!([]));
+        assert_eq!(r["known"], serde_json::json!([]));
+        // The mark outlived its violation: said, so it is removed before it hides a recurrence.
+        assert!(
+            r["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["rule"] == "model/known-resolved"
+                    && f["spec"]["property"] == "DeployedChangesTested")
+        );
         assert_eq!(
             r["changes"]["changed"][0],
             serde_json::json!({ "requirement": "CC-01.02", "from": "Failed", "to": "Passed" })

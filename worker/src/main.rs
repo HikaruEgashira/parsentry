@@ -1370,6 +1370,7 @@ fn results_json(
         "baseline": base_src,
         "changes": changes,
         "findings": filtered_findings(&dir, level, rule)?,
+        "known": read_json(&dir.join("known.json")).as_array().cloned().unwrap_or_default(),
     });
     println!("{}", serde_json::to_string_pretty(&out)?);
     Ok(())
@@ -1539,7 +1540,15 @@ fn drive_scan(
                     );
                     println!("{}", scan::COMPLETE);
                 }
-                if fail_on_error && sum.result == "Failed" {
+                if !json && sum.known > 0 {
+                    println!(
+                        "Known: {} finding(s) marked known; {} error(s) gate",
+                        sum.known, sum.blocking
+                    );
+                }
+                // A Failed evaluation gates unless every error is a known, unexpired violation.
+                if fail_on_error && sum.result == "Failed" && (sum.blocking > 0 || sum.errors == 0)
+                {
                     std::process::exit(1);
                 }
                 return Ok(());

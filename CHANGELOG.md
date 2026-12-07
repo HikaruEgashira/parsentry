@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### ✨ Features
+- Known violations: a hand-written model's spec may mark violations as `known` (a reference, or
+  `{"ref", "until"}`, for the whole spec or per property). They stay `spec/property-violated` errors and
+  Failed requirements (also in the EvaluationLog, with the reference), but `--fail-on-error` exits 0 when
+  every error is known and unexpired. Past `until` (UTC) they gate again and say they expired.
+- The report and `results --json` (`known`) list every known violation each run; findings carry `known`,
+  `known_until` and `known_expired`.
+- `model/known-resolved` (warning) when a marked property holds again, so the mark is removed.
+
 ## [4.5.1] - 2026-12-07
 
 ### 🐛 Fixes
