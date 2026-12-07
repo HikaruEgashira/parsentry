@@ -437,6 +437,16 @@ impl Pool<'_> {
                 sandbox::INSTALL_HINT
             ));
         };
+        // Before the run row: a wrapper failure starts nothing and fails over.
+        let extra_env = match p.env_exec.as_deref().map(cached_exec_env).transpose() {
+            Ok(v) => v.unwrap_or_default(),
+            Err(e) => {
+                return Attempt::Failover {
+                    error: format!("{}: {e:#}", p.name),
+                    hard: true,
+                };
+            }
+        };
         let runs_dir = self.workdir.join("runs");
         let _ = std::fs::create_dir_all(&runs_dir);
         self.events.path_task(&t.id, phase);
@@ -471,15 +481,6 @@ impl Pool<'_> {
         let tmp = sandbox::tmp_dir(&t.id, &t.file);
         let settings_file = sandbox::settings_path(&t.id, &t.file);
         let _ = std::fs::create_dir_all(&tmp);
-        let extra_env = match p.env_exec.as_deref().map(cached_exec_env).transpose() {
-            Ok(v) => v.unwrap_or_default(),
-            Err(e) => {
-                return Attempt::Failover {
-                    error: format!("{}: {e:#}", p.name),
-                    hard: true,
-                };
-            }
-        };
         let mut policy = sb.policy(&t.id, &t.file, agent);
         // A token in the environment signs Claude in: the keychain is not needed.
         let keychain = sb.home.join("Library/Keychains");
