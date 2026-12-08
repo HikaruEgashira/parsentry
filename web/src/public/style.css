@@ -405,3 +405,9 @@ table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhe
 .cwe .s1 { fill: #257de0; background: #257de0; } .cwe .s2 { fill: #f47230; background: #f47230; } .cwe .s3 { fill: #00b894; background: #00b894; } .cwe .s4 { fill: #f2a600; background: #f2a600; }
 .cwe .s5 { fill: #ee7fac; background: #ee7fac; } .cwe .s6 { fill: #008a17; background: #008a17; } .cwe .s7 { fill: #6a4ce2; background: #6a4ce2; } .cwe .s8 { fill: #a0a0ab; background: #a0a0ab; }
 @media (prefers-color-scheme: dark) { .cwe .s1 { fill: #338ced; background: #338ced; } .cwe .s2 { fill: #e76624; background: #e76624; } .cwe .s3 { fill: #00a888; background: #00a888; } .cwe .s4 { fill: #d28e05; background: #d28e05; } .cwe .s5 { fill: #e24d8b; background: #e24d8b; } .cwe .s6 { fill: #0aac23; background: #0aac23; } .cwe .s7 { fill: #9887ef; background: #9887ef; } .cwe .s8 { fill: #6b6b76; background: #6b6b76; } }
+@keyframes og-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ograph line { animation: og-in 600ms ease-out both; }
+  .ograph .onode { animation: og-in 400ms ease-out both; transition: opacity 200ms; }
+  .ograph .onode > :is(circle, rect, path) { transition: stroke-width 150ms, fill 150ms; }
+}
