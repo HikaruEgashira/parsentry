@@ -29,6 +29,7 @@ block = text.split("```json\n", 1)[1].split("\n```", 1)[0]
 json.dump({k: "訳: " + k for k in json.loads(block)}, open(sys.argv[2], "w"), ensure_ascii=False)
 ' "$PARSENTRY_PROMPT_FILE" "$dir/translate.result.json"
   ;;
+  flows) echo '[]' > "$dir/flows.result.json" ;;
   attack) python3 -c '
 import json, re, sys
 ids = re.findall(r"^- \*\*([^*]+)\*\*", open(sys.argv[1]).read(), re.M)

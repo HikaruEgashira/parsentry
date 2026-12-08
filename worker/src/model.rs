@@ -46,6 +46,9 @@ pub struct ThreatModel {
     pub actors: Vec<Actor>,
     #[serde(default)]
     pub boundaries: Vec<Named>,
+    /// Data flows between actors and assets: the DFD's edges.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flows: Vec<Flow>,
     pub requirements: Vec<Requirement>,
     pub threats: Vec<Threat>,
     pub specs: Vec<Spec>,
@@ -58,6 +61,19 @@ pub struct Named {
     pub name: String,
     #[serde(default)]
     pub description: String,
+}
+
+/// One data flow: `from` and `to` are actor or asset ids; `crosses` names the trust boundaries it passes.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Flow {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    /// What moves, e.g. "deploy credentials".
+    #[serde(default)]
+    pub data: String,
+    #[serde(default)]
+    pub crosses: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -214,6 +230,24 @@ impl ThreatModel {
                         "spec {}: source {src} is not a code artifact in the corpus",
                         s.module
                     ));
+                }
+            }
+        }
+        let nodes: BTreeSet<&str> = self
+            .actors
+            .iter()
+            .map(|a| a.id.as_str())
+            .chain(self.assets.iter().map(|a| a.id.as_str()))
+            .collect();
+        for f in &self.flows {
+            for end in [&f.from, &f.to] {
+                if !nodes.contains(end.as_str()) {
+                    e.push(format!("flow {}: {end} is not an actor or asset id", f.id));
+                }
+            }
+            for b in &f.crosses {
+                if !self.boundaries.iter().any(|x| &x.id == b) {
+                    e.push(format!("flow {}: {b} is not a boundary id", f.id));
                 }
             }
         }

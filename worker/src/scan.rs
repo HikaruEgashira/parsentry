@@ -1064,6 +1064,41 @@ impl Scan {
         }
         let mut results = findings::evaluate(&model, &check.runs, &all, &outcomes);
 
+        // ---- flows -------------------------------------------------------
+        // A model without data flows gets them in flows.json, for its DFD.
+        if !self.no_agent
+            && self.fixed_model.is_none()
+            && model.flows.is_empty()
+            && !(model.actors.is_empty() && model.assets.is_empty())
+        {
+            let fk = crate::dfd::key(&model);
+            if read(&self.p("flows.key")).as_deref() != Some(&fk) {
+                let pf = self.p("flows.prompt.md");
+                let out = self.p("flows.result.json");
+                if read(&self.p("flows.prompt.key")).as_deref() == Some(&fk)
+                    && out.is_file()
+                    && newer(&out, &pf)
+                {
+                    let f = crate::dfd::load(&model, &out);
+                    std::fs::write(self.p("flows.json"), serde_json::to_string_pretty(&f)?)?;
+                    std::fs::write(self.p("flows.key"), &fk)?;
+                } else {
+                    let text = crate::dfd::prompt(&model, &out);
+                    std::fs::write(&pf, &text)?;
+                    std::fs::write(self.p("flows.prompt.key"), &fk)?;
+                    let _ = std::fs::remove_file(&out);
+                    return Ok(Step::Agent {
+                        phase: "flows",
+                        prompts: vec![Task {
+                            id: "flows".into(),
+                            prompt: text,
+                            file: pf,
+                        }],
+                    });
+                }
+            }
+        }
+
         // ---- attack ------------------------------------------------------
         // Each threat mapped to MITRE ATT&CK techniques once per threat set; findings inherit them.
         let attack_path = self.p("attack.json");

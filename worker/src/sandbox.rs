@@ -289,6 +289,7 @@ pub fn own_outputs(task: &str) -> &'static [&'static str] {
         "inventory" => &["inventory.json"],
         "translate" => &["translate.result.json"],
         "attack" => &["attack.result.json"],
+        "flows" => &["flows.result.json"],
         _ if task.starts_with("assets-") => &["result.json"],
         _ => &["result.json"],
     }

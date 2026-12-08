@@ -4,6 +4,7 @@ mod across;
 mod active;
 mod attack;
 mod audit;
+mod dfd;
 mod discover;
 mod events;
 mod findings;

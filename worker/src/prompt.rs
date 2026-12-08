@@ -13,6 +13,7 @@ const SCHEMA: &str = r#"{
   "assets":     [{ "id": "A1", "name": "production AWS account", "description": "..." }],
   "actors":     [{ "id": "U1", "name": "pull request author", "trust": "untrusted|partial|trusted" }],
   "boundaries": [{ "id": "B1", "name": "CI → cloud credentials", "description": "..." }],
+  "flows":      [{ "id": "F1", "from": "U1", "to": "A1", "data": "deploy request", "crosses": ["B1"] }],   // the DFD: every actor↔asset and asset↔asset data path
   "requirements": [{
     "id": "CM-01.01",                       // reuse the input's own ids when it has them
     "text": "PR runs must not obtain write credentials.",
@@ -122,7 +123,8 @@ become a property that TLC can refute with a counterexample if the design does n
 1. **Requirements.** Extract every enforceable requirement (MUST / SHALL / 管理策 / control objective / \
 security invariant) from controls and specification inputs. Keep the inputs' own ids. If there are no \
 governance inputs, derive requirements from the specification and the code's evident security intent.\n\
-2. **System and threats.** Identify assets, actors with their trust level, and trust boundaries. \
+2. **System and threats.** Identify assets, actors with their trust level, trust boundaries, and the data flows between them \
+(each flow names the boundaries it crosses). \
 Enumerate threats per boundary (STRIDE) and connect each to the requirements that mitigate it.\n\
 3. **Specification.** Write TLA+ modules under {model}/spec/ that model the *design* the inputs describe: \
 the actors' actions, the guards (checks, approvals, credentials, signatures), and out-of-band events \
