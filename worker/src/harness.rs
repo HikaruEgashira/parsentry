@@ -686,6 +686,12 @@ impl Pool<'_> {
         command
             .env_clear()
             .envs(std::env::vars().filter(|(k, _)| inherit_env(k)));
+        // macOS /bin/bash 3.2 puts here-documents in the working directory, not TMPDIR, so inside the sandbox they fail; zsh follows TMPPREFIX.
+        if std::path::Path::new("/bin/zsh").exists() {
+            command
+                .env("SHELL", "/bin/zsh")
+                .env("CLAUDE_CODE_SHELL", "/bin/zsh");
+        }
         command.envs(extra_env.iter().map(|(k, v)| (k, v)));
         if let Some(t) = sb.honey.as_ref().and_then(|h| h.env()) {
             command.env(crate::honeytoken::ENV_VAR, &t.value);
