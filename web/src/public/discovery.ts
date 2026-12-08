@@ -324,7 +324,7 @@ export async function discoveryPage() {
     const tags = g.groups.filter((x) => x.kind === "tag");
     const gwrap = h("div", { class: "ograph-wrap" }, svg);
     wrap.replaceChildren(
-      h("div", { class: "records-bar", style: "justify-content:space-between;align-items:center" }, hint(t("Scroll to zoom, drag to pan. Click a group to open it; pick a node or a tag to scan it.")), viewSeg()),
+      viewBar(viewSeg(), hint(t("Scroll to zoom, drag to pan. Click a group to open it; pick a node or a tag to scan it."))),
       g.nodes.length
         ? h(
             "div",
