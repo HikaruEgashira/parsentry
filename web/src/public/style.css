@@ -399,7 +399,7 @@ table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhe
 .atk-list { border-top: 1px solid var(--border); padding-top: 12px; }
 .cwe { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
 .donut .slice { stroke: var(--background); stroke-width: 2; }
-.cwe-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 16px; flex: 1; font-size: 12px; }
+.cwe-legend { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 24px; font-size: 12px; }
 .cwe-legend > div { display: flex; align-items: center; gap: 6px; }
 .cwe-legend .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .s1 { fill: #257de0; background: #257de0; } .s2 { fill: #f47230; background: #f47230; } .s3 { fill: #00b894; background: #00b894; } .s4 { fill: #f2a600; background: #f2a600; }
