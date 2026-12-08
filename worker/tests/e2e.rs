@@ -393,6 +393,10 @@ fn privacy_policy_is_evaluated_per_asset() {
         .arg("--agent")
         .arg(r.join("tests/fixtures/fake-agent.sh"))
         .arg(r.join("examples/privacy-service"))
+        .env(
+            "PARSENTRY_PASS_ENV",
+            "FIXTURE,FIXTURE_MODEL,GUARD_PROBE,GUARD_PORT,HONEY_PROBE",
+        )
         .env("FIXTURE", r.join("tests/fixtures/privacy-service"))
         .output()
         .unwrap();
@@ -864,6 +868,10 @@ fn sandbox_denies_and_logs_what_the_agent_may_not_do() {
             r.join("tests/fixtures/release-pipeline-model"),
         )
         .env("PARSENTRY_EXE", env!("CARGO_BIN_EXE_parsentry"))
+        .env(
+            "PARSENTRY_PASS_ENV",
+            "FIXTURE,FIXTURE_MODEL,GUARD_PROBE,GUARD_PORT,HONEY_PROBE",
+        )
         .env("GUARD_PROBE", outside.path())
         .env("GUARD_PORT", port.to_string())
         .output()
@@ -921,6 +929,10 @@ fn reading_a_honeytoken_stops_the_run_without_leaking_it() {
         .env(
             "FIXTURE_MODEL",
             r.join("tests/fixtures/release-pipeline-model"),
+        )
+        .env(
+            "PARSENTRY_PASS_ENV",
+            "FIXTURE,FIXTURE_MODEL,GUARD_PROBE,GUARD_PORT,HONEY_PROBE",
         )
         .env("HONEY_PROBE", "1")
         .output()

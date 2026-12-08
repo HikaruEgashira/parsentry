@@ -298,20 +298,12 @@ type Env = Vec<(String, String)>;
 fn inherit_env(k: &str) -> bool {
     matches!(
         k,
-        "PATH"
-            | "HOME"
-            | "USER"
-            | "LOGNAME"
-            | "SHELL"
-            | "LANG"
-            | "TERM"
-            | "TZ"
-            | "JAVA_HOME"
-            | "NODE_EXTRA_CA_CERTS"
-            | "SSL_CERT_FILE"
-            | "PARSENTRY_HOME"
-            | "PARSENTRY_BIN"
+        "PATH" | "HOME" | "USER" | "LOGNAME" | "SHELL" | "LANG" | "TERM" | "TZ" | "JAVA_HOME"
+            | "NODE_EXTRA_CA_CERTS" | "SSL_CERT_FILE"
     ) || k.starts_with("LC_")
+        || k.starts_with("PARSENTRY_")
+        // Names listed in PARSENTRY_PASS_ENV (comma-separated), e.g. a test agent's fixtures.
+        || std::env::var("PARSENTRY_PASS_ENV").is_ok_and(|v| v.split(',').any(|n| n.trim() == k))
 }
 
 /// The sandbox's boundary, told to the agent so a refusal reads as a rule instead of a failure to retry.
