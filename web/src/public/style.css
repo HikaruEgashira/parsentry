@@ -402,6 +402,6 @@ table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhe
 .cwe-legend { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 24px; font-size: 12px; }
 .cwe-legend > div { display: flex; align-items: center; gap: 6px; }
 .cwe-legend .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-.s1 { fill: #257de0; background: #257de0; } .s2 { fill: #f47230; background: #f47230; } .s3 { fill: #00b894; background: #00b894; } .s4 { fill: #f2a600; background: #f2a600; }
-.s5 { fill: #ee7fac; background: #ee7fac; } .s6 { fill: #008a17; background: #008a17; } .s7 { fill: #6a4ce2; background: #6a4ce2; } .s8 { fill: #a0a0ab; background: #a0a0ab; }
-@media (prefers-color-scheme: dark) { .s1 { fill: #338ced; background: #338ced; } .s2 { fill: #e76624; background: #e76624; } .s3 { fill: #00a888; background: #00a888; } .s4 { fill: #d28e05; background: #d28e05; } .s5 { fill: #e24d8b; background: #e24d8b; } .s6 { fill: #0aac23; background: #0aac23; } .s7 { fill: #9887ef; background: #9887ef; } .s8 { fill: #6b6b76; background: #6b6b76; } }
+.cwe .s1 { fill: #257de0; background: #257de0; } .cwe .s2 { fill: #f47230; background: #f47230; } .cwe .s3 { fill: #00b894; background: #00b894; } .cwe .s4 { fill: #f2a600; background: #f2a600; }
+.cwe .s5 { fill: #ee7fac; background: #ee7fac; } .cwe .s6 { fill: #008a17; background: #008a17; } .cwe .s7 { fill: #6a4ce2; background: #6a4ce2; } .cwe .s8 { fill: #a0a0ab; background: #a0a0ab; }
+@media (prefers-color-scheme: dark) { .cwe .s1 { fill: #338ced; background: #338ced; } .cwe .s2 { fill: #e76624; background: #e76624; } .cwe .s3 { fill: #00a888; background: #00a888; } .cwe .s4 { fill: #d28e05; background: #d28e05; } .cwe .s5 { fill: #e24d8b; background: #e24d8b; } .cwe .s6 { fill: #0aac23; background: #0aac23; } .cwe .s7 { fill: #9887ef; background: #9887ef; } .cwe .s8 { fill: #6b6b76; background: #6b6b76; } }
