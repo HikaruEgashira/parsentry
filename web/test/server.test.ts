@@ -90,6 +90,14 @@ test("a scan runs with the local harness and is rendered from the shared store",
 
   const runs = await (await fetch(`${base}/api/runs`)).json();
   expect(runs.length).toBeGreaterThanOrEqual(3);
+  const p1 = await (await fetch(`${base}/api/runs?limit=1`)).json();
+  const p2 = await (await fetch(`${base}/api/runs?limit=1&before=${p1[0].id}`)).json();
+  expect([p1.length, p2.length, p2[0].id < p1[0].id]).toEqual([1, 1, true]);
+  const rs = await (await fetch(`${base}/api/runs/summary?by=phase`)).json();
+  expect(rs.total.n).toBe(runs.length);
+  expect(rs.groups.reduce((n: number, g: any) => n + g.n, 0)).toBe(runs.length);
+  const g = rs.groups[0];
+  expect((await (await fetch(`${base}/api/runs?by=phase&group=${g.key}`)).json()).length).toBe(g.n);
   const hs = await (await fetch(`${base}/api/harness`)).json();
   expect(hs.usage[0]).toMatchObject({ profile: "agent", model: "fake-model" });
   const sum = await (await fetch(`${base}/api/summary`)).json();

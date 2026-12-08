@@ -55,8 +55,9 @@ html = html.replace(/(src|href)="\/([^"]+)"/g, '$1="./$2"').replace("<head>", "<
 write("index.html", html);
 
 const scans = await json("/api/scans", "data/scans.json");
-for (const p of ["summary", "drafts", "graph", "scopes", "harness", "frameworks", "runs"]) await json(`/api/${p}`, `data/${p}.json`);
+for (const p of ["summary", "drafts", "graph", "scopes", "harness", "frameworks", "runs", "runs/summary", "runs/usage"]) await json(`/api/${p}`, `data/${p}.json`);
 await json("/api/sandbox?limit=5000", "data/sandbox.json");
+await json("/api/runs?limit=500", "data/runs.json");
 const FILES = ["report.md", "assets.json", "frameworks.json", "findings.json", "findings.sarif.json", "evaluation.json", "evaluation-log.yaml", "corpus.json"];
 for (const s of scans) {
   const id = encodeURIComponent(s.id);

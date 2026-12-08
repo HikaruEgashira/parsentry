@@ -220,3 +220,22 @@ export function disposeFields() {
     }
   }
 }
+
+/** Infinite scroll: `load` runs whenever `el` comes near the viewport, until it reports that nothing is left. */
+export function onReach(el: Element, load: () => Promise<boolean>): void {
+  let busy = false;
+  const io = new IntersectionObserver(
+    async (es) => {
+      if (busy || !es.some((e) => e.isIntersecting)) return;
+      busy = true;
+      const more = await load().catch(() => false);
+      busy = false;
+      if (!more || !el.isConnected) return io.disconnect();
+      // Still in view after a short page: keep going.
+      io.unobserve(el);
+      io.observe(el);
+    },
+    { rootMargin: "400px" },
+  );
+  io.observe(el);
+}

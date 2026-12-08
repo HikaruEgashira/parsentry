@@ -111,7 +111,7 @@ export async function dashboard() {
   if (!scans || !sum || !sc) return;
   const kpi = (l: string, v: Child) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v" }, v));
   const [runs, net] = await Promise.all([
-    api<Run[]>("/api/runs").catch(() => [] as Run[]),
+    api<Run[]>("/api/runs/usage").catch(() => [] as Run[]),
     STATIC ? Promise.resolve([]) : api<{ ts: string; up: number; down: number }[]>("/api/bandwidth").catch(() => []),
   ]);
   app.replaceChildren(

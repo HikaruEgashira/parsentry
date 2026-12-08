@@ -9,6 +9,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { monacoAsset } from "./monaco";
+import { type Db, runsPage, runsSummary, runsUsage } from "./runs";
 import index from "./public/index.html";
 
 export interface Config {
@@ -152,6 +153,7 @@ export function createServer(cfg: Config) {
     safe(() => (conn()?.query(sql).all(params) as T[]) ?? [], []);
   const one = <T>(sql: string, params: Record<string, string | number | null> = {}): T | null =>
     safe(() => (conn()?.query(sql).get(params) as T | null) ?? null, null);
+  const sqlDb: Db = { all, one };
 
   const scanView = (r: ScanRow) => {
     // A worker that died without recording its end shows as stopped, not running forever.
@@ -651,22 +653,18 @@ export function createServer(cfg: Config) {
       "/api/activity/:seq": guard((req) =>
         json(one("SELECT * FROM activity WHERE seq = $seq", { seq: Number(req.params.seq) }) ?? { error: "not found" }),
       ),
-      "/api/runs": guard((req) => {
-        const u = new URL(req.url);
-        const scan = u.searchParams.get("scan");
-        return json(
-          all(
-            `SELECT r.*, s.inputs FROM runs r LEFT JOIN scans s ON s.id = r.scan
-             ${scan ? "WHERE r.scan = $scan" : ""} ORDER BY r.id DESC LIMIT 5000`,
-            scan ? { scan } : {},
-          ),
-        );
-      }),
+      "/api/runs": guard((req) => json(runsPage(sqlDb, new URL(req.url).searchParams))),
+      "/api/runs/usage": guard((req) => json(runsUsage(sqlDb, new URL(req.url).searchParams))),
+      "/api/runs/summary": guard((req) => json(runsSummary(sqlDb, new URL(req.url).searchParams))),
       "/api/harness": guard(harness),
       "/api/sandbox": guard((req) => {
-        // Every scan's sandbox guard rows, newest first.
-        const limit = Math.min(Math.max(Number(new URL(req.url).searchParams.get("limit")) || 1000, 1), 5000);
-        return json(all<GuardRow>(`SELECT ${GUARD_COLS} FROM activity WHERE kind = 'guard' ORDER BY seq DESC LIMIT $limit`, { limit }).map(guardView));
+        // Every scan's sandbox guard rows, newest first, one page; `before` (a seq) for the next.
+        const u = new URL(req.url).searchParams;
+        const limit = Math.min(Math.max(Number(u.get("limit")) || 100, 1), 5000);
+        const before = Number(u.get("before")) || 0;
+        return json(
+          all<GuardRow>(`SELECT ${GUARD_COLS} FROM activity WHERE kind = 'guard'${before ? " AND seq < $before" : ""} ORDER BY seq DESC LIMIT $limit`, { limit, ...(before ? { before } : {}) }).map(guardView),
+        );
       }),
       "/api/sandbox/stream": guard((req) => stream(req, null)),
       "/api/bandwidth": guard((req) => {

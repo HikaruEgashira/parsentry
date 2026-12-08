@@ -7,6 +7,7 @@ import { bytes } from "./logs";
 
 // ---- i18n: English source strings, Japanese table; default from the browser.
 export const JA: Record<string, string> = {
+  "Loading…": "読み込み中…",
   Skip: "閉じる",
   "uploaded files": "アップロードしたファイル",
   View: "表示",
