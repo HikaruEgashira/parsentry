@@ -72,7 +72,8 @@ struct AuditResult {
     #[serde(default)]
     sessions: Vec<AuditVerdict>,
     #[serde(default)]
-    lessons: Vec<String>,
+    /// The complete revised set of scope notes; absent keeps the current ones.
+    lessons: Option<Vec<String>>,
     #[serde(default)]
     harness: Vec<HarnessChange>,
 }
@@ -126,6 +127,8 @@ fn audit_feedback(dir: &Path) -> Option<String> {
 }
 
 /// Follow-up rounds after reviewing an exploration's result and transcript.
+/// Scope notes carried into every prompt: few, so they do not blur the task.
+const MAX_LESSONS: usize = 7;
 const REVIEW_ROUNDS: u32 = 2;
 
 /// Gaps in an asset review: pairs without a verdict, verdicts without a cited line, assets whose
@@ -347,10 +350,8 @@ impl Scan {
 
     /// Lessons to memory; sessions to send back get their instructions as feedback.
     fn apply_audit(&self, a: &AuditResult, audited: &[(String, PathBuf)]) -> Result<usize> {
-        if let Some(s) = &self.events.store {
-            for l in &a.lessons {
-                s.add_agent_lesson(&self.events.scan, l)?;
-            }
+        if let (Some(s), Some(l)) = (&self.events.store, &a.lessons) {
+            s.replace_agent_lessons(&self.events.scan, &l[..l.len().min(MAX_LESSONS)])?;
         }
         for h in &a.harness {
             let r = crate::harness::tune(&h.profile, h.model.as_deref(), h.effort.as_deref());
@@ -384,7 +385,7 @@ impl Scan {
         }
         self.events.emit(
             "review",
-            serde_json::json!({ "task": "audit", "sessions": a.sessions.len(), "sent_back": sent, "lessons": a.lessons.len() }),
+            serde_json::json!({ "task": "audit", "sessions": a.sessions.len(), "sent_back": sent, "lessons": a.lessons.as_ref().map(Vec::len) }),
         );
         Ok(sent)
     }
@@ -400,7 +401,7 @@ impl Scan {
             .events
             .store
             .as_ref()
-            .and_then(|s| s.agent_lessons(20).ok())
+            .and_then(|s| s.agent_lessons(MAX_LESSONS).ok())
             .unwrap_or_default();
         prompt::context(&self.lang, &lessons, &self.workdir)
             + &prompt::agent_lessons(&agent)

@@ -460,17 +460,23 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Remember a lesson from an audit of agent sessions (deduplicated).
-    pub fn add_agent_lesson(&self, scan: &str, lesson: &str) -> Result<()> {
-        let c = self.c();
-        c.execute(
+    /// Replaces every lesson with the audit's revised set: the notes stay few and current instead of piling up.
+    pub fn replace_agent_lessons(&self, scan: &str, lessons: &[String]) -> Result<()> {
+        let mut c = self.c();
+        let tx = c.transaction()?;
+        tx.execute(
             "CREATE TABLE IF NOT EXISTS agent_lessons (lesson TEXT PRIMARY KEY, scan TEXT NOT NULL, created TEXT NOT NULL)",
             [],
         )?;
-        c.execute(
-            "INSERT INTO agent_lessons (lesson, scan, created) VALUES (?1, ?2, ?3) ON CONFLICT(lesson) DO UPDATE SET created = ?3",
-            params![lesson.trim(), scan, crate::scan::now_rfc3339()],
-        )?;
+        tx.execute("DELETE FROM agent_lessons", [])?;
+        let now = crate::scan::now_rfc3339();
+        for l in lessons.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+            tx.execute(
+                "INSERT OR IGNORE INTO agent_lessons (lesson, scan, created) VALUES (?1, ?2, ?3)",
+                params![l, scan, now],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

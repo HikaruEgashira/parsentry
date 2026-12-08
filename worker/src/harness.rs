@@ -354,7 +354,7 @@ fn inherit_env(k: &str) -> bool {
         || std::env::var("PARSENTRY_PASS_ENV").is_ok_and(|v| v.split(',').any(|n| n.trim() == k))
 }
 
-/// The sandbox's boundary, told to the agent so a refusal reads as a rule instead of a failure to retry.
+/// The run's scope, stated as where to work: the smallest note that keeps the agent inside the sandbox.
 fn sandbox_note(p: &sandbox::Policy, tmp: &std::path::Path) -> String {
     let list = |v: &[std::path::PathBuf]| {
         v.iter()
@@ -362,23 +362,19 @@ fn sandbox_note(p: &sandbox::Policy, tmp: &std::path::Path) -> String {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let read = if p.allow_read.is_empty() {
+        String::new()
+    } else {
+        format!("Read the inputs in {}. ", list(&p.allow_read))
+    };
+    let write = p
+        .allow_write
+        .first()
+        .map(|d| format!("Write in `{}`", d.display()))
+        .unwrap_or_default();
     format!(
-        "\n\n## Sandbox\n\nYou run in a sandbox. Writable: {} only; use `$TMPDIR` ({}) for scratch files, never `/tmp`. \
-Unreadable: {}. Network: only {}. Everything else is read-only. A refusal (`operation not permitted`, \
-`Read-only file system`, a refused connection) is this boundary, not a transient error: do not retry it or work around it. \
-Search only within the inputs' directories, not `/` or the home directory; what you cannot reach, record as unknown.\n",
-        list(&p.allow_write),
-        tmp.display(),
-        if p.deny_read.is_empty() {
-            "none listed".into()
-        } else {
-            list(&p.deny_read)
-        },
-        if p.egress.is_empty() {
-            "the model API".into()
-        } else {
-            p.egress.join(", ")
-        },
+        "\n\n## Scope\n\n{read}{write}; scratch files go in `$TMPDIR` (`{}`). What lies outside this scope, record as unknown.\n",
+        tmp.display()
     )
 }
 
