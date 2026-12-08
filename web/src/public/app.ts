@@ -1506,6 +1506,7 @@ function frameworksView(d: Detail): Node {
 
 let findingsGroup: "none" | "requirement" | "threat" | "asset" | "technique" | "rule" | "file" | "level" = "requirement";
 let findingsMode: "list" | "map" = "list";
+let crossMode: "list" | "map" = "list";
 let findingsTechnique: string | null = null;
 
 function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node {
@@ -2618,7 +2619,7 @@ async function crossFindingsPage() {
       return [tr, detail];
     };
     const keys = (x: CrossFinding): string[] =>
-      f.by === "requirement" ? x.requirements : f.by === "threat" ? x.threats : f.by === "asset" ? (x.assets ?? []) : f.by === "rule" ? [x.rule] : f.by === "target" ? x.targets : f.by === "scan" ? x.scans : f.by === "level" ? [x.level] : [];
+      f.by === "requirement" ? x.requirements : f.by === "threat" ? x.threats : f.by === "asset" ? (x.assets ?? []) : f.by === "rule" ? [x.rule] : f.by === "technique" ? [...new Set((x.attack ?? []).map((a) => `${a.id} ${a.name}`))] : f.by === "target" ? x.targets : f.by === "scan" ? x.scans : f.by === "level" ? [x.level] : [];
     const label = (k: string): Child =>
       f.by === "requirement" ? h("span", {}, h("span", { class: "mono" }, k), " ", reqText.get(k) ?? "") : f.by === "target" ? tname(k) : f.by === "scan" ? `${tname(scanAt.get(k)?.target ?? k)} · ${scanAt.get(k) ? ago(scanAt.get(k)!.at) : ""}` : f.by === "level" ? t(k) : k;
     const body = h("tbody");
@@ -2649,7 +2650,7 @@ async function crossFindingsPage() {
       }
     }
     const foot = h("tfoot", {}, h("tr", {}, h("td", { colspan: String(cols.length - 1) }, h("b", {}, t("Total"))), num(String(rows.length))));
-    const grouping = h("div", { class: "seg" }, ...["requirement", "threat", "asset", "rule", "target", "scan", "level", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
+    const grouping = h("div", { class: "seg" }, ...["requirement", "threat", "asset", "technique", "rule", "target", "scan", "level", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
     const reqs = d.requirements.filter(
       (r) =>
         (!f.target || r.target === f.target) &&
@@ -2680,8 +2681,22 @@ async function crossFindingsPage() {
         ),
       ),
     );
+    const modeSeg = h("div", { class: "seg" }, ...(["list", "map"] as const).map((m) => h("button", { class: m === crossMode ? "on" : "", onclick: () => ((crossMode = m), draw()) }, t(m === "list" ? "list" : "ATT&CK map"))));
+    // The map: every finding under its scans' targets on the ATT&CK matrix; a cell lists them with links to their scans.
+    const mapItem = (x: Finding) => {
+      const c = x as CrossFinding;
+      return h(
+        "div",
+        { class: "finding" },
+        h("h4", {}, badge(c.level), (lang === "ja" && c.ja?.title) || c.title),
+        h("div", { class: "meta" }, h("code", {}, c.rule), ` · ${c.targets.map(tname).join(", ")} · `, badge(c.status === "open" ? "unresolved" : "resolved")),
+        h("div", {}, ...c.scans.slice(-3).map((id) => h("a", { href: `/scans/${encodeURIComponent(id)}?tab=findings`, style: "margin-right:12px" }, `${tname(scanAt.get(id)?.target ?? id)} · ${scanAt.get(id) ? ago(scanAt.get(id)!.at) : ""}`))),
+      );
+    };
+    if (crossMode === "map")
+      return wrap.replaceChildren(h("div", { class: "records-bar" }, modeSeg), rows.length ? attackMap(rows, mapItem) : h("div", { class: "empty" }, d.findings.length ? t("No findings match.") : t("No findings yet.")));
     wrap.replaceChildren(
-      h("div", { class: "records-bar" }, grouping),
+      h("div", { class: "records-bar", style: "gap:10px" }, modeSeg, grouping),
       rows.length
         ? h("div", { class: "tbl-wrap" }, h("table", { class: "records cross" }, h("thead", {}, h("tr", {}, ...cols.map((c) => (Array.isArray(c) ? h("th", { class: c[1] }, c[0]) : h("th", {}, c))))), body, foot))
         : h("div", { class: "empty" }, d.findings.length ? t("No findings match.") : t("No findings yet.")),
