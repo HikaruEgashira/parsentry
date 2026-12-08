@@ -34,6 +34,9 @@ pub struct Technique {
     /// `T1078` or `T1078.004`.
     pub id: String,
     pub name: String,
+    /// Japanese name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ja: Option<String>,
     /// A shortname of [`TACTICS`].
     pub tactic: String,
 }
@@ -81,7 +84,8 @@ pub fn key(model: &ThreatModel) -> String {
         model
             .threats
             .iter()
-            .map(|t| format!("{}\n{}\n{}", t.id, t.title, t.description)),
+            // v2: techniques carry Japanese names.
+            .map(|t| format!("v2\n{}\n{}\n{}", t.id, t.title, t.description)),
     )
 }
 
@@ -98,8 +102,8 @@ For each threat below, give the MITRE ATT&CK Enterprise techniques an adversary 
 the most specific sub-technique that fits, one to three per threat, each under the tactic it serves there. \
 A threat no technique describes (a pure process or documentation gap) gets an empty list.\n\n{}\n\n\
 Write {} as JSON, threat id → techniques:\n\n\
-```json\n{{ \"T1\": [{{ \"id\": \"T1078.004\", \"name\": \"Valid Accounts: Cloud Accounts\", \"tactic\": \"initial-access\" }}] }}\n```\n\n\
-`tactic` is one of: {}.\n",
+```json\n{{ \"T1\": [{{ \"id\": \"T1078.004\", \"name\": \"Valid Accounts: Cloud Accounts\", \"ja\": \"有効なアカウント: クラウドアカウント\", \"tactic\": \"initial-access\" }}] }}\n```\n\n\
+`ja` is the technique's name in Japanese. `tactic` is one of: {}.\n",
         threats.join("\n"),
         out.display(),
         tactics.join(", ")
@@ -140,6 +144,7 @@ mod tests {
         let t = |id: &str, tactic: &str| Technique {
             id: id.into(),
             name: "x".into(),
+            ja: None,
             tactic: tactic.into(),
         };
         let m = clean(BTreeMap::from([(

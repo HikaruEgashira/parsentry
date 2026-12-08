@@ -1,7 +1,7 @@
 import { FONT, fold, layout, radius, shortLabel, type Graph as Onto, type Unit } from "./ontology";
 import { type Run } from "./types";
 import { t } from "./i18n";
-import { type Child, STATIC, ago, api, app, badge, card, cleanup, crumbs, field, h, hint, num, table, setCleanup } from "./core";
+import { type Child, STATIC, ago, api, app, badge, card, cleanup, crumbs, field, h, hint, num, table, setCleanup, segmented, viewBar } from "./core";
 import { type ActiveTarget, activeSection } from "./active";
 import { currentPath, currentQuery, fail, navigate, route } from "./app";
 
@@ -190,7 +190,7 @@ export async function discoveryPage() {
   let searching = false;
   const open = new Set<string>();
   const wrap = h("div");
-  const viewSeg = () => h("div", { class: "seg" }, ...["table", "graph"].map((k) => h("button", { class: k === f.view ? "on" : "", onclick: () => ((f.view = k), draw()) }, t(k))));
+  const viewSeg = () => segmented(["table", "graph"], f.view, (k) => ((f.view = k), draw()));
 
   // The graph: the ontology folded into units; a node, a folded group or a tag is a scan range.
   let onto: Onto | null = null;
@@ -390,7 +390,7 @@ export async function discoveryPage() {
     }
     const grouping = h("div", { class: "seg" }, ...["scope", "source", "status", "none"].map((k) => h("button", { class: k === f.by ? "on" : "", onclick: () => ((f.by = k), open.clear(), draw()) }, t(k === "none" ? "No grouping" : k))));
     wrap.replaceChildren(
-      h("div", { class: "records-bar", style: "justify-content:space-between" }, viewSeg(), grouping),
+      viewBar(viewSeg(), grouping),
       body.childElementCount
         ? h("div", { class: "tbl-wrap" }, h("table", { class: "records discovery" }, h("thead", {}, h("tr", {}, ...cols.map((c) => (Array.isArray(c) ? h("th", { class: c[1] }, c[0]) : h("th", {}, c))))), body, h("tfoot", {}, h("tr", {}, h("td", { colspan: "3" }, h("b", {}, t("Total"))), num(""), h("td", {}, h("b", {}, `${list.length}`)), h("td", {}, ""), h("td", {}, "")))))
         : h("div", { class: "empty" }, discoveryQuery ? t("No candidate matches.") : t("No candidates yet. Add scopes to scopes.yaml, or wait for the launchd job.")),

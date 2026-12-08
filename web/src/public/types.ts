@@ -30,7 +30,7 @@ export type Finding = {
   attack?: Technique[];
   ja?: { title?: string; description?: string; summary?: string; message?: string };
 };
-export type Technique = { id: string; name: string; tactic: string };
+export type Technique = { id: string; name: string; ja?: string; tactic: string };
 /** MITRE ATT&CK Enterprise tactics in kill-chain order (the worker validates against the same list). */
 export const TACTIC_JA: Record<string, string> = {
   reconnaissance: "偵察", "resource-development": "リソース開発", "initial-access": "初期アクセス", execution: "実行",

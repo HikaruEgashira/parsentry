@@ -1,14 +1,13 @@
 import { type Detail, type Finding, type Scan, TACTICS, TACTIC_JA, type Technique } from "./types";
 import { lang, t } from "./i18n";
-import { type Child, STATIC, TONE, ago, api, app, badge, card, crumbs, h, hint, num, short, table } from "./core";
+import { type Child, STATIC, TONE, ago, api, app, badge, card, crumbs, h, hint, num, short, table, segmented, viewBar } from "./core";
 import { md } from "./scan";
 import { traceView } from "./views";
 import { every } from "./discovery";
 import { currentQuery, fail } from "./app";
 
 export let findingsGroup: "none" | "requirement" | "threat" | "asset" | "technique" | "rule" | "file" | "level" = "requirement";
-export let findingsMode: "list" | "map" = "list";
-export let crossMode: "list" | "map" = "list";
+export let findingsMode: "table" | "map" = "table";
 export let findingsTechnique: string | null = null;
 
 export function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node {
@@ -76,7 +75,7 @@ export function findingsView(d: Detail, id: string, refresh: () => Promise<void>
       case "asset":
         return assetsOf.get(f.id) ?? [];
       case "technique":
-        return [...new Set((f.attack ?? []).map((x) => `${x.id} ${x.name}`))];
+        return [...new Set((f.attack ?? []).map((x) => `${x.id} ${tname_(x)}`))];
       case "rule":
         return [f.rule];
       case "file":
@@ -131,21 +130,65 @@ export function findingsView(d: Detail, id: string, refresh: () => Promise<void>
     );
   };
   rerender();
-  const mode = h(
-    "div",
-    { class: "seg", style: "margin-bottom:12px" },
-    ...(["list", "map"] as const).map((m) => h("button", { class: m === findingsMode ? "on" : "", onclick: () => ((findingsMode = m), refreshView()) }, t(m === "list" ? "list" : "ATT&CK map"))),
-  );
   const holder = h("div", {});
-  const refreshView = () => {
-    mode.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", ["list", "map"][i] === findingsMode));
-    holder.replaceChildren(findingsMode === "map" ? attackMap(fs, item) : card(`${fs.length} ${t("findings")}`, body, seg));
-  };
+  const refreshView = () =>
+    holder.replaceChildren(
+      viewBar(segmented(["table", "map"] as const, findingsMode, (m) => ((findingsMode = m), refreshView()))),
+      findingsMode === "map" ? attackMap(fs, item) : card(`${fs.length} ${t("findings")}`, body, seg),
+    );
   refreshView();
-  return h("div", {}, mode, holder);
+  return holder;
 }
 
 /** Findings on the MITRE ATT&CK matrix: tactics as columns, each technique a cell with its findings' count and worst level. */
+/** A technique's name in the UI language. */
+const tname_ = (x: Technique) => (lang === "ja" && x.ja) || x.name;
+
+/** CWE share of the findings as a donut: the 7 most frequent in fixed categorical order, the rest as "other". */
+export function cweDonut(fs: Finding[]): Node | null {
+  const counts = new Map<string, number>();
+  for (const f of fs) for (const c of new Set(f.cwe ?? [])) counts.set(c, (counts.get(c) ?? 0) + 1);
+  if (counts.size < 2) return null;
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const top = sorted.slice(0, 7);
+  const rest = sorted.slice(7).reduce((n, [, v]) => n + v, 0);
+  const parts: [string, number][] = rest ? [...top, [t("Other"), rest]] : top;
+  const total = parts.reduce((n, [, v]) => n + v, 0);
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag: string, a: Record<string, string | number>) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(a)) n.setAttribute(k, String(v));
+    return n;
+  };
+  const R = 64, r = 40, C = 72;
+  const svg = el("svg", { viewBox: "0 0 144 144", width: 144, height: 144, class: "donut", role: "img", "aria-label": "CWE" });
+  let a0 = -Math.PI / 2;
+  parts.forEach(([name, v], i) => {
+    const a1 = a0 + (v / total) * Math.PI * 2;
+    const pt = (rad: number, a: number) => `${C + rad * Math.cos(a)} ${C + rad * Math.sin(a)}`;
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    const d = parts.length === 1 ? "" : `M${pt(R, a0)} A${R} ${R} 0 ${large} 1 ${pt(R, a1)} L${pt(r, a1)} A${r} ${r} 0 ${large} 0 ${pt(r, a0)}Z`;
+    const p = el("path", { d, class: `slice s${i + 1}` });
+    const tip = document.createElementNS(NS, "title");
+    tip.textContent = `${name}: ${v} (${Math.round((v / total) * 100)}%)`;
+    p.append(tip);
+    svg.append(p);
+    a0 = a1;
+  });
+  return h(
+    "div",
+    { class: "cwe" },
+    svg,
+    h(
+      "div",
+      { class: "cwe-legend" },
+      ...parts.map(([name, v], i) =>
+        h("div", {}, h("i", { class: `sw s${i + 1}` }), h("span", { class: "mono" }, name), h("span", { class: "sub" }, `${v} · ${Math.round((v / total) * 100)}%`)),
+      ),
+    ),
+  );
+}
+
 export function attackMap(fs: Finding[], item: (f: Finding) => Node): Node {
   const rank: Record<string, number> = { error: 0, warning: 1, note: 2 };
   const cells = new Map<string, { t: Technique; fs: Finding[] }>();
@@ -157,46 +200,45 @@ export function attackMap(fs: Finding[], item: (f: Finding) => Node): Node {
       cells.set(k, c);
     }
   const unmapped = fs.filter((f) => !f.attack?.length);
-  const list = h("div", { class: "card-b" });
-  const show = (title: string, xs: Finding[]) => list.replaceChildren(h("div", { class: "sub", style: "padding-bottom:8px" }, `${title} · ${xs.length} ${t("findings")}`), ...xs.map(item));
+  const list = h("div", { class: "atk-list" });
+  const show = (title: string, xs: Finding[]) => list.replaceChildren(h("div", { class: "sub", style: "padding-bottom:8px" }, title), ...xs.map(item));
   const worst = (xs: Finding[]) => xs.reduce((w, f) => ((rank[f.level] ?? 3) < (rank[w] ?? 3) ? f.level : w), "note");
   const cols = TACTICS.map(([slug, id, name]) => {
     const cs = [...cells.values()].filter((c) => c.t.tactic === slug).sort((a, b) => (rank[worst(a.fs)] ?? 3) - (rank[worst(b.fs)] ?? 3) || b.fs.length - a.fs.length);
     return h(
       "div",
-      { class: `atk-col${cs.length ? "" : " empty"}` },
-      h("div", { class: "atk-head", title: `${id} ${name}` }, lang === "ja" ? TACTIC_JA[slug] : name, h("span", { class: "sub" }, ` ${cs.length}`)),
+      { class: `atk-col${cs.length ? "" : " blank"}` },
+      h("div", { class: "atk-head", title: `${id} ${name}` }, h("span", {}, lang === "ja" ? TACTIC_JA[slug] : name), h("span", { class: "count" }, String(cs.length))),
       ...cs.map((c) =>
         h(
           "button",
           {
-            class: `atk-cell lv-${worst(c.fs)}${findingsTechnique === `${slug}|${c.t.id}` ? " on" : ""}`,
-            title: `${c.t.id} ${c.t.name}`,
+            class: `atk-cell${findingsTechnique === `${slug}|${c.t.id}` ? " on" : ""}`,
+            title: `${c.t.id} ${tname_(c.t)}`,
             onclick: (e: Event) => {
               findingsTechnique = `${slug}|${c.t.id}`;
               (e.currentTarget as HTMLElement).parentElement?.parentElement?.querySelectorAll(".atk-cell.on").forEach((n) => n.classList.remove("on"));
               (e.currentTarget as HTMLElement).classList.add("on");
-              show(`${c.t.id} ${c.t.name}`, c.fs);
+              show(`${c.t.id} ${tname_(c.t)}`, c.fs);
             },
           },
-          h("span", { class: "mono" }, c.t.id),
-          h("span", { class: "atk-name" }, c.t.name),
-          h("b", {}, String(c.fs.length)),
+          h("span", { class: "atk-id" }, c.t.id),
+          h("span", { class: "atk-name" }, tname_(c.t)),
+          h("span", { class: `badge ${TONE[worst(c.fs)] ?? "t-muted"}` }, String(c.fs.length)),
         ),
       ),
     );
   });
   const sel = findingsTechnique && cells.get(findingsTechnique);
-  if (sel) show(`${sel.t.id} ${sel.t.name}`, sel.fs);
+  if (sel) show(`${sel.t.id} ${tname_(sel.t)}`, sel.fs);
   else list.replaceChildren(h("div", { class: "sub" }, cells.size ? t("Select a technique to list its findings.") : t("No ATT&CK mapping yet: it is made when the scan reaches its report.")));
   return h(
     "div",
-    {},
-    card(
-      `MITRE ATT&CK · ${cells.size} ${t("techniques")}`,
-      h("div", { class: "card-b" }, h("div", { class: "atk" }, ...cols), unmapped.length ? h("button", { class: "btn outline sm", style: "margin-top:10px", onclick: () => show(t("No technique"), unmapped) }, `${t("No technique")} · ${unmapped.length}`) : null),
-    ),
-    card(t("findings"), list),
+    { class: "atk-wrap" },
+    h("div", { class: "atk-bar sub" }, "MITRE ATT&CK", unmapped.length ? h("button", { class: "btn outline sm", onclick: () => show(t("No technique"), unmapped) }, `${t("No technique")} · ${unmapped.length}`) : null),
+    h("div", { class: "atk" }, ...cols),
+    cweDonut(fs),
+    list,
   );
 }
 
@@ -220,9 +262,9 @@ export async function crossFindingsPage() {
   };
   const scanAt = new Map(d.scans.map((s) => [s.id, s]));
   const q = currentQuery();
-  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", target: q.get("target") ?? "", rule: q.get("rule") ?? "", level: q.get("level") ?? "", status: q.get("status") ?? "", by: q.get("by") ?? "requirement" };
+  const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", target: q.get("target") ?? "", rule: q.get("rule") ?? "", level: q.get("level") ?? "", status: q.get("status") ?? "", by: q.get("by") ?? "requirement", view: q.get("view") === "map" ? "map" : "table" };
   const sync = () => {
-    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "requirement")));
+    const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "requirement") && !(k === "view" && v === "table")));
     history.replaceState(null, "", `/findings${u.size ? `?${u}` : ""}`);
   };
   const select = (key: "scan" | "target" | "rule" | "level" | "status", label: string, values: [string, string][]) => {
@@ -299,7 +341,7 @@ export async function crossFindingsPage() {
       return [tr, detail];
     };
     const keys = (x: CrossFinding): string[] =>
-      f.by === "requirement" ? x.requirements : f.by === "threat" ? x.threats : f.by === "asset" ? (x.assets ?? []) : f.by === "rule" ? [x.rule] : f.by === "technique" ? [...new Set((x.attack ?? []).map((a) => `${a.id} ${a.name}`))] : f.by === "target" ? x.targets : f.by === "scan" ? x.scans : f.by === "level" ? [x.level] : [];
+      f.by === "requirement" ? x.requirements : f.by === "threat" ? x.threats : f.by === "asset" ? (x.assets ?? []) : f.by === "rule" ? [x.rule] : f.by === "technique" ? [...new Set((x.attack ?? []).map((a) => `${a.id} ${tname_(a)}`))] : f.by === "target" ? x.targets : f.by === "scan" ? x.scans : f.by === "level" ? [x.level] : [];
     const label = (k: string): Child =>
       f.by === "requirement" ? h("span", {}, h("span", { class: "mono" }, k), " ", reqText.get(k) ?? "") : f.by === "target" ? tname(k) : f.by === "scan" ? `${tname(scanAt.get(k)?.target ?? k)} · ${scanAt.get(k) ? ago(scanAt.get(k)!.at) : ""}` : f.by === "level" ? t(k) : k;
     const body = h("tbody");
@@ -361,7 +403,7 @@ export async function crossFindingsPage() {
         ),
       ),
     );
-    const modeSeg = h("div", { class: "seg" }, ...(["list", "map"] as const).map((m) => h("button", { class: m === crossMode ? "on" : "", onclick: () => ((crossMode = m), draw()) }, t(m === "list" ? "list" : "ATT&CK map"))));
+    const modeSeg = segmented(["table", "map"], f.view, (m) => ((f.view = m), draw()));
     // The map: every finding under its scans' targets on the ATT&CK matrix; a cell lists them with links to their scans.
     const mapItem = (x: Finding) => {
       const c = x as CrossFinding;
@@ -373,10 +415,10 @@ export async function crossFindingsPage() {
         h("div", {}, ...c.scans.slice(-3).map((id) => h("a", { href: `/scans/${encodeURIComponent(id)}?tab=findings`, style: "margin-right:12px" }, `${tname(scanAt.get(id)?.target ?? id)} · ${scanAt.get(id) ? ago(scanAt.get(id)!.at) : ""}`))),
       );
     };
-    if (crossMode === "map")
-      return wrap.replaceChildren(h("div", { class: "records-bar" }, modeSeg), rows.length ? attackMap(rows, mapItem) : h("div", { class: "empty" }, d.findings.length ? t("No findings match.") : t("No findings yet.")));
+    if (f.view === "map")
+      return wrap.replaceChildren(viewBar(modeSeg), rows.length ? attackMap(rows, mapItem) : h("div", { class: "empty" }, d.findings.length ? t("No findings match.") : t("No findings yet.")));
     wrap.replaceChildren(
-      h("div", { class: "records-bar", style: "gap:10px" }, modeSeg, grouping),
+      viewBar(modeSeg, grouping),
       rows.length
         ? h("div", { class: "tbl-wrap" }, h("table", { class: "records cross" }, h("thead", {}, h("tr", {}, ...cols.map((c) => (Array.isArray(c) ? h("th", { class: c[1] }, c[0]) : h("th", {}, c))))), body, foot))
         : h("div", { class: "empty" }, d.findings.length ? t("No findings match.") : t("No findings yet.")),

@@ -33,7 +33,7 @@ json.dump({k: "訳: " + k for k in json.loads(block)}, open(sys.argv[2], "w"), e
   attack) python3 -c '
 import json, re, sys
 ids = re.findall(r"^- \*\*([^*]+)\*\*", open(sys.argv[1]).read(), re.M)
-json.dump({i: [{"id": "T1190", "name": "Exploit Public-Facing Application", "tactic": "initial-access"}] for i in ids}, open(sys.argv[2], "w"))
+json.dump({i: [{"id": "T1190", "name": "Exploit Public-Facing Application", "ja": "公開アプリケーションの悪用", "tactic": "initial-access"}] for i in ids}, open(sys.argv[2], "w"))
 ' "$PARSENTRY_PROMPT_FILE" "$dir/attack.result.json"
   ;;
   T2) # A real agent reports its judgement as it goes; the harness tells it which scan and task.

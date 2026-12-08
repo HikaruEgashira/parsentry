@@ -88,6 +88,11 @@ export const TONE: Record<string, string> = {
   unresolved: "t-warn", resolved: "t-ok", Passed: "t-ok", complete: "t-ok", confirmed: "t-err", "false positive": "t-muted", draft: "t-info", started: "t-ok", dismissed: "t-muted", ok: "t-ok", done: "t-ok", pass: "t-ok",
   running: "t-info", "Not Addressed": "t-warn", violates: "t-err", complies: "t-ok", unknown: "t-warn", "Not Applicable": "t-muted", open: "t-muted", note: "t-info", low: "t-muted", "Not Run": "t-muted",
 };
+/** Segmented control: one button per option, the current one on. Every view toggle and grouping uses it. */
+export const segmented = <T extends string>(opts: readonly T[], cur: T, pick: (v: T) => void, label: (v: T) => string = (v) => t(v)) =>
+  h("div", { class: "seg" }, ...opts.map((v) => h("button", { class: v === cur ? "on" : "", onclick: () => pick(v) }, label(v))));
+/** The bar above a list: view toggle on the left, other controls on the right. */
+export const viewBar = (...xs: Child[]) => h("div", { class: "records-bar" }, ...xs);
 export const badge = (s: string | null | undefined) => h("span", { class: `badge ${TONE[s ?? ""] ?? "t-muted"}` }, s ? t(s) : "—");
 export const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 export const usd = (n: number | null | undefined) => (n === null || n === undefined ? "—" : `$${n.toFixed(n < 1 ? 3 : 2)}`);

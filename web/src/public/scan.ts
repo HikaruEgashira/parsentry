@@ -1,6 +1,6 @@
 import { type Activity, type AssetResult, type Detail, type PathEdge, type PathNode, type Run } from "./types";
 import { t, tx } from "./i18n";
-import { type Child, STATIC, api, app, auditReport, badge, card, chip, cleanup, crumbs, dataUrl, fmt, h, hint, inputsLine, ms, short, table, usd, setCleanup } from "./core";
+import { type Child, STATIC, api, app, auditReport, badge, card, chip, cleanup, crumbs, dataUrl, fmt, h, hint, inputsLine, ms, short, table, usd, setCleanup, segmented, viewBar } from "./core";
 import { assetsPdOnly, assetsView, frameworksView, outputsView, overview, specView, threatsView } from "./views";
 import { findingsView } from "./findings";
 import { every } from "./discovery";
@@ -95,7 +95,7 @@ export async function scanPage(id: string) {
       case "path": {
         // Assets as a table, or as the map the scan explored (the exploration path).
         if (tab === "path") (tab = "assets"), (assetMode = "map");
-        const seg = h("div", { class: "seg", style: "margin-bottom:12px" }, ...(["table", "map"] as const).map((m) => h("button", { class: m === assetMode ? "on" : "", onclick: () => ((assetMode = m), render()) }, t(m))));
+        const seg = viewBar(segmented(["table", "map"] as const, assetMode, (m) => ((assetMode = m), render())));
         return h("div", {}, seg, assetMode === "map" ? pathView() : assetsView(d));
       }
       case "sessions":
