@@ -71,11 +71,52 @@ enum AuditStep {
 struct AuditResult {
     #[serde(default)]
     sessions: Vec<AuditVerdict>,
+    /// New scope notes, or uses of existing ones (`same_as`).
     #[serde(default)]
-    /// The complete revised set of scope notes; absent keeps the current ones.
-    lessons: Option<Vec<String>>,
+    lessons: Vec<NewLesson>,
+    /// Mark: which of the shown notes the sessions applied, broke, or did not need.
+    #[serde(default)]
+    memory: Vec<MemoryUse>,
     #[serde(default)]
     harness: Vec<HarnessChange>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum NewLesson {
+    Text(String),
+    Note {
+        #[serde(default)]
+        text: String,
+        /// `target` (this system) or `global` (any scan).
+        #[serde(default)]
+        scope: String,
+        /// The id of a shown note this one repeats: counted as its use instead.
+        same_as: Option<i64>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct MemoryUse {
+    id: i64,
+    /// applied | violated | irrelevant
+    #[serde(rename = "use")]
+    used: String,
+}
+
+/// Capacity of a target's notes and of the global ones.
+const TARGET_NOTES: usize = 7;
+const GLOBAL_NOTES: usize = 5;
+
+/// The scan's targets: its inputs without frameworks and active scopes, sorted.
+fn targets_of(inputs: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = inputs
+        .iter()
+        .filter(|i| !i.starts_with("framework:") && !i.starts_with("active:"))
+        .cloned()
+        .collect();
+    v.sort();
+    v
 }
 
 /// A change to a harness profile the audit asks for (model / effort only).
@@ -219,15 +260,7 @@ impl Scan {
         let Some(store) = &self.events.store else {
             return Ok(());
         };
-        let targets = |inputs: &[String]| -> Vec<String> {
-            let mut v: Vec<String> = inputs
-                .iter()
-                .filter(|i| !i.starts_with("framework:") && !i.starts_with("active:"))
-                .cloned()
-                .collect();
-            v.sort();
-            v
-        };
+        let targets = targets_of;
         let ours = targets(&self.inputs);
         if ours.is_empty() {
             return Ok(());
@@ -293,7 +326,13 @@ impl Scan {
                 read(&result).and_then(|s| serde_json::from_str::<AuditResult>(&s).ok())
             && newer(&result, &dir.join("prompt.md"))
         {
-            return Ok(if self.apply_audit(&a, audited)? > 0 {
+            // Applied once per result: re-entering the step must not count its marks or send-backs again.
+            if read(&dir.join("applied.key")).as_deref() == Some(&k) {
+                return Ok(AuditStep::Done);
+            }
+            let sent = self.apply_audit(&a, audited)?;
+            std::fs::write(dir.join("applied.key"), &k)?;
+            return Ok(if sent > 0 {
                 AuditStep::Again
             } else {
                 AuditStep::Done
@@ -336,8 +375,14 @@ impl Scan {
             dir.join("sessions.json"),
             serde_json::to_vec_pretty(&sessions)?,
         )?;
-        let text =
-            prompt::audit(&dir.join("sessions.json"), &result, &harness_profiles()) + &self.extra();
+        let shown = self.memories(MAX_LESSONS);
+        std::fs::write(dir.join("memory.json"), serde_json::to_vec_pretty(&shown)?)?;
+        let text = prompt::audit(
+            &dir.join("sessions.json"),
+            &result,
+            &harness_profiles(),
+            &shown,
+        ) + &self.context();
         std::fs::write(dir.join("prompt.md"), &text)?;
         std::fs::write(dir.join("prompt.key"), &k)?;
         let _ = std::fs::remove_file(&result);
@@ -350,9 +395,7 @@ impl Scan {
 
     /// Lessons to memory; sessions to send back get their instructions as feedback.
     fn apply_audit(&self, a: &AuditResult, audited: &[(String, PathBuf)]) -> Result<usize> {
-        if let (Some(s), Some(l)) = (&self.events.store, &a.lessons) {
-            s.replace_agent_lessons(&self.events.scan, &l[..l.len().min(MAX_LESSONS)])?;
-        }
+        let memory = self.collect_memory(a)?;
         for h in &a.harness {
             let r = crate::harness::tune(&h.profile, h.model.as_deref(), h.effort.as_deref());
             self.events.emit(
@@ -385,29 +428,130 @@ impl Scan {
         }
         self.events.emit(
             "review",
-            serde_json::json!({ "task": "audit", "sessions": a.sessions.len(), "sent_back": sent, "lessons": a.lessons.as_ref().map(Vec::len) }),
+            serde_json::json!({ "task": "audit", "sessions": a.sessions.len(), "sent_back": sent, "memory": memory }),
         );
         Ok(sent)
     }
 
-    fn extra(&self) -> String {
+    /// Scopes of the agents' memory this scan reads: global and its target.
+    fn memory_scopes(&self) -> Vec<String> {
+        let t = targets_of(&self.inputs);
+        let mut v = vec!["global".to_string()];
+        if !t.is_empty() {
+            v.push(format!("target:{}", &key_of(t.into_iter())[..12]));
+        }
+        v
+    }
+
+    fn memories(&self, limit: usize) -> Vec<crate::store::Memory> {
+        self.events
+            .store
+            .as_ref()
+            .and_then(|s| s.memories(&self.memory_scopes(), limit).ok())
+            .unwrap_or_default()
+    }
+
+    /// Mark the shown notes from the audit's verdicts, allocate its new ones, then sweep each scope.
+    fn collect_memory(&self, a: &AuditResult) -> Result<serde_json::Value> {
+        let Some(s) = &self.events.store else {
+            return Ok(serde_json::Value::Null);
+        };
+        let shown: Vec<crate::store::Memory> = read(&self.p("audit").join("memory.json"))
+            .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
+            .map(|v| {
+                v.into_iter()
+                    .filter_map(|m| {
+                        Some(crate::store::Memory {
+                            id: m["id"].as_i64()?,
+                            scope: m["scope"].as_str()?.into(),
+                            lesson: String::new(),
+                            generation: String::new(),
+                            hits: 0,
+                            idle: 0,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let scopes = self.memory_scopes();
+        let target = scopes.get(1).cloned().unwrap_or_else(|| "global".into());
+        let mut used: Vec<i64> = a
+            .memory
+            .iter()
+            .filter(|m| m.used == "applied" || m.used == "violated")
+            .map(|m| m.id)
+            .collect();
+        let mut added = 0;
+        for l in &a.lessons {
+            match l {
+                NewLesson::Note {
+                    same_as: Some(id), ..
+                } => used.push(*id),
+                NewLesson::Text(t) => {
+                    s.add_memory(&target, t)?;
+                    added += 1;
+                }
+                NewLesson::Note { text, scope, .. } => {
+                    s.add_memory(if scope == "global" { "global" } else { &target }, text)?;
+                    added += 1;
+                }
+            }
+        }
+        for m in &shown {
+            s.mark_memory(m.id, used.contains(&m.id))?;
+        }
+        let mut swept = 0;
+        for sc in &scopes {
+            swept += s.sweep_memory(
+                sc,
+                if sc == "global" {
+                    GLOBAL_NOTES
+                } else {
+                    TARGET_NOTES
+                },
+            )?;
+        }
+        Ok(
+            serde_json::json!({ "shown": shown.len(), "used": used.len(), "added": added, "swept": swept }),
+        )
+    }
+
+    /// Context shared by every prompt: language, human triage of this target's scans, active scope.
+    fn context(&self) -> String {
+        let same: Vec<String> = self
+            .events
+            .store
+            .as_ref()
+            .and_then(|s| s.scans().ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| {
+                targets_of(&serde_json::from_str::<Vec<String>>(&r.2).unwrap_or_default())
+                    == targets_of(&self.inputs)
+            })
+            .map(|r| r.0)
+            .chain(std::iter::once(self.events.scan.clone()))
+            .collect();
         let lessons = self
             .events
             .store
             .as_ref()
-            .and_then(|s| s.lessons(&self.events.scan, 30).ok())
-            .unwrap_or_default();
-        let agent = self
-            .events
-            .store
-            .as_ref()
-            .and_then(|s| s.agent_lessons(MAX_LESSONS).ok())
+            .and_then(|s| s.lessons(&same, 30).ok())
             .unwrap_or_default();
         prompt::context(&self.lang, &lessons, &self.workdir)
-            + &prompt::agent_lessons(&agent)
             + &crate::active::Scope::load(&self.workdir)
                 .map(|s| s.prompt())
                 .unwrap_or_default()
+    }
+
+    /// Context plus the memory's notes for this scan's scopes.
+    fn extra(&self) -> String {
+        let notes: Vec<String> = self
+            .memories(MAX_LESSONS)
+            .into_iter()
+            .map(|m| m.lesson)
+            .collect();
+        self.context() + &prompt::agent_lessons(&notes)
     }
 
     pub fn step(&self) -> Result<Step> {

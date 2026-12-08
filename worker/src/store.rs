@@ -168,6 +168,24 @@ CREATE TABLE IF NOT EXISTS profile_health (
 );
 "#;
 
+/// Uses after which a young note is promoted to old.
+pub const PROMOTE_AT: i64 = 2;
+/// Audits a young note may go unused before it is swept.
+pub const YOUNG_IDLE: i64 = 3;
+/// Audits an old note may go unused before it is swept.
+pub const OLD_IDLE: i64 = 10;
+
+/// One note of the agents' memory.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Memory {
+    pub id: i64,
+    pub scope: String,
+    pub lesson: String,
+    pub generation: String,
+    pub hits: i64,
+    pub idle: i64,
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -460,37 +478,113 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Replaces every lesson with the audit's revised set: the notes stay few and current instead of piling up.
-    pub fn replace_agent_lessons(&self, scan: &str, lessons: &[String]) -> Result<()> {
-        let mut c = self.c();
-        let tx = c.transaction()?;
-        tx.execute(
-            "CREATE TABLE IF NOT EXISTS agent_lessons (lesson TEXT PRIMARY KEY, scan TEXT NOT NULL, created TEXT NOT NULL)",
-            [],
+    /// The agents' memory: scope notes from audits, kept per scope (`global` or `target:<key>`) and collected
+    /// like a generational heap — a note the audit marks as used is reachable, idle notes are swept.
+    fn memory_table(c: &Connection) -> Result<()> {
+        c.execute_batch(
+            "CREATE TABLE IF NOT EXISTS memory (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               scope TEXT NOT NULL,
+               lesson TEXT NOT NULL,
+               gen TEXT NOT NULL DEFAULT 'young',  -- young | old
+               hits INTEGER NOT NULL DEFAULT 0,
+               idle INTEGER NOT NULL DEFAULT 0,    -- audits since its last use
+               created TEXT NOT NULL,
+               last_hit TEXT,
+               UNIQUE(scope, lesson));
+             CREATE TABLE IF NOT EXISTS agent_lessons (lesson TEXT PRIMARY KEY, scan TEXT NOT NULL, created TEXT NOT NULL);
+             INSERT OR IGNORE INTO memory (scope, lesson, created) SELECT 'global', lesson, created FROM agent_lessons;
+             DELETE FROM agent_lessons;",
         )?;
-        tx.execute("DELETE FROM agent_lessons", [])?;
-        let now = crate::scan::now_rfc3339();
-        for l in lessons.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
-            tx.execute(
-                "INSERT OR IGNORE INTO agent_lessons (lesson, scan, created) VALUES (?1, ?2, ?3)",
-                params![l, scan, now],
-            )?;
-        }
-        tx.commit()?;
         Ok(())
     }
 
-    /// The most recent lessons from audits, newest first.
-    pub fn agent_lessons(&self, limit: usize) -> Result<Vec<String>> {
+    /// The notes for these scopes, most proven first: old before young, then by uses.
+    pub fn memories(&self, scopes: &[String], limit: usize) -> Result<Vec<Memory>> {
         let c = self.c();
-        c.execute(
-            "CREATE TABLE IF NOT EXISTS agent_lessons (lesson TEXT PRIMARY KEY, scan TEXT NOT NULL, created TEXT NOT NULL)",
-            [],
+        Self::memory_table(&c)?;
+        let mut st = c.prepare(
+            "SELECT id, scope, lesson, gen, hits, idle FROM memory WHERE scope IN (SELECT value FROM json_each(?1))
+             ORDER BY gen = 'old' DESC, hits DESC, idle ASC, id DESC LIMIT ?2",
         )?;
-        let mut st =
-            c.prepare("SELECT lesson FROM agent_lessons ORDER BY created DESC LIMIT ?1")?;
-        let rows = st.query_map(params![limit as i64], |r| r.get::<_, String>(0))?;
+        let rows = st.query_map(params![serde_json::to_string(scopes)?, limit as i64], |r| {
+            Ok(Memory {
+                id: r.get(0)?,
+                scope: r.get(1)?,
+                lesson: r.get(2)?,
+                generation: r.get(3)?,
+                hits: r.get(4)?,
+                idle: r.get(5)?,
+            })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Mark: a note the audit found applied or broken was in use (reset idle, promote after two uses);
+    /// a note shown but unused ages by one.
+    pub fn mark_memory(&self, id: i64, used: bool) -> Result<()> {
+        let c = self.c();
+        Self::memory_table(&c)?;
+        if used {
+            c.execute(
+                "UPDATE memory SET hits = hits + 1, idle = 0, last_hit = ?2,
+                   gen = CASE WHEN hits + 1 >= ?3 THEN 'old' ELSE gen END WHERE id = ?1",
+                params![id, crate::scan::now_rfc3339(), PROMOTE_AT],
+            )?;
+        } else {
+            c.execute(
+                "UPDATE memory SET idle = idle + 1 WHERE id = ?1",
+                params![id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Allocate a young note in a scope; the same text again counts as a use of the existing one.
+    pub fn add_memory(&self, scope: &str, lesson: &str) -> Result<()> {
+        let lesson = lesson.trim();
+        if lesson.is_empty() {
+            return Ok(());
+        }
+        let id: Option<i64> = {
+            let c = self.c();
+            Self::memory_table(&c)?;
+            let id = c
+                .query_row(
+                    "SELECT id FROM memory WHERE scope = ?1 AND lesson = ?2",
+                    params![scope, lesson],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if id.is_none() {
+                c.execute(
+                    "INSERT INTO memory (scope, lesson, created) VALUES (?1, ?2, ?3)",
+                    params![scope, lesson, crate::scan::now_rfc3339()],
+                )?;
+            }
+            id
+        };
+        if let Some(id) = id {
+            self.mark_memory(id, true)?;
+        }
+        Ok(())
+    }
+
+    /// Sweep: drop young notes idle for `YOUNG_IDLE` audits and old ones idle for `OLD_IDLE`, then evict
+    /// down to the scope's capacity — young before old, fewest uses and longest idle first.
+    pub fn sweep_memory(&self, scope: &str, capacity: usize) -> Result<usize> {
+        let c = self.c();
+        Self::memory_table(&c)?;
+        let mut n = c.execute(
+            "DELETE FROM memory WHERE scope = ?1 AND ((gen = 'young' AND idle >= ?2) OR (gen = 'old' AND idle >= ?3))",
+            params![scope, YOUNG_IDLE, OLD_IDLE],
+        )?;
+        n += c.execute(
+            "DELETE FROM memory WHERE id IN (SELECT id FROM memory WHERE scope = ?1
+               ORDER BY gen = 'old' DESC, hits DESC, idle ASC, id DESC LIMIT -1 OFFSET ?2)",
+            params![scope, capacity as i64],
+        )?;
+        Ok(n)
     }
 
     /// The inputs of a task's tool calls, in order: what its agents opened and ran.
@@ -740,18 +834,21 @@ impl Store {
 
     /// Lessons for the next scan: this scan's triage first, then recent triage
     /// from other scans (people's corrections generalise across systems).
+    /// Human triage, the scans of the same target first (locality is the target, not one scan id).
     pub fn lessons(
         &self,
-        scan: &str,
+        same_target: &[String],
         limit: usize,
     ) -> Result<Vec<(String, String, String, String)>> {
         let c = self.c();
         let mut st = c.prepare(
-            "SELECT verdict, rule, title, note FROM feedback ORDER BY scan = ?1 DESC, created DESC LIMIT ?2",
+            "SELECT verdict, rule, title, note FROM feedback
+             ORDER BY scan IN (SELECT value FROM json_each(?1)) DESC, created DESC LIMIT ?2",
         )?;
-        let rows = st.query_map(params![scan, limit as i64], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })?;
+        let rows = st.query_map(
+            params![serde_json::to_string(same_target)?, limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -808,6 +905,45 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_is_scoped_marked_promoted_and_swept() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("p.db")).unwrap();
+        let (a, b) = ("target:a".to_string(), "target:b".to_string());
+        s.add_memory(&a, "read the lockfile").unwrap();
+        s.add_memory(&b, "open each action").unwrap();
+        // Locality: a target sees its own notes only.
+        let m = s.memories(std::slice::from_ref(&a), 10).unwrap();
+        assert_eq!(m.len(), 1);
+        let id = m[0].id;
+        // The same text again is a use; two uses promote.
+        s.add_memory(&a, "read the lockfile").unwrap();
+        s.mark_memory(id, true).unwrap();
+        assert_eq!(
+            s.memories(std::slice::from_ref(&a), 10).unwrap()[0].generation,
+            "old"
+        );
+        // A young note left unused is swept; the old one survives.
+        s.add_memory(&a, "young").unwrap();
+        let young = s.memories(std::slice::from_ref(&a), 10).unwrap()[1].id;
+        for _ in 0..YOUNG_IDLE {
+            s.mark_memory(young, false).unwrap();
+            s.mark_memory(id, false).unwrap();
+        }
+        assert_eq!(s.sweep_memory(&a, 7).unwrap(), 1);
+        assert_eq!(s.memories(std::slice::from_ref(&a), 10).unwrap().len(), 1);
+        // Sweeping one target leaves another's notes.
+        assert_eq!(s.memories(std::slice::from_ref(&b), 10).unwrap().len(), 1);
+        // Capacity evicts young before old.
+        for i in 0..3 {
+            s.add_memory(&a, &format!("n{i}")).unwrap();
+        }
+        s.sweep_memory(&a, 2).unwrap();
+        let m = s.memories(std::slice::from_ref(&a), 10).unwrap();
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].id, id);
+    }
 
     #[test]
     fn scope_state_follows_the_file() {
