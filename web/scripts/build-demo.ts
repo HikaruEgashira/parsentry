@@ -2,18 +2,56 @@
 // write every API response the screen reads as static files.
 //
 //   PARSENTRY_HOME=/path/to/demo-home bun scripts/build-demo.ts ../docs/demo
+//   bun scripts/build-demo.ts --screen-only ../docs/demo   # keep data/, swap in the current screen
+//
+// The screen is the same prebuilt bundle the local server serves (scripts/build.ts), so
+// the demo and the service show one build; test/demo.test.ts fails when they drift.
 //
 // Absolute paths of this machine are rewritten to "~" so the snapshot does not
 // leak the builder's home directory.
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 process.env.NODE_ENV = "production"; // hashed, minified chunks rather than the dev bundle
-import { configFromEnv, createServer } from "../src/server";
+import { DIST, fresh } from "./build";
 
+const args = process.argv.slice(2);
+const screenOnly = args.includes("--screen-only");
 // Write next to the target and swap at the end, so a failed build leaves the old demo intact.
-const dest = resolve(process.argv[2] ?? "dist/demo");
+const dest = resolve(args.find((a) => !a.startsWith("--")) ?? "dist/demo");
 const out = `${dest}.building`;
+
+/** The prebuilt screen as a static page: relative asset paths and the static flag. */
+function writeScreen(to: string) {
+  if (!fresh()) {
+    const b = Bun.spawnSync([process.execPath, join(import.meta.dir, "build.ts")], { stdout: "inherit", stderr: "inherit" });
+    if (b.exitCode !== 0) throw new Error("building the screen failed");
+  }
+  const screen = join(DIST, "screen");
+  for (const n of readdirSync(screen)) if (n !== "index.html") cpSync(join(screen, n), join(to, n));
+  const html = readFileSync(join(screen, "index.html"), "utf8")
+    .replace(/(src|href)="\/([^"]+)"/g, '$1="./$2"')
+    .replace("<head>", "<head>\n<script>window.PARSENTRY_STATIC = true;</script>");
+  writeFileSync(join(to, "index.html"), html);
+}
+
+function swap() {
+  rmSync(dest, { recursive: true, force: true });
+  renameSync(out, dest);
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+if (screenOnly) {
+  if (!existsSync(join(dest, "data"))) throw new Error(`${dest}/data: no demo data to keep`);
+  cpSync(join(dest, "data"), join(out, "data"), { recursive: true });
+  writeScreen(out);
+  swap();
+  console.log(`demo: screen → ${dest}`);
+  process.exit(0);
+}
+
+const { configFromEnv, createServer } = await import("../src/server");
 const cfg = configFromEnv();
 const srv = createServer({ ...cfg, port: 0 });
 const base = srv.server.url.href.replace(/\/$/, "");
@@ -28,8 +66,6 @@ const scrub = (s: string) =>
     .replace(/\/private\/tmp\/claude-\d+\/[^/"\\\s]+/g, "$TMPDIR")
     .replace(/-Users-[A-Za-z0-9_.]+-/g, "-~-");
 
-rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
 const write = (rel: string, body: string | Uint8Array) => {
   const p = join(out, rel);
   mkdirSync(dirname(p), { recursive: true });
@@ -46,13 +82,7 @@ const json = async (path: string, file: string) => {
   return JSON.parse(text);
 };
 
-// The screen: HTML with relative asset paths and the static flag.
-let html = await (await get("/")).text();
-for (const m of html.matchAll(/(?:src|href)="\/([^"]+)"/g)) {
-  write(m[1], new Uint8Array(await (await get(`/${m[1]}`)).arrayBuffer()));
-}
-html = html.replace(/(src|href)="\/([^"]+)"/g, '$1="./$2"').replace("<head>", "<head>\n<script>window.PARSENTRY_STATIC = true;</script>");
-write("index.html", html);
+writeScreen(out);
 
 const scans = await json("/api/scans", "data/scans.json");
 for (const p of ["summary", "findings", "drafts", "graph", "scopes", "harness", "frameworks", "runs", "discover/last"]) await json(`/api/${p}`, `data/${p}.json`);
@@ -81,6 +111,5 @@ for (const s of scans) {
 }
 srv.server.stop(true);
 srv.close();
-rmSync(dest, { recursive: true, force: true });
-renameSync(out, dest);
+swap();
 console.log(`demo: ${scans.length} scans → ${dest}`);

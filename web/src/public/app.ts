@@ -642,6 +642,25 @@ function navigate(path: string) {
   history.pushState(null, "", path);
   route();
 }
+/**
+ * Keep a page's filters in the URL without routing. The static demo routes in the hash and
+ * is served under a sub-path (GitHub Pages: /parsentry/demo/), so it must never replace the
+ * path: relative data/ URLs would then resolve against the wrong directory.
+ */
+function replaceQuery(path: string, u: URLSearchParams) {
+  const q = u.size ? `?${u}` : "";
+  history.replaceState(null, "", STATIC ? `${location.pathname}${location.search}#${path}${q}` : `${path}${q}`);
+}
+// Static demo: in-app links point into the hash, so opening one in a new tab stays under the sub-path.
+if (STATIC) {
+  const fix = (root: ParentNode) => {
+    for (const a of root.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')) a.setAttribute("href", `#${a.getAttribute("href")}`);
+  };
+  new MutationObserver((ms) => {
+    for (const m of ms) for (const n of m.addedNodes) if (n instanceof Element) fix(n.matches("a") ? n.parentElement ?? n : n);
+  }).observe(document.body, { childList: true, subtree: true });
+  fix(document);
+}
 window.addEventListener("popstate", route);
 window.addEventListener("hashchange", () => STATIC && route());
 document.addEventListener("click", (e) => {
@@ -649,7 +668,7 @@ document.addEventListener("click", (e) => {
   // Only in-app links route here: not downloads, blob: URLs or other protocols.
   if (a && a.origin === location.origin && /^https?:$/.test(a.protocol) && !a.target && !a.hasAttribute("download") && !a.getAttribute("href")?.startsWith("#")) {
     e.preventDefault();
-    navigate(a.pathname);
+    navigate(a.pathname + a.search);
   }
 });
 
@@ -1759,7 +1778,7 @@ async function discoveryPage() {
   const sync = () => {
     const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "scope") && !(k === "status" && v === "draft") && !(k === "view" && v === "table")));
     if (discoveryQuery) u.set("q", discoveryQuery);
-    history.replaceState(null, "", `/discovery${u.size ? `?${u}` : ""}`);
+    replaceQuery("/discovery", u);
   };
   if (q0.get("q")) discoveryQuery = q0.get("q")!;
   const matches = (d: { title: string; source: string; reason: string; inputs: string[]; signals: Record<string, string[]>; scope?: string | null }, q: string) => {
@@ -2142,7 +2161,7 @@ async function recordsPage() {
   const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", phase: q.get("phase") ?? "", profile: q.get("profile") ?? "", model: q.get("model") ?? "", status: q.get("status") ?? "", since: q.get("since") ?? "", by: q.get("by") ?? "scan" };
   const sync = () => {
     const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "scan")));
-    history.replaceState(null, "", `/records${u.size ? `?${u}` : ""}`);
+    replaceQuery("/records", u);
   };
   const SINCE: Record<string, number> = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
   const opts = (k: keyof Run | "name") => [...new Set(runs.map((r) => (k === "name" ? name(r) : String(r[k] ?? ""))).filter(Boolean))].sort();
@@ -2271,7 +2290,7 @@ async function crossFindingsPage() {
   const f = { q: q.get("q") ?? "", scan: q.get("scan") ?? "", target: q.get("target") ?? "", rule: q.get("rule") ?? "", level: q.get("level") ?? "", status: q.get("status") ?? "", by: q.get("by") ?? "requirement" };
   const sync = () => {
     const u = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !(k === "by" && v === "requirement")));
-    history.replaceState(null, "", `/findings${u.size ? `?${u}` : ""}`);
+    replaceQuery("/findings", u);
   };
   const select = (key: "scan" | "target" | "rule" | "level" | "status", label: string, values: [string, string][]) => {
     const el = h("select", { onchange: () => ((f[key] = (el as HTMLSelectElement).value), draw()) }, h("option", { value: "" }, `${label}: ${t("all")}`), ...values.map(([v, l]) => h("option", { value: v }, l))) as HTMLSelectElement;

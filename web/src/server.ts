@@ -4,16 +4,17 @@
 // scans by spawning the worker. Loopback only.
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { monacoAsset } from "./monaco";
-import index from "./public/index.html";
+import { DIST, fresh } from "../scripts/build";
 
 export interface Config {
   host: string;
   port: number;
+  /** Listen on this unix socket instead of host:port (behind `parsentry web-gate`). */
+  socket?: string;
   home: string;
   bin: string;
 }
@@ -30,6 +31,7 @@ export function configFromEnv(env = process.env): Config {
   return {
     host: env.PARSENTRY_HOST ?? "127.0.0.1",
     port: Number(env.PARSENTRY_PORT ?? 8766),
+    socket: env.PARSENTRY_SOCKET || undefined,
     home: defaultHome(env),
     bin: env.PARSENTRY_BIN ?? "parsentry",
   };
@@ -39,6 +41,40 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Files under a scan's work directory the API may serve. */
 const SERVABLE =
   /^(report(\.(en|ja))?\.md|audit-report\.(en|ja)\.(html|pdf)|assets\.json|inventory\.json|frameworks\.json|findings\.json|findings\.sarif\.json|evaluation\.json|evaluation-log\.yaml|check\.json|corpus\.json|model\/threat-model\.json|model\/spec\/[A-Za-z0-9_.-]+\.(tla|cfg))$/;
+
+/**
+ * The prebuilt screen (scripts/build.ts). Built in a child process when missing or stale,
+ * so the bundler's memory never stays in the server. Only files of the build are served.
+ */
+function screenAssets() {
+  if (!fresh()) {
+    const b = Bun.spawnSync([process.execPath, join(import.meta.dir, "../scripts/build.ts")], { stdout: "inherit", stderr: "inherit" });
+    if (b.exitCode !== 0) throw new Error("parsentry web: building the screen failed");
+  }
+  const headers = (type: string) => ({ "content-type": type, "cache-control": "no-cache", "x-content-type-options": "nosniff" });
+  const serve = (dir: string) =>
+    Object.fromEntries(
+      readdirSync(join(DIST, dir)).map((n) => {
+        const f = Bun.file(join(DIST, dir, n));
+        return [n, () => new Response(f, { headers: headers(f.type) })];
+      }),
+    );
+  const screen = serve("screen");
+  const index = screen["index.html"];
+  delete screen["index.html"];
+  return { index, screen, monaco: serve("monaco") };
+}
+
+/** After a request that built large objects: collect them now and hand the pages back to the OS. */
+let settling = false;
+function settle() {
+  if (settling) return;
+  settling = true;
+  setTimeout(() => {
+    settling = false;
+    Bun.gc(true);
+  }, 0);
+}
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -129,6 +165,8 @@ export function createServer(cfg: Config) {
     throw new Error(`parsentry web is a local screen: refusing to listen on ${cfg.host}`);
   }
   mkdirSync(cfg.home, { recursive: true });
+  const { index, screen, monaco } = screenAssets();
+  if (cfg.socket) rmSync(cfg.socket, { force: true }); // left by a server the gate killed
   const dbPath = join(cfg.home, "parsentry.db");
   let db: Database | null = null;
   // The worker creates the schema; until the first scan there is nothing to read.
@@ -476,8 +514,7 @@ export function createServer(cfg: Config) {
       authorized(req) ? h(req) : json({ error: "forbidden" }, 403);
 
   const server = Bun.serve({
-    hostname: cfg.host,
-    port: cfg.port,
+    ...(cfg.socket ? { unix: cfg.socket } : { hostname: cfg.host, port: cfg.port }),
     idleTimeout: 0,
     routes: {
       "/": index,
@@ -488,7 +525,8 @@ export function createServer(cfg: Config) {
       "/discovery": index,
       "/findings": index,
       "/api/health": () => json({ ok: true }),
-      "/monaco/:file": (req) => monacoAsset(req.params.file),
+      ...Object.fromEntries(Object.entries(screen).map(([n, h]) => [`/${n}`, h])),
+      "/monaco/:file": (req) => (Object.hasOwn(monaco, req.params.file) ? monaco[req.params.file]() : json({ error: "not found" }, 404)),
       "/api/complete": guard(complete),
       "/api/scopes": { GET: guard(scopes) },
       "/api/search": { POST: guard(search) },
@@ -508,8 +546,11 @@ export function createServer(cfg: Config) {
       ),
       "/api/findings": guard(async () => {
         const rows = all<ScanRow>("SELECT * FROM scans ORDER BY updated");
-        const scans = await Promise.all(
-          rows.map(async (r): Promise<ScanResults | null> => {
+        // One scan at a time: reading every scan's JSON at once kept tens of MB resident.
+        const scans: (ScanResults | null)[] = [];
+        for (const r of rows)
+          scans.push(
+            await (async (): Promise<ScanResults | null> => {
             const findings = await readJson(join(r.workdir, "findings.json"));
             if (!Array.isArray(findings)) return null;
             const evaluation = await readJson(join(r.workdir, "evaluation.json"));
@@ -519,9 +560,12 @@ export function createServer(cfg: Config) {
             for (const f of findings) if (f && typeof f === "object") f.assets = assetsOf.get(f.id) ?? [];
             const verdicts = Object.fromEntries(all<{ finding: string; verdict: string }>("SELECT finding, verdict FROM feedback WHERE scan = $id", { id: r.id }).map((v) => [v.finding, v.verdict]));
             return { id: r.id, target: r.inputs, at: r.updated, findings, evaluation: Array.isArray(evaluation) ? evaluation : [], verdicts };
-          }),
-        );
-        return json(crossScan(scans.filter((s): s is ScanResults => s !== null)));
+            })(),
+          );
+        const body = JSON.stringify(crossScan(scans.filter((s): s is ScanResults => s !== null)));
+        scans.length = 0;
+        settle();
+        return new Response(body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       }),
       "/api/scans/:id": guard((req) => scanDetail(req.params.id)),
       "/api/scans/:id/cancel": {
@@ -709,5 +753,10 @@ export function createServer(cfg: Config) {
 if (import.meta.main) {
   const cfg = configFromEnv();
   const { server } = createServer(cfg);
+  // Behind the gate: when the gate dies (even by SIGKILL) do not stay behind as an orphan.
+  if (cfg.socket) {
+    const parent = process.ppid;
+    setInterval(() => process.ppid !== parent && process.exit(0), 2000).unref();
+  }
   console.log(`parsentry web on ${server.url} (home ${cfg.home})`);
 }

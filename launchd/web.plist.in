@@ -17,19 +17,30 @@
 		<key>NODE_ENV</key>
 		<string>production</string>
 	</dict>
+	<!-- On demand: launchd listens on the loopback port and starts the gate on the first
+	     connection; the gate starts the screen and both exit after 2 idle minutes, so no
+	     parsentry process runs while nobody looks at the screen. -->
 	<key>ProgramArguments</key>
 	<array>
+		<string>@PARSENTRY_BIN@</string>
+		<string>web-gate</string>
+		<string>--web</string>
+		<string>@REPO_ROOT@/web</string>
+		<string>--bun</string>
 		<string>@BUN@</string>
-		<string>src/server.ts</string>
 	</array>
 	<key>WorkingDirectory</key>
 	<string>@REPO_ROOT@/web</string>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>KeepAlive</key>
-	<true/>
-	<key>ThrottleInterval</key>
-	<integer>10</integer>
+	<key>Sockets</key>
+	<dict>
+		<key>web</key>
+		<dict>
+			<key>SockNodeName</key>
+			<string>127.0.0.1</string>
+			<key>SockServiceName</key>
+			<string>@PORT@</string>
+		</dict>
+	</dict>
 	<key>ProcessType</key>
 	<string>Background</string>
 	<key>StandardOutPath</key>

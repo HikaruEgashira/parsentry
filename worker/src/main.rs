@@ -6,6 +6,7 @@ mod discover;
 mod events;
 mod findings;
 mod frameworks;
+mod gate;
 mod gemara;
 mod harness;
 mod honeytoken;
@@ -382,6 +383,22 @@ enum Cmd {
     Harness {
         #[arg(long)]
         json: bool,
+    },
+    /// Serve the local screen on demand: take the loopback socket from launchd / systemd
+    /// (or bind it), start the screen on the first connection and stop it, and exit, once
+    /// no connection has been open for --idle seconds.
+    WebGate {
+        /// The screen's directory (default: <checkout>/web next to this binary).
+        #[arg(long)]
+        web: Option<PathBuf>,
+        /// The JavaScript runtime that runs src/server.ts.
+        #[arg(long, default_value = "bun")]
+        bun: String,
+        #[arg(long, default_value_t = 120)]
+        idle: u64,
+        /// Bound only when no socket was handed over.
+        #[arg(long, env = "PARSENTRY_PORT", default_value_t = 8766)]
+        port: u16,
     },
 }
 
@@ -1215,6 +1232,26 @@ fn real_main() -> Result<()> {
         Cmd::Workdir { inputs } => {
             println!("{}", scan::default_workdir(&inputs).display());
             Ok(())
+        }
+        Cmd::WebGate {
+            web,
+            bun,
+            idle,
+            port,
+        } => {
+            let dir = match web {
+                Some(d) => d,
+                None => gate::default_dir(&std::env::current_exe()?)
+                    .ok_or_else(|| anyhow::anyhow!("pass --web <checkout>/web"))?,
+            };
+            gate::Gate {
+                command: vec![bun, "src/server.ts".into()],
+                dir,
+                home: store::home(),
+                idle: Duration::from_secs(idle),
+                fallback: std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            }
+            .run()
         }
     }
 }

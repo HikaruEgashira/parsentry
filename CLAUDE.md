@@ -81,6 +81,11 @@ e2e は Java と tla2tools.jar (`parsentry setup`) が要る。CI では欠け�
 
 `docs/demo` は同梱の例を実際にスキャンした結果の読み取り専用スナップショット (Pages の /demo)。
 `PARSENTRY_HOME=<demo home> bun web/scripts/build-demo.ts docs/demo` で作り直す (端末の home パスは `~` に置換)。
+画面は `web/scripts/build.ts` の事前ビルド (`web/dist`) を手元のサーバーと demo で共有する。画面を変えたら
+`cd web && bun scripts/build-demo.ts --screen-only ../docs/demo` で demo の画面だけ差し替える (scan 不要。web のテストがずれを落とす)。
+
+手元の常駐: launchd がポートを持ち、接続時に `parsentry web-gate` (`worker/src/gate.rs`) が画面を
+`$PARSENTRY_HOME/web.sock` で起動して中継し、2 分無通信で両方終了する (アイドル時はプロセス 0)。
 
 ## Quality gate (Treewitness)
 
