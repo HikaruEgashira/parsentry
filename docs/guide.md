@@ -502,10 +502,14 @@ The local screen for the same state, loopback only.
 cd web && PARSENTRY_BIN=$(which parsentry) bun src/server.ts     # http://127.0.0.1:8766
 ```
 
-Keep it running on macOS (launchd, restarted on exit and at login):
+The screen is prebuilt (`bun scripts/build.ts`, into `web/dist`); the server rebuilds it in a child
+process when its sources changed, and the static demo copies the same build.
+
+On macOS, serve it on demand (launchd holds the port; the first connection starts
+`parsentry web-gate`, which starts the screen and stops it after 2 idle minutes, so idle costs no process):
 
 ```bash
-scripts/install-launchd.sh             # builds the worker, loads dev.parsentry.web
+scripts/install-launchd.sh             # builds the worker and the screen, loads dev.parsentry.web
 scripts/install-launchd.sh uninstall
 ```
 

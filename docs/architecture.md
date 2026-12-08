@@ -19,7 +19,7 @@ nix shell nixpkgs#graphviz nixpkgs#uv -c uv run docs/architecture/render.py
 | Store | `$PARSENTRY_HOME/parsentry.db` (`worker/src/store.rs`) | The only source of truth: scans, tasks, runs, activity, profile health, drafts, ontology, honeytokens. Events are written from one place, `events::Events::emit` |
 | Work directory | one per scan | `corpus.json`, `model/`, `check.json`, `conformance/<id>/`, `runs/*.jsonl`, reports |
 | Configuration | `harness.yaml`, `scopes.yaml` in `$PARSENTRY_HOME` | Harness profiles and egress; discovery scopes. The files are authoritative; the web screen only shows them |
-| launchd (macOS) | `launchd/*.plist.in`, `scripts/install-launchd.sh` | `web.plist` keeps the web server running; `discover.plist` runs `parsentry discover --due` every 600 s |
+| launchd (macOS) | `launchd/*.plist.in`, `scripts/install-launchd.sh` | `web.plist` holds the port and starts `parsentry web-gate` (`worker/src/gate.rs`) on demand, which relays to the screen on `$PARSENTRY_HOME/web.sock` and exits with it after 2 idle minutes; `discover.plist` runs `parsentry discover --due` every 600 s |
 
 The web server refuses to listen on anything but loopback, accepts only loopback `Host` headers
 (DNS rebinding), requires `x-parsentry: 1` on state-changing requests (CSRF), rejects inputs starting

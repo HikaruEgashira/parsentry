@@ -1,7 +1,9 @@
 #!/bin/sh
-# Keep the parsentry local screen running: render launchd/*.plist.in with this
+# Serve the parsentry local screen on demand: render launchd/*.plist.in with this
 # checkout's path and this machine's tool paths into ~/Library/LaunchAgents and
-# (re)load them. Scans it starts run detached with the harnesses on PATH.
+# (re)load them. launchd holds the port and starts `parsentry web-gate` on the first
+# connection; it starts the screen and exits when idle, so idle costs no process.
+# Scans it starts run detached with the harnesses on PATH.
 #
 #   scripts/install-launchd.sh            # build the worker, install and load
 #   scripts/install-launchd.sh uninstall  # unload and remove
@@ -40,9 +42,11 @@ if [ -z "${PARSENTRY_BIN:-}" ]; then
 else
   bin=$PARSENTRY_BIN
 fi
-# The screen bundles Monaco from npm (web/bun.lock).
-(cd "$repo_root/web" && "$bun" install --frozen-lockfile --silent)
+# The screen bundles Monaco from npm (web/bun.lock); build it now so the first visit does not.
+(cd "$repo_root/web" && "$bun" install --frozen-lockfile --silent && "$bun" scripts/build.ts)
 home=${PARSENTRY_HOME:-"$HOME/Library/Application Support/parsentry"}
+# The gate talks to the screen over $home/web.sock, and sun_path holds 104 bytes.
+[ "${#home}" -lt 95 ] || { echo "install-launchd: PARSENTRY_HOME is too long for $home/web.sock" >&2; exit 1; }
 port=${PARSENTRY_PORT:-8766}
 mkdir -p "$dest" "$home/logs"
 "$bin" setup >/dev/null || echo "install-launchd: warning: TLC is not ready (needs Java); scans will report Not Run" >&2
