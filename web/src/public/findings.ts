@@ -145,7 +145,9 @@ export function findingsView(d: Detail, id: string, refresh: () => Promise<void>
 const tname_ = (x: Technique) => (lang === "ja" && x.ja) || x.name;
 
 /** CWE share of the findings as a donut: the 7 most frequent in fixed categorical order, the rest as "other". */
-export function cweDonut(fs: Finding[]): Node | null {
+let findingsCwe = "";
+const OTHER = "__other";
+export function cweDonut(fs: Finding[], pick?: (c: string) => void): Node | null {
   const counts = new Map<string, number>();
   for (const f of fs) for (const c of new Set(f.cwe ?? [])) counts.set(c, (counts.get(c) ?? 0) + 1);
   if (counts.size < 2) return null;
@@ -168,7 +170,9 @@ export function cweDonut(fs: Finding[]): Node | null {
     const pt = (rad: number, a: number) => `${C + rad * Math.cos(a)} ${C + rad * Math.sin(a)}`;
     const large = a1 - a0 > Math.PI ? 1 : 0;
     const d = parts.length === 1 ? "" : `M${pt(R, a0)} A${R} ${R} 0 ${large} 1 ${pt(R, a1)} L${pt(r, a1)} A${r} ${r} 0 ${large} 0 ${pt(r, a0)}Z`;
-    const p = el("path", { d, class: `slice s${i + 1}` });
+    const key = i === 7 ? OTHER : name;
+    const p = el("path", { d, class: `slice s${i + 1}${findingsCwe && findingsCwe !== key ? " dim" : ""}` });
+    if (pick) p.addEventListener("click", () => pick(key));
     const tip = document.createElementNS(NS, "title");
     tip.textContent = `${name}: ${v} (${Math.round((v / total) * 100)}%)`;
     p.append(tip);
@@ -183,13 +187,18 @@ export function cweDonut(fs: Finding[]): Node | null {
       "div",
       { class: "cwe-legend" },
       ...parts.map(([name, v], i) =>
-        h("div", {}, h("i", { class: `sw s${i + 1}` }), h("span", { class: "mono" }, name), h("span", { class: "sub" }, `${v} · ${Math.round((v / total) * 100)}%`)),
+        h("div", { class: `${pick ? "pick" : ""}${findingsCwe && findingsCwe !== (i === 7 ? OTHER : name) ? " dim" : ""}`, onclick: () => pick?.(i === 7 ? OTHER : name) }, h("i", { class: `sw s${i + 1}` }), h("span", { class: "mono" }, name), h("span", { class: "sub" }, `${v} · ${Math.round((v / total) * 100)}%`)),
       ),
     ),
   );
 }
 
-export function attackMap(fs: Finding[], item: (f: Finding) => Node): Node {
+export function attackMap(all: Finding[], item: (f: Finding) => Node): Node {
+  const counts = new Map<string, number>();
+  for (const f of all) for (const c of new Set(f.cwe ?? [])) counts.set(c, (counts.get(c) ?? 0) + 1);
+  const top = new Set([...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 7).map(([c]) => c));
+  if (findingsCwe && findingsCwe !== OTHER && !counts.has(findingsCwe)) findingsCwe = "";
+  const fs = !findingsCwe ? all : all.filter((f) => (findingsCwe === OTHER ? (f.cwe ?? []).some((c) => !top.has(c)) : (f.cwe ?? []).includes(findingsCwe)));
   const rank: Record<string, number> = { error: 0, warning: 1, note: 2 };
   const cells = new Map<string, { t: Technique; fs: Finding[] }>();
   for (const f of fs)
@@ -232,14 +241,18 @@ export function attackMap(fs: Finding[], item: (f: Finding) => Node): Node {
   const sel = findingsTechnique && cells.get(findingsTechnique);
   if (sel) show(`${sel.t.id} ${tname_(sel.t)}`, sel.fs);
   else list.replaceChildren(h("div", { class: "sub" }, cells.size ? t("Select a technique to list its findings.") : t("No ATT&CK mapping yet: it is made when the scan reaches its report.")));
-  return h(
+  const root: HTMLElement = h(
     "div",
     { class: "atk-wrap" },
     h("div", { class: "atk-bar sub" }, "MITRE ATT&CK", unmapped.length ? h("button", { class: "btn outline sm", onclick: () => show(t("No technique"), unmapped) }, `${t("No technique")} · ${unmapped.length}`) : null),
     h("div", { class: "atk" }, ...cols),
-    cweDonut(fs),
+    cweDonut(all, (c) => {
+      findingsCwe = findingsCwe === c ? "" : c;
+      root.replaceWith(attackMap(all, item));
+    }),
     list,
-  );
+  ) as HTMLElement;
+  return root;
 }
 
 /** Counterexample: one column per state, changed values highlighted. */

@@ -411,3 +411,6 @@ table.records.discovery td:first-child { max-width: 340px; overflow-wrap: anywhe
   .ograph .onode { animation: og-in 400ms ease-out both; transition: opacity 200ms; }
   .ograph .onode > :is(circle, rect, path) { transition: stroke-width 150ms, fill 150ms; }
 }
+.cwe .slice { cursor: pointer; transition: opacity 150ms; }
+.cwe .dim { opacity: 0.3; }
+.cwe-legend .pick { cursor: pointer; transition: opacity 150ms; }
