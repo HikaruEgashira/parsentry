@@ -1111,6 +1111,8 @@ pub struct FsEvent {
     pub target: String,
     /// `kernel` (macOS sandbox log) or `agent` (the agent's own tool output).
     pub source: &'static str,
+    /// The denied process's name (kernel reports only), to tell the harness's own background work from the agent's commands.
+    pub process: String,
 }
 
 impl FsEvent {
@@ -1124,6 +1126,7 @@ impl FsEvent {
             "op": self.op,
             "target": self.target,
             "source": self.source,
+            "process": self.process,
             "bytes_up": null,
             "bytes_down": null,
         })
@@ -1135,6 +1138,7 @@ pub fn parse_seatbelt(line: &str) -> Option<FsEvent> {
     let line = line.trim();
     let rest = line.strip_prefix("Sandbox: ")?;
     let i = rest.find(" deny(")?;
+    let process = rest[..i].split('(').next().unwrap_or("").to_string();
     let after = &rest[i + " deny(".len()..];
     let after = &after[after.find(") ")? + 2..];
     let (op, target) = after.split_once(' ')?;
@@ -1151,6 +1155,7 @@ pub fn parse_seatbelt(line: &str) -> Option<FsEvent> {
         op,
         target: target.trim().to_string(),
         source: "kernel",
+        process,
     })
 }
 
@@ -1218,6 +1223,7 @@ pub fn denials_in(text: &str) -> Vec<FsEvent> {
                 op: "write",
                 target: p,
                 source: "agent",
+                process: String::new(),
             };
             if !out.contains(&e) {
                 out.push(e);

@@ -294,6 +294,54 @@ type Env = Vec<(String, String)>;
 
 /// Run a helper command outside srt with a profile's sign-in (its `env_exec` variables), e.g.
 /// `claude mcp list`. Returns stdout.
+/// Variables of the worker's environment an agent inherits.
+fn inherit_env(k: &str) -> bool {
+    matches!(
+        k,
+        "PATH"
+            | "HOME"
+            | "USER"
+            | "LOGNAME"
+            | "SHELL"
+            | "LANG"
+            | "TERM"
+            | "TZ"
+            | "JAVA_HOME"
+            | "NODE_EXTRA_CA_CERTS"
+            | "SSL_CERT_FILE"
+            | "PARSENTRY_HOME"
+            | "PARSENTRY_BIN"
+    ) || k.starts_with("LC_")
+}
+
+/// The sandbox's boundary, told to the agent so a refusal reads as a rule instead of a failure to retry.
+fn sandbox_note(p: &sandbox::Policy, tmp: &std::path::Path) -> String {
+    let list = |v: &[std::path::PathBuf]| {
+        v.iter()
+            .map(|x| format!("`{}`", x.display()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "\n\n## Sandbox\n\nYou run in a sandbox. Writable: {} only; use `$TMPDIR` ({}) for scratch files, never `/tmp`. \
+Unreadable: {}. Network: only {}. Everything else is read-only. A refusal (`operation not permitted`, \
+`Read-only file system`, a refused connection) is this boundary, not a transient error: do not retry it or work around it. \
+Search only within the inputs' directories, not `/` or the home directory; what you cannot reach, record as unknown.\n",
+        list(&p.allow_write),
+        tmp.display(),
+        if p.deny_read.is_empty() {
+            "none listed".into()
+        } else {
+            list(&p.deny_read)
+        },
+        if p.egress.is_empty() {
+            "the model API".into()
+        } else {
+            p.egress.join(", ")
+        },
+    )
+}
+
 pub fn run_with_profile_env(p: &Profile, argv: &[&str]) -> Result<String> {
     let env = match p.env_exec.as_deref() {
         Some(w) => cached_exec_env(w)?,
@@ -594,6 +642,10 @@ impl Pool<'_> {
         let cmd = sb.wrap(&settings_file, &token, &tmp, &argv);
         let started = Instant::now();
         let mut command = Command::new(&cmd[0]);
+        // Only what the agent needs: the caller's session (terminal multiplexers, other agents' temp dirs) stays out.
+        command
+            .env_clear()
+            .envs(std::env::vars().filter(|(k, _)| inherit_env(k)));
         command.envs(extra_env.iter().map(|(k, v)| (k, v)));
         if let Some(t) = sb.honey.as_ref().and_then(|h| h.env()) {
             command.env(crate::honeytoken::ENV_VAR, &t.value);
@@ -633,7 +685,7 @@ impl Pool<'_> {
         trip.pid
             .store(child.id(), std::sync::atomic::Ordering::SeqCst);
         if let Some(mut stdin) = child.stdin.take() {
-            let prompt = t.prompt.clone();
+            let prompt = format!("{}{}", t.prompt, sandbox_note(&policy, &tmp));
             std::thread::spawn(move || {
                 let _ = stdin.write_all(prompt.as_bytes());
             });
