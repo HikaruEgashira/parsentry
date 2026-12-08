@@ -753,5 +753,10 @@ export function createServer(cfg: Config) {
 if (import.meta.main) {
   const cfg = configFromEnv();
   const { server } = createServer(cfg);
+  // Behind the gate: when the gate dies (even by SIGKILL) do not stay behind as an orphan.
+  if (cfg.socket) {
+    const parent = process.ppid;
+    setInterval(() => process.ppid !== parent && process.exit(0), 2000).unref();
+  }
   console.log(`parsentry web on ${server.url} (home ${cfg.home})`);
 }
