@@ -488,17 +488,21 @@ impl Scan {
                     same_as: Some(id), ..
                 } => used.push(*id),
                 NewLesson::Text(t) => {
-                    s.add_memory(&target, t)?;
+                    s.add_memory(&target, t, &self.events.scan)?;
                     added += 1;
                 }
                 NewLesson::Note { text, scope, .. } => {
-                    s.add_memory(if scope == "global" { "global" } else { &target }, text)?;
+                    s.add_memory(
+                        if scope == "global" { "global" } else { &target },
+                        text,
+                        &self.events.scan,
+                    )?;
                     added += 1;
                 }
             }
         }
         for m in &shown {
-            s.mark_memory(m.id, used.contains(&m.id))?;
+            s.mark_memory(m.id, used.contains(&m.id), &self.events.scan)?;
         }
         let mut swept = 0;
         for sc in &scopes {

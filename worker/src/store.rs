@@ -491,11 +491,16 @@ impl Store {
                idle INTEGER NOT NULL DEFAULT 0,    -- audits since its last use
                created TEXT NOT NULL,
                last_hit TEXT,
+               hit_scan TEXT,                      -- uses and idleness count once per scan
+               seen_scan TEXT,
                UNIQUE(scope, lesson));
              CREATE TABLE IF NOT EXISTS agent_lessons (lesson TEXT PRIMARY KEY, scan TEXT NOT NULL, created TEXT NOT NULL);
              INSERT OR IGNORE INTO memory (scope, lesson, created) SELECT 'global', lesson, created FROM agent_lessons;
              DELETE FROM agent_lessons;",
         )?;
+        for col in ["hit_scan", "seen_scan"] {
+            let _ = c.execute(&format!("ALTER TABLE memory ADD COLUMN {col} TEXT"), []);
+        }
         Ok(())
     }
 
@@ -522,26 +527,31 @@ impl Store {
 
     /// Mark: a note the audit found applied or broken was in use (reset idle, promote after two uses);
     /// a note shown but unused ages by one.
-    pub fn mark_memory(&self, id: i64, used: bool) -> Result<()> {
+    pub fn mark_memory(&self, id: i64, used: bool, scan: &str) -> Result<()> {
         let c = self.c();
         Self::memory_table(&c)?;
         if used {
             c.execute(
-                "UPDATE memory SET hits = hits + 1, idle = 0, last_hit = ?2,
-                   gen = CASE WHEN hits + 1 >= ?3 THEN 'old' ELSE gen END WHERE id = ?1",
-                params![id, crate::scan::now_rfc3339(), PROMOTE_AT],
+                "UPDATE memory SET hits = hits + 1, idle = 0, last_hit = ?2, hit_scan = ?4,
+                   gen = CASE WHEN hits + 1 >= ?3 THEN 'old' ELSE gen END
+                 WHERE id = ?1 AND hit_scan IS NOT ?4",
+                params![id, crate::scan::now_rfc3339(), PROMOTE_AT, scan],
             )?;
         } else {
             c.execute(
-                "UPDATE memory SET idle = idle + 1 WHERE id = ?1",
-                params![id],
+                "UPDATE memory SET idle = idle + 1 WHERE id = ?1 AND seen_scan IS NOT ?2 AND hit_scan IS NOT ?2",
+                params![id, scan],
             )?;
         }
+        c.execute(
+            "UPDATE memory SET seen_scan = ?2 WHERE id = ?1",
+            params![id, scan],
+        )?;
         Ok(())
     }
 
     /// Allocate a young note in a scope; the same text again counts as a use of the existing one.
-    pub fn add_memory(&self, scope: &str, lesson: &str) -> Result<()> {
+    pub fn add_memory(&self, scope: &str, lesson: &str, scan: &str) -> Result<()> {
         let lesson = lesson.trim();
         if lesson.is_empty() {
             return Ok(());
@@ -558,14 +568,14 @@ impl Store {
                 .optional()?;
             if id.is_none() {
                 c.execute(
-                    "INSERT INTO memory (scope, lesson, created) VALUES (?1, ?2, ?3)",
-                    params![scope, lesson, crate::scan::now_rfc3339()],
+                    "INSERT INTO memory (scope, lesson, created, seen_scan) VALUES (?1, ?2, ?3, ?4)",
+                    params![scope, lesson, crate::scan::now_rfc3339(), scan],
                 )?;
             }
             id
         };
         if let Some(id) = id {
-            self.mark_memory(id, true)?;
+            self.mark_memory(id, true, scan)?;
         }
         Ok(())
     }
@@ -911,25 +921,32 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = Store::open(&d.path().join("p.db")).unwrap();
         let (a, b) = ("target:a".to_string(), "target:b".to_string());
-        s.add_memory(&a, "read the lockfile").unwrap();
-        s.add_memory(&b, "open each action").unwrap();
+        s.add_memory(&a, "read the lockfile", "s1").unwrap();
+        s.add_memory(&b, "open each action", "s1").unwrap();
         // Locality: a target sees its own notes only.
         let m = s.memories(std::slice::from_ref(&a), 10).unwrap();
         assert_eq!(m.len(), 1);
         let id = m[0].id;
-        // The same text again is a use; two uses promote.
-        s.add_memory(&a, "read the lockfile").unwrap();
-        s.mark_memory(id, true).unwrap();
+        // The same text again is a use; uses count once per scan; two scans' uses promote.
+        s.add_memory(&a, "read the lockfile", "s1").unwrap();
+        s.mark_memory(id, true, "s1").unwrap();
+        assert_eq!(
+            s.memories(std::slice::from_ref(&a), 10).unwrap()[0].generation,
+            "young"
+        );
+        s.mark_memory(id, true, "s2").unwrap();
         assert_eq!(
             s.memories(std::slice::from_ref(&a), 10).unwrap()[0].generation,
             "old"
         );
         // A young note left unused is swept; the old one survives.
-        s.add_memory(&a, "young").unwrap();
+        s.add_memory(&a, "young", "s2").unwrap();
         let young = s.memories(std::slice::from_ref(&a), 10).unwrap()[1].id;
-        for _ in 0..YOUNG_IDLE {
-            s.mark_memory(young, false).unwrap();
-            s.mark_memory(id, false).unwrap();
+        for n in 0..YOUNG_IDLE {
+            for _ in 0..3 {
+                s.mark_memory(young, false, &format!("t{n}")).unwrap();
+                s.mark_memory(id, false, &format!("t{n}")).unwrap();
+            }
         }
         assert_eq!(s.sweep_memory(&a, 7).unwrap(), 1);
         assert_eq!(s.memories(std::slice::from_ref(&a), 10).unwrap().len(), 1);
@@ -937,7 +954,7 @@ mod tests {
         assert_eq!(s.memories(std::slice::from_ref(&b), 10).unwrap().len(), 1);
         // Capacity evicts young before old.
         for i in 0..3 {
-            s.add_memory(&a, &format!("n{i}")).unwrap();
+            s.add_memory(&a, &format!("n{i}"), "s3").unwrap();
         }
         s.sweep_memory(&a, 2).unwrap();
         let m = s.memories(std::slice::from_ref(&a), 10).unwrap();
