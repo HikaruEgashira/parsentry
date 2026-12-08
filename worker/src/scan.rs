@@ -73,6 +73,18 @@ struct AuditResult {
     sessions: Vec<AuditVerdict>,
     #[serde(default)]
     lessons: Vec<String>,
+    #[serde(default)]
+    harness: Vec<HarnessChange>,
+}
+
+/// A change to a harness profile the audit asks for (model / effort only).
+#[derive(Debug, Clone, Deserialize)]
+struct HarnessChange {
+    profile: String,
+    model: Option<String>,
+    effort: Option<String>,
+    #[serde(default)]
+    reason: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +96,25 @@ struct AuditVerdict {
     reasons: Vec<String>,
     #[serde(default)]
     instructions: String,
+}
+
+/// The configured profiles as the audit sees them: name, model, effort.
+fn harness_profiles() -> String {
+    crate::harness::profiles(None)
+        .map(|ps| {
+            ps.iter()
+                .map(|p| {
+                    format!(
+                        "- `{}`: model {}, effort {}",
+                        p.name,
+                        p.model.as_deref().unwrap_or("default"),
+                        p.effort.as_deref().unwrap_or("default")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
 }
 
 /// The audit's instructions for a task, while newer than its result.
@@ -302,7 +333,8 @@ impl Scan {
             dir.join("sessions.json"),
             serde_json::to_vec_pretty(&sessions)?,
         )?;
-        let text = prompt::audit(&dir.join("sessions.json"), &result) + &self.extra();
+        let text =
+            prompt::audit(&dir.join("sessions.json"), &result, &harness_profiles()) + &self.extra();
         std::fs::write(dir.join("prompt.md"), &text)?;
         std::fs::write(dir.join("prompt.key"), &k)?;
         let _ = std::fs::remove_file(&result);
@@ -319,6 +351,14 @@ impl Scan {
             for l in &a.lessons {
                 s.add_agent_lesson(&self.events.scan, l)?;
             }
+        }
+        for h in &a.harness {
+            let r = crate::harness::tune(&h.profile, h.model.as_deref(), h.effort.as_deref());
+            self.events.emit(
+                "review",
+                serde_json::json!({ "task": "audit", "harness": h.profile, "model": h.model, "effort": h.effort,
+                    "reason": h.reason, "applied": r.is_ok(), "error": r.err().map(|e| format!("{e:#}")) }),
+            );
         }
         let mut sent = 0;
         for v in a.sessions.iter().filter(|v| v.action != "ok") {

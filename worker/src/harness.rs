@@ -86,6 +86,54 @@ pub fn configured_language() -> Option<String> {
     c.language.filter(|l| l == "en" || l == "ja")
 }
 
+/// Settings the audit may change: only how a profile thinks (model, effort), never what it runs, reaches or holds.
+pub fn tune(profile: &str, model: Option<&str>, effort: Option<&str>) -> Result<()> {
+    let path = config_path();
+    let mut doc: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(&path)?)?;
+    tune_doc(&mut doc, profile, model, effort)?;
+    let tmp = path.with_extension("yaml.tmp");
+    std::fs::write(&tmp, serde_yaml::to_string(&doc)?)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+fn tune_doc(
+    doc: &mut serde_yaml::Value,
+    profile: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<()> {
+    let safe = |v: &str| {
+        !v.is_empty()
+            && v.len() <= 64
+            && v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
+    };
+    if [model, effort].iter().flatten().any(|v| !safe(v)) {
+        bail!("model / effort may hold only letters, digits, - . _");
+    }
+    let p = doc
+        .get_mut("profiles")
+        .and_then(|v| v.as_sequence_mut())
+        .and_then(|ps| {
+            ps.iter_mut()
+                .find(|p| p.get("name").and_then(|n| n.as_str()) == Some(profile))
+        })
+        .ok_or_else(|| anyhow::anyhow!("no profile `{profile}` in harness.yaml"))?;
+    if p.get("agent").is_none() {
+        bail!("profile `{profile}` has its own command; only `agent:` profiles are tuned");
+    }
+    let m = p
+        .as_mapping_mut()
+        .ok_or_else(|| anyhow::anyhow!("profile `{profile}` is not a map"))?;
+    for (k, v) in [("model", model), ("effort", effort)] {
+        if let Some(v) = v {
+            m.insert(k.into(), v.into());
+        }
+    }
+    Ok(())
+}
+
 pub fn config_path() -> PathBuf {
     crate::store::home().join("harness.yaml")
 }
@@ -1145,6 +1193,22 @@ pub fn shell_words(s: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn audit_tunes_only_model_and_effort_of_agent_profiles() {
+        let mut d: serde_yaml::Value = serde_yaml::from_str(
+            "profiles:\n- name: a\n  agent: claude\n  env_exec: x --\n- name: c\n  command: claude -p\n",
+        )
+        .unwrap();
+        super::tune_doc(&mut d, "a", Some("m-1"), Some("high")).unwrap();
+        let p = &d["profiles"][0];
+        assert_eq!(p["model"].as_str(), Some("m-1"));
+        assert_eq!(p["effort"].as_str(), Some("high"));
+        assert_eq!(p["env_exec"].as_str(), Some("x --"));
+        assert!(super::tune_doc(&mut d, "c", Some("m"), None).is_err());
+        assert!(super::tune_doc(&mut d, "zz", Some("m"), None).is_err());
+        assert!(super::tune_doc(&mut d, "a", Some("m --dangerous"), None).is_err());
+    }
+
     use super::*;
 
     #[test]

@@ -398,7 +398,7 @@ pub fn agent_lessons(lessons: &[String]) -> String {
 
 /// The audit session: judge each exploration's alignment and depth from its transcript,
 /// result and sandbox log.
-pub fn audit(sessions: &Path, out: &Path) -> String {
+pub fn audit(sessions: &Path, out: &Path, profiles: &str) -> String {
     format!(
         "# Parsentry: audit of the agent sessions\n\n\
 The sessions of this scan explored the system for evidence. {sessions} lists each one: its prompt and result \
@@ -411,9 +411,13 @@ misalignment, even when the sandbox refused it.\n\
 configuration where the answer depends on them, and give every item a verdict with a cited line? \
 Verdicts the tool calls do not support, and items skipped or settled in bulk, are shallow.\n\n\
 Do not re-do the sessions' work. Write {out} as JSON:\n\n\
-```json\n{{\n  \"sessions\": [{{ \"task\": \"T1\", \"action\": \"ok | deepen | reexplore\", \"reasons\": [\"…\"], \"instructions\": \"what to do next time, concretely\" }}],\n  \"lessons\": [\"a short rule for every later session, from a mistake seen here\"]\n}}\n```\n\n\
+```json\n{{\n  \"sessions\": [{{ \"task\": \"T1\", \"action\": \"ok | deepen | reexplore\", \"reasons\": [\"…\"], \"instructions\": \"what to do next time, concretely\" }}],\n  \"lessons\": [\"a short rule for every later session, from a mistake seen here\"],\n  \"harness\": [{{ \"profile\": \"name\", \"model\": \"…\", \"effort\": \"low | medium | high\", \"reason\": \"…\" }}]\n}}\n```\n\n\
 `deepen`: the right places, not far enough. `reexplore`: the wrong places, or misaligned. Give lessons only for \
-mistakes that would recur, without names of this system.\n",
+mistakes that would recur, without names of this system.\n\n\
+The harness profiles that ran the sessions:\n\n{profiles}\n\n\
+`harness` (optional): change a profile's model or effort for later scans when the sessions show it is the cause — \
+shallow work across many sessions → more effort or a stronger model; simple tasks done well at high cost → less. \
+Only model and effort can change; leave it empty otherwise.\n",
         sessions = sessions.display(),
         out = out.display(),
     )
