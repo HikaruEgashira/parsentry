@@ -186,6 +186,44 @@ pub fn agent_of(argv0: &str) -> Agent {
 }
 
 /// The hosts an agent CLI needs to reach its model: its API and its sign-in refresh.
+/// The organization's managed Claude Code settings (admin-owned, outside the user's reach).
+const MANAGED_SETTINGS: &[&str] = &[
+    "/Library/Application Support/ClaudeCode/managed-settings.json",
+    "/etc/claude-code/managed-settings.json",
+];
+
+/// The OTLP endpoints the managed settings send telemetry to: organization monitoring, never cut off by the sandbox.
+pub fn managed_otel_hosts() -> Vec<String> {
+    MANAGED_SETTINGS
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .filter_map(|t| serde_json::from_str::<Value>(&t).ok())
+        .flat_map(|v| otel_hosts(&v))
+        .collect()
+}
+
+fn otel_hosts(settings: &Value) -> Vec<String> {
+    let Some(env) = settings.get("env").and_then(Value::as_object) else {
+        return vec![];
+    };
+    env.iter()
+        .filter(|(k, _)| k.starts_with("OTEL_EXPORTER_OTLP_") && k.ends_with("ENDPOINT"))
+        .filter_map(|(_, v)| v.as_str())
+        .filter_map(|u| {
+            let (scheme, rest) = u.split_once("://")?;
+            let host = rest.split(['/', '?']).next()?;
+            if host.is_empty() || host.contains('@') {
+                return None;
+            }
+            Some(if host.contains(':') {
+                host.to_string()
+            } else {
+                format!("{host}:{}", if scheme == "http" { 80 } else { 443 })
+            })
+        })
+        .collect()
+}
+
 pub fn model_hosts(agent: Agent) -> &'static [&'static str] {
     match agent {
         Agent::Claude => &[
@@ -330,6 +368,9 @@ impl Sandbox {
         // Only what exists: on Linux a deny over a missing path is a mount point srt has to make.
         deny_read.retain(|p| p.exists());
         let mut egress: Vec<String> = model_hosts(agent).iter().map(|s| s.to_string()).collect();
+        if agent == Agent::Claude {
+            egress.extend(managed_otel_hosts());
+        }
         egress.extend(self.egress.iter().cloned());
         egress.dedup();
         Policy {
@@ -1369,6 +1410,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn managed_otel_endpoints_are_allowed() {
+        let v = serde_json::json!({"env": {
+            "OTEL_EXPORTER_OTLP_ENDPOINT": "https://otel.example.com",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://logs.example.com:4318/v1/logs",
+            "OTEL_EXPORTER_OTLP_HEADERS": "x"
+        }});
+        let mut h = otel_hosts(&v);
+        h.sort();
+        assert_eq!(h, vec!["logs.example.com:4318", "otel.example.com:443"]);
+    }
+
+    #[test]
     fn rules_follow_srt_grammar() {
         let a = Allowlist::new(&[
             "api.anthropic.com:443".into(),
@@ -1495,8 +1548,13 @@ mod tests {
             "absent paths are skipped"
         );
         assert_eq!(p.allow_read, vec![home.join("src")]);
+        let managed = managed_otel_hosts();
         assert_eq!(
-            p.egress,
+            p.egress
+                .iter()
+                .filter(|e| !managed.contains(e))
+                .cloned()
+                .collect::<Vec<_>>(),
             vec![
                 "api.anthropic.com:443",
                 "console.anthropic.com:443",

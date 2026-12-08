@@ -655,8 +655,7 @@ impl Pool<'_> {
             // too). Not TMPDIR: srt puts its Linux bridge sockets there, and a socket path may
             // not exceed 108 bytes.
             .env("CLAUDE_CODE_TMPDIR", &tmp)
-            // Telemetry and update checks are not the agent's work; inside the sandbox
-            // they would only be denials.
+            // Update checks and error reports are not the agent's work. The managed OTEL telemetry is separate and allowed.
             .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
