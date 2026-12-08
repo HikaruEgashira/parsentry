@@ -220,8 +220,8 @@ enum Cmd {
         /// Parallel agent processes for conformance reviews.
         #[arg(long, default_value_t = 4)]
         jobs: usize,
-        /// Maximum agent rounds before giving up.
-        #[arg(long, default_value_t = 12)]
+        /// Maximum agent rounds before giving up (review and audit loops add rounds).
+        #[arg(long, default_value_t = 30)]
         max_rounds: u32,
         /// Download the pinned tla2tools.jar if it is not cached.
         #[arg(long)]

@@ -693,6 +693,17 @@ impl Pool<'_> {
                 .env("CLAUDE_CODE_SHELL", "/bin/zsh");
         }
         command.envs(extra_env.iter().map(|(k, v)| (k, v)));
+        // Signed in by a token, Claude needs nothing from the user's home: its own home keeps the user's shell rc
+        // (which Claude Code sources for its shell snapshot) and settings out of the run.
+        if agent == sandbox::Agent::Claude
+            && extra_env
+                .iter()
+                .any(|(k, _)| k == "CLAUDE_CODE_OAUTH_TOKEN" || k == "ANTHROPIC_API_KEY")
+        {
+            command
+                .env("HOME", &tmp)
+                .env("PARSENTRY_HOME", crate::store::home());
+        }
         if let Some(t) = sb.honey.as_ref().and_then(|h| h.env()) {
             command.env(crate::honeytoken::ENV_VAR, &t.value);
         }
