@@ -190,6 +190,7 @@ mod tests {
         };
         let mut tr = Tr::new();
         let f = |t: &str| Finding {
+            attack: vec![],
             id: t.into(),
             rule: "r".into(),
             level: "error".into(),

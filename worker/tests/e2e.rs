@@ -82,6 +82,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
             "FIXTURE_MODEL",
             r.join("tests/fixtures/release-pipeline-model"),
         )
+        .env("PARSENTRY_PASS_ENV", "FIXTURE,FIXTURE_MODEL")
         .env("PARSENTRY_EXE", env!("CARGO_BIN_EXE_parsentry"))
         .output()
         .unwrap();
@@ -267,8 +268,8 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
             q(&format!(
                 "SELECT count(*) FROM runs WHERE scan = '{id}' AND status = 'ok' AND model = 'fake-model' AND input_tokens = 100"
             )),
-            // model, conformance, audit, translate (×2 tasks where applicable)
-            "5"
+            // model, conformance, audit, attack, translate (×2 tasks where applicable)
+            "6"
         );
         assert_eq!(
             q(&format!(

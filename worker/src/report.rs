@@ -30,6 +30,8 @@ pub fn sarif(findings: &[Finding], version: &str) -> Value {
                     "threats": f.threats,
                     // Always an array: code-scanning schemas reject a bare string.
                     "cwe": f.cwe,
+                    "tags": f.attack.iter().map(|t| format!("attack/{}", t.id)).collect::<Vec<_>>(),
+                    "attack": f.attack,
                 }
             });
             let loc = f
@@ -665,6 +667,7 @@ mod tests {
     #[test]
     fn sarif_cwe_is_array() {
         let f = Finding {
+            attack: vec![],
             id: "x".into(),
             rule: "impl/nonconformance".into(),
             level: "warning".into(),

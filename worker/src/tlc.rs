@@ -36,8 +36,10 @@ pub enum Outcome {
     Violation,
     /// The spec or config is broken (parse error, undefined symbol, …).
     Error,
-    /// TLC could not run at all (no Java, no jar, timeout).
+    /// TLC could not run at all (no Java, no jar).
     Unavailable,
+    /// TLC ran out of time before covering the state space: the model is too large, not unverifiable.
+    Timeout,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -155,13 +157,15 @@ pub fn check(jar: &Path, dir: &Path, module: &str, config: &str, timeout: Durati
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = std::fs::remove_dir_all(&meta);
-                return unavailable(
+                let mut r = unavailable(
                     format!(
                         "TLC timed out after {}s; shrink the model's constants",
                         timeout.as_secs()
                     ),
                     started,
                 );
+                r.outcome = Outcome::Timeout;
+                return r;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return unavailable(e.to_string(), started),

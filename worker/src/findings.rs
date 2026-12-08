@@ -30,6 +30,9 @@ pub struct Finding {
     /// Inventory assets the finding is about.
     #[serde(default)]
     pub assets: Vec<String>,
+    /// MITRE ATT&CK techniques that realise it (from its threats).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attack: Vec<crate::attack::Technique>,
     /// Japanese rendering of the title and message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ja: Option<crate::model::Ja>,
@@ -135,6 +138,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     })
                     .collect();
                 out.push(Finding {
+                    attack: vec![],
                     ja: Some(crate::model::Ja {
                         title: Some(if r.level == "implementation" {
                             format!("{name} がコードで成り立たない ({})", r.config)
@@ -180,6 +184,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
             (Expect::Violation, Outcome::Pass) => {
                 let p = r.property.clone().unwrap_or_default();
                 out.push(Finding {
+                    attack: vec![],
                     ja: Some(crate::model::Ja {
                         title: Some(format!("健全性モデル {} で {p} の違反が見つからない", r.config)),
                         message: Some(format!("{} は {p} を破るはずのモデルですが、TLC は全状態を探索しても違反を見つけませんでした。ガードありで証明した性質が空虚に成り立っている可能性があります。", r.config)),
@@ -207,6 +212,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
             {
                 let got = r.result.violated.clone().unwrap_or_default();
                 out.push(Finding {
+                    attack: vec![],
                     ja: Some(crate::model::Ja {
                         title: Some(format!("健全性モデル {} が {} ではなく {got} を破った", r.config, r.property.clone().unwrap_or_default())),
                         message: Some("TLC は最初の違反で止まるため、期待した性質が破れうることは示されていません。".into()),
@@ -226,13 +232,14 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
                     assets: vec![],
                 });
             }
-            (_, Outcome::Error) | (_, Outcome::Unavailable) => {
-                let level = if r.result.outcome == Outcome::Error {
+            (_, Outcome::Error) | (_, Outcome::Unavailable) | (_, Outcome::Timeout) => {
+                let level = if r.result.outcome != Outcome::Unavailable {
                     "error"
                 } else {
                     "note"
                 };
                 out.push(Finding {
+                    attack: vec![],
                     ja: Some(crate::model::Ja {
                         title: Some(format!("{} を {} で検査できない", r.module, r.config)),
                         ..Default::default()
@@ -264,6 +271,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
     for t in &model.traceability {
         if t.properties.is_empty() && t.checks.is_empty() {
             out.push(Finding {
+                attack: vec![],
                 ja: Some(crate::model::Ja {
                     title: Some(format!("{} を裏付ける振る舞いの性質がない", t.requirement)),
                     message: Some(format!(
@@ -292,6 +300,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
         for p in &t.properties {
             if !checked.contains(p.as_str()) {
                 out.push(Finding {
+                    attack: vec![],
                     ja: Some(crate::model::Ja {
                         title: Some(format!("{p} ({} 用) を検査する expect=pass のモデルがない", t.requirement)),
                         message: Some("合格すべき設定の INVARIANT か PROPERTY に性質を加えてください。加えないと要件は未検査のままです。".into()),
@@ -316,6 +325,7 @@ pub fn from_checks(model: &ThreatModel, runs: &[ModelRun]) -> Vec<Finding> {
     for t in &model.threats {
         if t.properties.is_empty() && matches!(t.severity.as_str(), "high" | "critical") {
             out.push(Finding {
+                attack: vec![],
                 ja: Some(crate::model::Ja {
                     title: Some(format!("重大度の高い脅威 {} に仕様上の性質がない", t.id)),
                     message: t.ja.as_ref().map(|j| {
@@ -353,6 +363,7 @@ pub fn from_verify(outcomes: &[crate::verify::Outcome]) -> Vec<Finding> {
         .iter()
         .filter(|o| o.status == crate::verify::Status::Failed)
         .map(|o| Finding {
+            attack: vec![],
             id: fp(&[rules::CHECK_FAILED, &o.requirement, &o.check]),
             rule: rules::CHECK_FAILED.into(),
             level: "error".into(),
@@ -438,6 +449,7 @@ pub fn assets(
             .map(|r| r.text.trim_end_matches(['.', '。']).to_string())
             .unwrap_or_default();
         all.push(Finding {
+            attack: vec![],
             ja: None,
             id: fp(&[rule, &v.asset, &v.requirement]),
             rule: rule.into(),
@@ -529,6 +541,7 @@ pub fn from_review(model: &ThreatModel, threat_id: &str, review: &Review) -> Vec
                 "warning".into()
             };
             Finding {
+                attack: vec![],
                 id: fp(&[rules::CONFORMANCE, threat_id, &f.artifact, &f.title]),
                 rule: rules::CONFORMANCE.into(),
                 level,
@@ -578,7 +591,12 @@ pub fn evaluate(
     use crate::verify::Status;
     let tlc_ok = runs
         .iter()
-        .all(|r| r.result.outcome != Outcome::Unavailable);
+        .all(|r| r.result.outcome != Outcome::Unavailable && r.result.outcome != Outcome::Timeout);
+    let timed_out: Vec<&str> = runs
+        .iter()
+        .filter(|r| r.result.outcome == Outcome::Timeout)
+        .map(|r| r.config.as_str())
+        .collect();
     model
         .requirements
         .iter()
@@ -625,7 +643,14 @@ pub fn evaluate(
                 reasons.push(format!("checks not run: {}", not_run.join(", ")));
                 "Not Run"
             } else if !props.is_empty() && !tlc_ok {
-                reasons.push("TLC was unavailable; properties were not model-checked".into());
+                reasons.push(if timed_out.is_empty() {
+                    "TLC was unavailable; properties were not model-checked".into()
+                } else {
+                    format!(
+                        "TLC timed out on {}; properties were not model-checked",
+                        timed_out.join(", ")
+                    )
+                });
                 "Not Run"
             } else if props.is_empty() && defined.is_empty() {
                 reasons.push(

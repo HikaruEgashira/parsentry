@@ -11,6 +11,7 @@ const bin = process.env.PARSENTRY_BIN ?? join(root, "target/debug/parsentry");
 const home = mkdtempSync(join(tmpdir(), "parsentry-web-"));
 // The spawned worker inherits these: the stand-in harness and its fixture.
 process.env.FIXTURE_MODEL = join(root, "tests/fixtures/release-pipeline-model");
+process.env.PARSENTRY_PASS_ENV = "FIXTURE,FIXTURE_MODEL,GUARD_PROBE,GUARD_PORT,HONEY_PROBE";
 process.env.PARSENTRY_AGENT = join(root, "tests/fixtures/fake-agent.sh");
 
 let srv: ReturnType<typeof createServer>;
@@ -63,7 +64,7 @@ test("a scan runs with the local harness and is rendered from the shared store",
   const v = d.findings.find((f: any) => f.rule === "spec/property-violated");
   expect(v.spec.property).toBe("DeployRequiresPassingChecks");
   expect(d.tasks.every((t: any) => t.state === "done")).toBe(true);
-  expect(d.runs.length).toBe(5); // model, conformance, audit, translation
+  expect(d.runs.length).toBe(6); // model, conformance, audit, attack, translation
   expect(d.runs[0]).toMatchObject({ status: "ok", model: "fake-model", input_tokens: 100 });
 
   const spec = await fetch(`${base}/api/scans/${id}/files/model/spec/Pipeline.tla`);

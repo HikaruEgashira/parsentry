@@ -2,6 +2,7 @@
 
 mod across;
 mod active;
+mod attack;
 mod audit;
 mod discover;
 mod events;

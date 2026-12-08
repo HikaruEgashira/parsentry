@@ -28,8 +28,32 @@ type Finding = {
   trace: State[];
   location: { artifact: string; line: number | null } | null;
   cwe: string[];
+  attack?: Technique[];
   ja?: { title?: string; description?: string; summary?: string; message?: string };
 };
+type Technique = { id: string; name: string; tactic: string };
+/** MITRE ATT&CK Enterprise tactics in kill-chain order (the worker validates against the same list). */
+const TACTIC_JA: Record<string, string> = {
+  reconnaissance: "偵察", "resource-development": "リソース開発", "initial-access": "初期アクセス", execution: "実行",
+  persistence: "永続化", "privilege-escalation": "権限昇格", "defense-evasion": "防御回避", "credential-access": "認証情報アクセス",
+  discovery: "探索", "lateral-movement": "水平移動", collection: "収集", "command-and-control": "C2", exfiltration: "持ち出し", impact: "影響",
+};
+const TACTICS: [string, string, string][] = [
+  ["reconnaissance", "TA0043", "Reconnaissance"],
+  ["resource-development", "TA0042", "Resource Development"],
+  ["initial-access", "TA0001", "Initial Access"],
+  ["execution", "TA0002", "Execution"],
+  ["persistence", "TA0003", "Persistence"],
+  ["privilege-escalation", "TA0004", "Privilege Escalation"],
+  ["defense-evasion", "TA0005", "Defense Evasion"],
+  ["credential-access", "TA0006", "Credential Access"],
+  ["discovery", "TA0007", "Discovery"],
+  ["lateral-movement", "TA0008", "Lateral Movement"],
+  ["collection", "TA0009", "Collection"],
+  ["command-and-control", "TA0011", "Command and Control"],
+  ["exfiltration", "TA0010", "Exfiltration"],
+  ["impact", "TA0040", "Impact"],
+];
 type ReqResult = { requirement: string; text: string; result: string; reasons: string[]; findings: string[]; text_ja?: string; reasons_ja?: string[] };
 type Task = { id: string; phase: string; state: string; profile: string | null; attempts: number };
 type Run = {
@@ -302,6 +326,13 @@ pass: "合格",
 "level": "重大度",
 "groups": "グループ",
 "Not linked": "紐づけなし",
+    "technique": "ATT&CK 手法",
+    "techniques": "手法",
+    "list": "一覧",
+    "ATT&CK map": "ATT&CK マップ",
+    "No technique": "手法なし",
+    "Select a technique to list its findings.": "手法を選ぶとその検出事項を一覧します。",
+    "No ATT&CK mapping yet: it is made when the scan reaches its report.": "ATT&CK の対応づけはまだありません。スキャンがレポートに達すると作られます。",
 "Edit": "編集",
 "map": "マップ",
 "All": "すべて",
@@ -1465,7 +1496,9 @@ function frameworksView(d: Detail): Node {
   );
 }
 
-let findingsGroup: "none" | "requirement" | "threat" | "asset" | "rule" | "file" | "level" = "requirement";
+let findingsGroup: "none" | "requirement" | "threat" | "asset" | "technique" | "rule" | "file" | "level" = "requirement";
+let findingsMode: "list" | "map" = "list";
+let findingsTechnique: string | null = null;
 
 function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node {
   const verdict = new Map((d.feedback ?? []).map((f) => [f.finding, f]));
@@ -1509,6 +1542,7 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
         f.spec ? ` · ${f.spec.config}` : "",
         f.location ? h("span", {}, " · ", h("code", {}, `${f.location.artifact}${f.location.line ? `:${f.location.line}` : ""}`)) : "",
         f.cwe.length ? ` · ${f.cwe.join(", ")}` : "",
+        f.attack?.length ? ` · ${f.attack.map((x) => x.id).join(", ")}` : "",
       ),
       h("div", { class: "msg" }, md((lang === "ja" && f.ja?.message) || f.message, "md tight")),
       f.trace.length ? traceView(f.trace) : null,
@@ -1530,6 +1564,8 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
         return f.threats;
       case "asset":
         return assetsOf.get(f.id) ?? [];
+      case "technique":
+        return [...new Set((f.attack ?? []).map((x) => `${x.id} ${x.name}`))];
       case "rule":
         return [f.rule];
       case "file":
@@ -1553,13 +1589,13 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
   const seg = h(
     "div",
     { class: "seg" },
-    ...(["none", "requirement", "threat", "asset", "rule", "file", "level"] as const).map((g) =>
+    ...(["none", "requirement", "threat", "asset", "technique", "rule", "file", "level"] as const).map((g) =>
       h("button", { class: g === findingsGroup ? "on" : "", onclick: () => ((findingsGroup = g), rerender()) }, t(g === "none" ? "No grouping" : g)),
     ),
   );
   const body = h("div", { class: "card-b" });
   const rerender = () => {
-    seg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", ["none", "requirement", "threat", "asset", "rule", "file", "level"][i] === findingsGroup));
+    seg.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", ["none", "requirement", "threat", "asset", "technique", "rule", "file", "level"][i] === findingsGroup));
     if (findingsGroup === "none") return body.replaceChildren(...fs.map(item));
     const groups = new Map<string, Finding[]>();
     const none: Finding[] = [];
@@ -1584,7 +1620,73 @@ function findingsView(d: Detail, id: string, refresh: () => Promise<void>): Node
     );
   };
   rerender();
-  return card(`${fs.length} ${t("findings")}`, body, seg);
+  const mode = h(
+    "div",
+    { class: "seg", style: "margin-bottom:12px" },
+    ...(["list", "map"] as const).map((m) => h("button", { class: m === findingsMode ? "on" : "", onclick: () => ((findingsMode = m), refreshView()) }, t(m === "list" ? "list" : "ATT&CK map"))),
+  );
+  const holder = h("div", {});
+  const refreshView = () => {
+    mode.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", ["list", "map"][i] === findingsMode));
+    holder.replaceChildren(findingsMode === "map" ? attackMap(fs, item) : card(`${fs.length} ${t("findings")}`, body, seg));
+  };
+  refreshView();
+  return h("div", {}, mode, holder);
+}
+
+/** Findings on the MITRE ATT&CK matrix: tactics as columns, each technique a cell with its findings' count and worst level. */
+function attackMap(fs: Finding[], item: (f: Finding) => Node): Node {
+  const rank: Record<string, number> = { error: 0, warning: 1, note: 2 };
+  const cells = new Map<string, { t: Technique; fs: Finding[] }>();
+  for (const f of fs)
+    for (const x of f.attack ?? []) {
+      const k = `${x.tactic}|${x.id}`;
+      const c = cells.get(k) ?? { t: x, fs: [] };
+      c.fs.push(f);
+      cells.set(k, c);
+    }
+  const unmapped = fs.filter((f) => !f.attack?.length);
+  const list = h("div", { class: "card-b" });
+  const show = (title: string, xs: Finding[]) => list.replaceChildren(h("div", { class: "sub", style: "padding-bottom:8px" }, `${title} · ${xs.length} ${t("findings")}`), ...xs.map(item));
+  const worst = (xs: Finding[]) => xs.reduce((w, f) => ((rank[f.level] ?? 3) < (rank[w] ?? 3) ? f.level : w), "note");
+  const cols = TACTICS.map(([slug, id, name]) => {
+    const cs = [...cells.values()].filter((c) => c.t.tactic === slug).sort((a, b) => (rank[worst(a.fs)] ?? 3) - (rank[worst(b.fs)] ?? 3) || b.fs.length - a.fs.length);
+    return h(
+      "div",
+      { class: `atk-col${cs.length ? "" : " empty"}` },
+      h("div", { class: "atk-head", title: `${id} ${name}` }, lang === "ja" ? TACTIC_JA[slug] : name, h("span", { class: "sub" }, ` ${cs.length}`)),
+      ...cs.map((c) =>
+        h(
+          "button",
+          {
+            class: `atk-cell lv-${worst(c.fs)}${findingsTechnique === `${slug}|${c.t.id}` ? " on" : ""}`,
+            title: `${c.t.id} ${c.t.name}`,
+            onclick: (e: Event) => {
+              findingsTechnique = `${slug}|${c.t.id}`;
+              (e.currentTarget as HTMLElement).parentElement?.parentElement?.querySelectorAll(".atk-cell.on").forEach((n) => n.classList.remove("on"));
+              (e.currentTarget as HTMLElement).classList.add("on");
+              show(`${c.t.id} ${c.t.name}`, c.fs);
+            },
+          },
+          h("span", { class: "mono" }, c.t.id),
+          h("span", { class: "atk-name" }, c.t.name),
+          h("b", {}, String(c.fs.length)),
+        ),
+      ),
+    );
+  });
+  const sel = findingsTechnique && cells.get(findingsTechnique);
+  if (sel) show(`${sel.t.id} ${sel.t.name}`, sel.fs);
+  else list.replaceChildren(h("div", { class: "sub" }, cells.size ? t("Select a technique to list its findings.") : t("No ATT&CK mapping yet: it is made when the scan reaches its report.")));
+  return h(
+    "div",
+    {},
+    card(
+      `MITRE ATT&CK · ${cells.size} ${t("techniques")}`,
+      h("div", { class: "card-b" }, h("div", { class: "atk" }, ...cols), unmapped.length ? h("button", { class: "btn outline sm", style: "margin-top:10px", onclick: () => show(t("No technique"), unmapped) }, `${t("No technique")} · ${unmapped.length}`) : null),
+    ),
+    card(t("findings"), list),
+  );
 }
 
 /** Counterexample: one column per state, changed values highlighted. */

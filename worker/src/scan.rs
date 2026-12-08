@@ -764,10 +764,28 @@ impl Scan {
                 c
             }
         };
+        // No Java or jar: a scan without model checking is not a result. Fail instead of reporting it.
+        if let Some(r) = check
+            .runs
+            .iter()
+            .find(|r| r.result.outcome == tlc::Outcome::Unavailable)
+        {
+            let _ = std::fs::remove_file(self.p("check.json"));
+            anyhow::bail!(
+                "TLC could not run ({}): install Java and run `parsentry setup`",
+                r.result.errors.join("; ")
+            );
+        }
         let broken: Vec<(String, String, String)> = check
             .runs
             .iter()
-            .filter(|r| r.result.outcome == tlc::Outcome::Error)
+            // A timeout is a model too large to explore: the fix phase shrinks it like a broken one.
+            .filter(|r| {
+                matches!(
+                    r.result.outcome,
+                    tlc::Outcome::Error | tlc::Outcome::Timeout
+                )
+            })
             .map(|r| {
                 (
                     r.module.clone(),
@@ -1045,6 +1063,45 @@ impl Scan {
             }
         }
         let mut results = findings::evaluate(&model, &check.runs, &all, &outcomes);
+
+        // ---- attack ------------------------------------------------------
+        // Each threat mapped to MITRE ATT&CK techniques once per threat set; findings inherit them.
+        let attack_path = self.p("attack.json");
+        let ak = crate::attack::key(&model);
+        if !self.no_agent
+            && self.fixed_model.is_none()
+            && !model.threats.is_empty()
+            && read(&self.p("attack.key")).as_deref() != Some(&ak)
+        {
+            let pf = self.p("attack.prompt.md");
+            let out = self.p("attack.result.json");
+            if read(&self.p("attack.prompt.key")).as_deref() == Some(&ak)
+                && out.is_file()
+                && newer(&out, &pf)
+            {
+                let m = crate::attack::load(&out);
+                std::fs::write(&attack_path, serde_json::to_string_pretty(&m)?)?;
+                std::fs::write(self.p("attack.key"), &ak)?;
+            } else {
+                let text = crate::attack::prompt(&model, &out);
+                std::fs::write(&pf, &text)?;
+                std::fs::write(self.p("attack.prompt.key"), &ak)?;
+                let _ = std::fs::remove_file(&out);
+                self.events.emit(
+                    "phase",
+                    serde_json::json!({ "phase": "attack", "threats": model.threats.len() }),
+                );
+                return Ok(Step::Agent {
+                    phase: "attack",
+                    prompts: vec![Task {
+                        id: "attack".into(),
+                        prompt: text,
+                        file: pf,
+                    }],
+                });
+            }
+        }
+        crate::attack::apply(&mut all, &model, &crate::attack::load(&attack_path));
 
         // ---- translate ---------------------------------------------------
         // Every artifact is bilingual: whatever still lacks Japanese is
