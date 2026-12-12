@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
@@ -397,7 +397,23 @@ impl Pool<'_> {
         let tmp = sandbox::tmp_dir(&t.id, &t.file);
         let settings_file = sandbox::settings_path(&t.id, &t.file);
         let _ = std::fs::create_dir_all(&tmp);
-        let policy = sb.policy(&t.id, &t.file, agent);
+        let mut policy = sb.policy(&t.id, &t.file, agent);
+        let mut command = Command::new(&sb.srt);
+        command.current_dir(&self.workdir);
+        let _runtime = if agent == sandbox::Agent::Codex {
+            match prepare_codex(
+                &mut command,
+                &self.workdir,
+                &crate::store::home().join("scans"),
+                &sandbox::codex_home(&sb.home),
+                &mut policy,
+            ) {
+                Ok(runtime) => runtime,
+                Err(err) => return fail(format!("{}: Codex startup: {err:#}", p.name)),
+            }
+        } else {
+            None
+        };
         let allow = match Allowlist::new(&policy.egress) {
             Ok(a) => a,
             Err(e) => return fail(format!("{}: sandbox: {e:#}", p.name)),
@@ -437,7 +453,6 @@ impl Pool<'_> {
         }
         let cmd = sb.wrap(&settings_file, &token, &tmp, &argv);
         let started = Instant::now();
-        let mut command = Command::new(&cmd[0]);
         if let Some(t) = sb.honey.as_ref().and_then(|h| h.env()) {
             command.env(crate::honeytoken::ENV_VAR, &t.value);
         }
@@ -445,7 +460,6 @@ impl Pool<'_> {
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let child = command
             .args(&cmd[1..])
-            .current_dir(&self.workdir)
             .env("PARSENTRY_TASK", &t.id)
             .env("PARSENTRY_PROMPT_FILE", &t.file)
             .env("PARSENTRY_WORKDIR", &self.workdir)
@@ -627,6 +641,65 @@ impl Pool<'_> {
             Some(e) => Attempt::Failed(e),
         }
     }
+}
+
+fn prepare_codex(
+    command: &mut Command,
+    workdir: &Path,
+    scans: &Path,
+    home: &Path,
+    policy: &mut sandbox::Policy,
+) -> Result<Option<tempfile::TempDir>> {
+    let managed = workdir.parent() == Some(scans)
+        && !workdir.is_symlink()
+        && !workdir.ancestors().any(|dir| dir.join(".git").exists());
+    let linked = home.join("installation_id").is_symlink();
+    if !managed && !linked {
+        return Ok(None);
+    }
+    let runtime = tempfile::Builder::new()
+        .prefix("parsentry-codex-")
+        .tempdir()?;
+    let root = runtime.path().canonicalize()?;
+    if managed {
+        let repo = root.join("workspace");
+        let status = Command::new("git")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .args(["init", "--quiet", "--template="])
+            .arg(&repo)
+            .status()?;
+        if !status.success() {
+            bail!("cannot initialize private Git workspace: {status}");
+        }
+        command.current_dir(repo);
+    }
+    if linked {
+        let local = root.join("home");
+        std::fs::create_dir(&local)?;
+        let source = home.canonicalize()?;
+        for name in [
+            "config.toml",
+            "auth.json",
+            "AGENTS.md",
+            "AGENTS.override.md",
+            "rules",
+            "skills",
+            "profiles",
+            "requirements.toml",
+        ] {
+            let original = source.join(name);
+            let link = local.join(name);
+            if original.try_exists()? {
+                std::os::unix::fs::symlink(&original, &link)?;
+            }
+            policy.deny_write.extend([original, link]);
+        }
+        policy.allow_write.retain(|path| path != home);
+        policy.allow_write.push(local.clone());
+        command.env("CODEX_HOME", local);
+    }
+    Ok(Some(runtime))
 }
 
 fn startup_error(stderr: &str, linked_id: bool) -> String {
@@ -965,6 +1038,52 @@ pub fn shell_words(s: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_isolates_managed_workspace_and_linked_identity() -> Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let scans = fixture.path().join("scans");
+        let scan = scans.join("audit");
+        let home = fixture.path().join("shadow");
+        std::fs::create_dir_all(&scan)?;
+        std::fs::create_dir(&home)?;
+        let mut policy = sandbox::Policy {
+            allow_write: vec![scan.clone(), home.clone()],
+            deny_write: vec![],
+            deny_read: vec![],
+            allow_read: vec![],
+            egress: vec![],
+        };
+        let mut command = Command::new("codex");
+        assert!(prepare_codex(&mut command, fixture.path(), &scans, &home, &mut policy)?.is_none());
+        std::os::unix::fs::symlink("../external", home.join("installation_id"))?;
+        for name in ["config.toml", "auth.json"] {
+            std::fs::write(home.join(name), "synthetic")?;
+        }
+        let runtime = prepare_codex(&mut command, &scan, &scans, &home, &mut policy)?.unwrap();
+        let repo = command.get_current_dir().unwrap();
+        assert!(repo.join(".git/HEAD").is_file());
+        assert!(!scan.join(".git").exists());
+        let local = PathBuf::from(
+            command
+                .get_envs()
+                .find(|(key, _)| *key == "CODEX_HOME")
+                .unwrap()
+                .1
+                .unwrap(),
+        );
+        assert_eq!(policy.allow_write, [scan, local.clone()]);
+        assert!(!local.join("installation_id").is_symlink());
+        std::fs::write(local.join("installation_id"), "local")?;
+        assert!(!fixture.path().join("external").exists());
+        for name in ["config.toml", "auth.json"] {
+            assert!(local.join(name).is_symlink());
+            assert!(policy.deny_write.contains(&local.join(name)));
+        }
+        drop(runtime);
+        assert!(!local.exists());
+        Ok(())
+    }
 
     #[test]
     fn distinguishes_codex_startup_from_aqua_warnings() {
