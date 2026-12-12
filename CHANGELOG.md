@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.7.1] - 2026-12-13
+
+- Fixed models can re-evaluate fresh local JSON observations with `snapshot` checks. Missing or stale evidence requires review; contradictory evidence fails. CI result overrides cannot replace observations.
+
 ## [4.7.0] - 2026-12-13
 
 ### Features

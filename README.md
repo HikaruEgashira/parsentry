@@ -30,6 +30,27 @@ https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKI
   <img src="docs/images/concept.svg" alt="How parsentry relates promises, the system and its findings">
 </picture>
 
+## Rechecking operational evidence
+
+In a trusted `--model` directory, add a check to a requirement's `traceability[].checks`:
+
+```json
+{"id":"approval-gate","kind":"snapshot","file":"facts.json","pointer":"/approval/gate_before_action","equals":true,"max_age":"24h"}
+```
+
+Have a trusted collector write `facts.json` beside `threat-model.json`, for example:
+
+```json
+{"observed_at":1797120000,"approval":{"gate_before_action":true}}
+```
+
+Use the actual observation time (UTC Unix seconds, integer), not the rescan time. Omit unknown observations or use `null`; never infer approval from a missing record. Run `parsentry scan --model controls --no-agent` again after collection. Snapshots are read again even in the same process and cannot be overridden by `--check-results`.
+
+- `pointer` is a JSON Pointer starting with `/` (up to 512 bytes). `equals` accepts a boolean, number or nonblank string (up to 4096 bytes). Values are not coerced or executed. Use separate checks for independent facts.
+- A matching scalar passes; a different scalar of the same type fails. Missing, null, wrong-type, malformed, future or stale evidence requires review. `max_age` is a positive integer followed by `s`, `m`, `h`, `d` or `w`; the boundary is inclusive.
+- Use a regular JSON file (up to 1 MiB; basename only, ASCII letters, digits, `.`, `_`, `-`, ending in `.json`). Fixed model trees must not contain symlinks or special files. The scanner copies model files into its work directory: use redacted records, not raw secrets.
+- `verify.json` records the filename and SHA-256 of the bytes evaluated when available. This identifies the snapshot, not the authenticity or completeness of its source. Trust the collector and model separately; other check kinds such as `script` can run commands.
+
 ## Intent
 
 - Promises become properties
