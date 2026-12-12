@@ -1,0 +1,8 @@
+{
+  "$schema": "https://z4k4vysh5be2tps2kbiawavwh40tuyee.lambda-url.ap-northeast-1.on.aws/schema/58e6cc39c7d3dd54add5ddd7/service.schema.json",
+  "service": "HikaruEgashira/parsentry",
+  "environment": "staging",
+  "telemetry": {
+    "enabled": true
+  }
+}
