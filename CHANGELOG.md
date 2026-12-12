@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.7.0] - 2026-12-13
+
+### Features
+- Agent-generated models now compare documented controls with supplied evidence and normal operations. Existing agent caches are invalidated. Inconclusive conformance reviews require review rather than passing silently.
+- The web UI starts on demand and supports explicitly allowed front-end hosts via `PARSENTRY_ALLOWED_HOSTS`.
+
 ## [4.6.1] - 2026-12-07
 
 ### 🐛 Fixes
