@@ -16,7 +16,7 @@ HTTP 200 returns `{id,key}`. The ID is the SHA-256 hex digest of the normalized 
 
 ## Deployment
 
-The optional GitHub Actions workflow is a template, not active CI. Install `github-actions.yml.example` as `.github/workflows/collector.yml` with workflow permissions before enabling automation. For direct AWS deployment, set `ARTIFACT_BUCKET` and `TOKEN_ARN` as described below and run from `collector/`:
+The [collector workflow](../.github/workflows/collector.yml) tests changes automatically. Deployment remains opt-in per target. For direct AWS deployment, set `ARTIFACT_BUCKET` and `TOKEN_ARN` as described below and run from `collector/`:
 
 ```sh
 packaged=$(mktemp)
