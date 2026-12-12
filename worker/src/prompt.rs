@@ -18,6 +18,11 @@ const SCHEMA: &str = r#"{
     "text": "PR runs must not obtain write credentials.",
     "source": { "artifact": "<artifact id from the corpus>", "locator": "heading / line / control id" },
     "mappings": ["SOC2:CC8.1"]
+  }, {
+    "id": "CM-01.02",
+    "text": "The registry must accept only the approved publisher.",
+    "source": { "artifact": "<policy artifact id>", "locator": "CM-01.02" },
+    "mappings": []
   }],
   "threats": [{
     "id": "T1",
@@ -42,7 +47,8 @@ const SCHEMA: &str = r#"{
     ]
   }],
   "traceability": [
-    { "requirement": "CM-01.01", "properties": ["NoWriteCredentialOnPullRequest"] }
+    { "requirement": "CM-01.01", "properties": ["NoWriteCredentialOnPullRequest"] },
+    { "requirement": "CM-01.02", "properties": [], "reason": "unknown: registry publisher policy was not supplied" }
   ]
 }"#;
 
