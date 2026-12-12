@@ -8,6 +8,9 @@
 #   scripts/install-launchd.sh            # build the worker, install and load
 #   scripts/install-launchd.sh uninstall  # unload and remove
 #
+# PARSENTRY_ALLOWED_HOSTS (comma separated) declares hostnames that count as local
+# next to loopback, e.g. a tailscale serve front-end name.
+#
 # Every agent run executes inside sandbox-runtime (srt); the script installs it when it is
 # missing (nix, else npm) and checks it with a sandboxed command before loading anything.
 #
@@ -85,7 +88,8 @@ for tmpl in "$repo_root"/launchd/*.plist.in; do
   unload "$label"
   sed -e "s#@LABEL@#$(esc "$label")#g" -e "s#@REPO_ROOT@#$(esc "$repo_root")#g" \
     -e "s#@BUN@#$(esc "$bun")#g" -e "s#@PARSENTRY_BIN@#$(esc "$bin")#g" \
-    -e "s#@PARSENTRY_HOME@#$(esc "$home")#g" -e "s#@PORT@#$port#g" -e "s#@PATH@#$(esc "$path")#g" \
+    -e "s#@PARSENTRY_HOME@#$(esc "$home")#g" -e "s#@PORT@#$port#g" -e "s#@PARSENTRY_ALLOWED_HOSTS@#$(esc "${PARSENTRY_ALLOWED_HOSTS:-}")#g" \
+    -e "s#@PATH@#$(esc "$path")#g" \
     "$tmpl" > "$out"
   plutil -lint "$out" >/dev/null
   launchctl bootstrap "$domain" "$out"

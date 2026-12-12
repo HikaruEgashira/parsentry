@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createServer, crossScan } from "../src/server";
+import { createServer, configFromEnv, crossScan } from "../src/server";
 
 const root = resolve(import.meta.dir, "../..");
 const bin = process.env.PARSENTRY_BIN ?? join(root, "target/debug/parsentry");
@@ -192,6 +192,24 @@ test("rejects option-like inputs, CSRF and DNS rebinding", async () => {
   expect((await post({ inputs: ["a/b"] }, { "content-type": "application/json" })).status).toBe(403);
   expect((await post({ inputs: ["a/b"] }, { ...H, "content-type": "text/plain" })).status).toBe(415);
   expect((await fetch(`${base}/api/scans`, { headers: { host: "evil.example" } })).status).toBe(403);
+});
+
+test("accepts declared non-loopback hosts and keeps refusing others", async () => {
+  const srv2 = createServer({ host: "127.0.0.1", port: 0, home, bin, allowedHosts: ["studio.tailnet.ts.net"] });
+  const base2 = srv2.server.url.href.replace(/\/$/, "");
+  try {
+    expect((await fetch(`${base2}/api/scans`, { headers: { host: "studio.tailnet.ts.net:8766" } })).status).toBe(200);
+    expect((await fetch(`${base2}/api/scans`, { headers: { host: "evil.example" } })).status).toBe(403);
+  } finally {
+    srv2.server.stop(true);
+    srv2.close();
+  }
+});
+
+test("configFromEnv parses PARSENTRY_ALLOWED_HOSTS", () => {
+  const cfg = configFromEnv({ PARSENTRY_ALLOWED_HOSTS: " Studio.Tailnet.ts.net , ,web.example " });
+  expect(cfg.allowedHosts).toEqual(["studio.tailnet.ts.net", "web.example"]);
+  expect(configFromEnv({}).allowedHosts).toEqual([]);
 });
 
 test("refuses a non-loopback bind", () => {
