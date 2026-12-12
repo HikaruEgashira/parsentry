@@ -592,6 +592,44 @@ fn hand_written_model_is_checked_without_an_agent() {
         && f["requirements"][0] == "CC-02.01"
         && f["title"].as_str().unwrap().contains("storage-kms")));
 
+    let model_path = edited.join("threat-model.json");
+    let mut definition: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&model_path).unwrap()).unwrap();
+    let trace = definition["traceability"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|trace| trace["requirement"] == "CC-02.02")
+        .unwrap();
+    trace["checks"] = serde_json::json!([{"id":"access-review","kind":"snapshot","file":"facts.json","pointer":"/approved","equals":true,"max_age":"1h"}]);
+    std::fs::write(model_path, definition.to_string()).unwrap();
+    let observed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    for (approved, expected) in [
+        (Some(true), "Passed"),
+        (Some(false), "Failed"),
+        (None, "Needs Review"),
+    ] {
+        let facts = serde_json::json!({"observed_at":observed,"approved":approved});
+        std::fs::write(edited.join("facts.json"), facts.to_string()).unwrap();
+        let out = scan(&edited);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let evaluation: Vec<serde_json::Value> =
+            serde_json::from_str(&read("evaluation.json")).unwrap();
+        let review = evaluation
+            .iter()
+            .find(|entry| entry["requirement"] == "CC-02.02")
+            .unwrap();
+        assert_eq!(review["result"], expected);
+        assert!(read("evaluation-log.yaml").contains("facts.json sha256:"));
+    }
+
     // An invalid model is refused with every problem, not sent to an agent.
     std::fs::write(
         edited.join("threat-model.json"),
