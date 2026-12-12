@@ -8,10 +8,10 @@
 //! * `run`      — the latest completed GitHub Actions run of a workflow (through `gh`), which must
 //!   have succeeded (within `max_age`, when given), optionally with an unexpired artifact and a JSON
 //!   field in an artifact that must hold one of the passing values.
+//! * `snapshot` — a fresh, local JSON observation compared with a scalar.
 //! * `external` — evidence kept elsewhere; the requirement needs review.
 //!
-//! Anything short of a pass — a failure, a stale or missing run, missing evidence, a tool that
-//! cannot run — fails the check. Parsentry holds no credentials: commands inherit the environment.
+//! Missing snapshot observations require review. Commands inherit the environment.
 
 use crate::model::ThreatModel;
 use anyhow::{Context, Result, bail};
@@ -68,6 +68,12 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         if_no_token: Option<IfNoToken>,
     },
+    Snapshot {
+        file: String,
+        pointer: String,
+        equals: serde_json::Value,
+        max_age: String,
+    },
     External,
 }
 
@@ -96,6 +102,7 @@ impl Kind {
             Kind::Script { .. } => "script",
             Kind::Tftest { .. } => "tftest",
             Kind::Run { .. } => "run",
+            Kind::Snapshot { .. } => "snapshot",
             Kind::External => "external",
         }
     }
@@ -210,6 +217,16 @@ pub fn validate(model: &ThreatModel) -> Vec<String> {
                         }
                     }
                 }
+                Kind::Snapshot {
+                    file,
+                    pointer,
+                    equals,
+                    max_age,
+                } => {
+                    if !valid_snapshot(file, pointer, equals, max_age) {
+                        e.push(format!("{at}: snapshot needs a local JSON filename, JSON pointer, scalar equals and positive max_age"));
+                    }
+                }
                 Kind::External => {
                     if c.description.trim().is_empty() {
                         e.push(format!(
@@ -248,7 +265,7 @@ pub fn parse_duration(s: &str) -> Option<Duration> {
         "w" => 7 * 86400,
         _ => return None,
     };
-    Some(Duration::from_secs(n * secs))
+    Some(Duration::from_secs(n.checked_mul(secs)?))
 }
 
 /// Seconds since the epoch of an RFC 3339 UTC time (`2026-12-07T01:02:03Z`, fraction and
@@ -385,12 +402,27 @@ pub fn gh_token_in_env() -> bool {
 }
 
 /// Run every check of the model.
-pub fn run_all(model: &ThreatModel, ctx: &Ctx, mut each: impl FnMut(&Outcome)) -> Vec<Outcome> {
+pub fn run_all(
+    model: &ThreatModel,
+    ctx: &Ctx,
+    cached: &[Outcome],
+    mut each: impl FnMut(&Outcome),
+) -> Vec<Outcome> {
     let mut out = Vec::new();
+    let previous: BTreeMap<_, _> = cached
+        .iter()
+        .map(|outcome| ((&outcome.requirement, &outcome.check), outcome))
+        .collect();
     // A check shared by several requirements (same id and definition) runs once.
     let mut done: BTreeMap<String, (Status, String, Option<String>)> = BTreeMap::new();
     for t in &model.traceability {
         for c in &t.checks {
+            if !matches!(c.kind, Kind::Snapshot { .. })
+                && let Some(&prior) = previous.get(&(&t.requirement, &c.id))
+            {
+                out.push(prior.clone());
+                continue;
+            }
             let (status, detail, evidence) = done
                 .entry(c.id.clone())
                 .or_insert_with(|| run_one(c, ctx))
@@ -419,8 +451,102 @@ fn verdict(status: &str) -> Status {
     }
 }
 
+fn valid_snapshot(file: &str, pointer: &str, equals: &serde_json::Value, max_age: &str) -> bool {
+    file.len() <= 255
+        && file.ends_with(".json")
+        && file
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        && pointer.starts_with('/')
+        && pointer.len() <= 512
+        && pointer
+            .split('~')
+            .skip(1)
+            .all(|part| part.starts_with(['0', '1']))
+        && !pointer.chars().any(char::is_control)
+        && (equals.is_boolean()
+            || equals.is_number()
+            || equals
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty() && text.len() <= 4096))
+        && parse_duration(max_age).is_some_and(|age| !age.is_zero())
+}
+
+fn snapshot(
+    ctx: &Ctx,
+    file: &str,
+    pointer: &str,
+    equals: &serde_json::Value,
+    max_age: &str,
+) -> (Status, String, Option<String>) {
+    use std::io::Read;
+    const LIMIT: u64 = 1024 * 1024;
+    if !valid_snapshot(file, pointer, equals, max_age) {
+        return (
+            Status::NeedsReview,
+            "invalid snapshot definition".into(),
+            None,
+        );
+    }
+    let path = ctx.base.join(file);
+    let mut bytes = Vec::new();
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() <= LIMIT)
+        || std::fs::File::open(path)
+            .and_then(|input| input.take(LIMIT + 1).read_to_end(&mut bytes))
+            .is_err()
+        || bytes.len() as u64 > LIMIT
+    {
+        return (
+            Status::NeedsReview,
+            "snapshot unavailable or oversized".into(),
+            Some(file.into()),
+        );
+    }
+    let source = format!("{file} sha256:{}", crate::input::sha256(&bytes));
+    let review = |reason: &str| {
+        (
+            Status::NeedsReview,
+            format!("{pointer}: {reason}"),
+            Some(source.clone()),
+        )
+    };
+    let Ok(data) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return review("invalid JSON");
+    };
+    let Some(observed) = data.get("observed_at").and_then(|value| value.as_u64()) else {
+        return review("missing or invalid observed_at");
+    };
+    let age = u64::try_from(ctx.now)
+        .ok()
+        .and_then(|now| now.checked_sub(observed));
+    if age.is_none_or(|seconds| seconds > parse_duration(max_age).unwrap().as_secs()) {
+        return review("stale or future observation");
+    }
+    let Some(actual) = data.pointer(pointer).filter(|value| !value.is_null()) else {
+        return review("missing observation");
+    };
+    if actual.is_boolean() != equals.is_boolean()
+        || actual.is_number() != equals.is_number()
+        || actual.is_string() != equals.is_string()
+    {
+        return review("invalid observation type");
+    }
+    let (status, result) = if actual == equals {
+        (Status::Passed, "matched")
+    } else {
+        (Status::Failed, "contradicted")
+    };
+    (
+        status,
+        format!("{pointer}: {result} at {observed}"),
+        Some(source),
+    )
+}
+
 fn run_one(c: &Check, ctx: &Ctx) -> (Status, String, Option<String>) {
-    if !matches!(c.kind, Kind::External)
+    if !matches!(c.kind, Kind::External | Kind::Snapshot { .. })
         && let Some((s, src)) = ctx.results.by_id.get(&c.id)
     {
         return (
@@ -430,6 +556,12 @@ fn run_one(c: &Check, ctx: &Ctx) -> (Status, String, Option<String>) {
         );
     }
     match &c.kind {
+        Kind::Snapshot {
+            file,
+            pointer,
+            equals,
+            max_age,
+        } => snapshot(ctx, file, pointer, equals, max_age),
         Kind::External => (
             Status::NeedsReview,
             format!("External evidence: {}", c.description),
@@ -816,8 +948,120 @@ mod tests {
                 at: "2026-12-07T00:00:00Z",
                 gh_token: true,
             },
+            &[],
             |_| {},
         )
+    }
+
+    #[test]
+    fn snapshot_refreshes_without_replaying_commands_or_accepting_ci_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("facts.json");
+        let check: Check = serde_json::from_str(r#"{"id":"approval","kind":"snapshot","file":"facts.json","pointer":"/gates/approved","equals":true,"max_age":"1m"}"#).unwrap();
+        let model = model(vec![check, script("once", "mkdir once")]);
+        assert!(validate(&model).is_empty());
+        let mut results = Results::default();
+        results
+            .by_id
+            .insert("approval".into(), ("pass".into(), "ci".into()));
+        let mut ctx = Ctx {
+            base: dir.path(),
+            now: 160,
+            at: "now",
+            results: &results,
+            gh_token: false,
+        };
+        let mut cached = run_all(&model, &ctx, &[], |_| {});
+        assert_eq!(cached[0].status, Status::NeedsReview);
+        for (data, expected) in [
+            (
+                r#"{"observed_at":100,"gates":{"approved":true}}"#,
+                Status::Passed,
+            ),
+            (
+                r#"{"observed_at":100,"gates":{"approved":false}}"#,
+                Status::Failed,
+            ),
+            (
+                r#"{"observed_at":100,"gates":{"approved":null}}"#,
+                Status::NeedsReview,
+            ),
+            (
+                r#"{"observed_at":100,"gates":{"approved":"true"}}"#,
+                Status::NeedsReview,
+            ),
+            (r#"{"observed_at":100}"#, Status::NeedsReview),
+            (
+                r#"{"observed_at":161,"gates":{"approved":true}}"#,
+                Status::NeedsReview,
+            ),
+            (r#"{"gates":{"approved":true}}"#, Status::NeedsReview),
+            ("{", Status::NeedsReview),
+        ] {
+            std::fs::write(&file, data).unwrap();
+            cached = run_all(&model, &ctx, &cached, |_| {});
+            assert_eq!(cached[0].status, expected);
+            assert_eq!(
+                cached[0].evidence,
+                Some(format!(
+                    "facts.json sha256:{}",
+                    crate::input::sha256(data.as_bytes())
+                ))
+            );
+            assert_eq!(cached[1].status, Status::Passed);
+        }
+        std::fs::write(&file, r#"{"observed_at":100,"gates":{"approved":true}}"#).unwrap();
+        cached = run_all(&model, &ctx, &cached, |_| {});
+        assert_eq!(cached[0].status, Status::Passed);
+        ctx.now += 1;
+        assert_eq!(
+            run_all(&model, &ctx, &cached, |_| {})[0].status,
+            Status::NeedsReview
+        );
+    }
+
+    #[test]
+    fn snapshot_limits_and_scalar_types() {
+        use serde_json::json;
+        for invalid in ["../a.json", "/a.json", "a/b.json", "cmd;true.json"] {
+            assert!(!valid_snapshot(invalid, "/value", &json!(1), "1h"));
+        }
+        for age in ["0s", "18446744073709551615w", "forever"] {
+            assert!(!valid_snapshot("a.json", "/value", &json!(1), age));
+        }
+        for value in [json!(null), json!([]), json!({}), json!("")] {
+            assert!(!valid_snapshot("a.json", "/value", &value, "1h"));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.json");
+        let results = Results::default();
+        let ctx = Ctx {
+            base: dir.path(),
+            now: 42,
+            at: "now",
+            results: &results,
+            gh_token: false,
+        };
+        std::fs::write(
+            &file,
+            r#"{"observed_at":42,"values":[0,"$(touch injected)"]}"#,
+        )
+        .unwrap();
+        for (pointer, expected) in [
+            ("/values/0", json!(0)),
+            ("/values/1", json!("$(touch injected)")),
+        ] {
+            assert_eq!(
+                snapshot(&ctx, "a.json", pointer, &expected, "1h").0,
+                Status::Passed
+            );
+        }
+        assert!(!dir.path().join("injected").exists());
+        std::fs::write(file, vec![b' '; 1024 * 1024 + 1]).unwrap();
+        assert_eq!(
+            snapshot(&ctx, "a.json", "/value", &json!(0), "1h").0,
+            Status::NeedsReview
+        );
     }
 
     #[test]
@@ -1177,7 +1421,7 @@ mod tests {
             at: "2026-12-07T00:00:00Z",
             gh_token: false,
         };
-        let o = run_all(&model(vec![rc(true)]), &ctx, |_| {});
+        let o = run_all(&model(vec![rc(true)]), &ctx, &[], |_| {});
         assert_eq!(o[0].status, Status::NotRun);
         assert!(o[0].detail.contains("no GH_TOKEN"));
         // A result handed in by CI still decides the check.
@@ -1187,7 +1431,7 @@ mod tests {
         };
         let ctx = Ctx { results: &r, ..ctx };
         assert_eq!(
-            run_all(&model(vec![rc(true)]), &ctx, |_| {})[0].status,
+            run_all(&model(vec![rc(true)]), &ctx, &[], |_| {})[0].status,
             Status::Passed
         );
     }

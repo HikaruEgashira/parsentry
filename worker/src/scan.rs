@@ -41,7 +41,7 @@ pub struct Scan {
     /// `--check-results`: CI results for deterministic checks (terraform test -json, or
     /// `{ "<check id>": "pass" | "fail" }`).
     pub check_results: Vec<PathBuf>,
-    /// Checks run once per process: later steps of the same run reuse `verify.json`.
+    /// Non-snapshot checks run once per process.
     pub verified: std::sync::atomic::AtomicBool,
     /// `--no-agent`: never stop for an agent. Phases that need one are skipped; the verdict
     /// comes from TLC and the deterministic checks alone (headless CI).
@@ -639,6 +639,7 @@ impl Scan {
             .collect();
         let evidence: std::collections::BTreeMap<String, String> = outcomes
             .iter()
+            .filter(|outcome| outcome.kind != "snapshot")
             .filter_map(|o| o.evidence.clone())
             .filter_map(|e| Some((e.clone(), input::sha256(&std::fs::read(&e).ok()?))))
             .collect();
@@ -753,7 +754,7 @@ impl Scan {
         Ok(m)
     }
 
-    /// Run the model's deterministic checks, once per process; `verify.json` keeps the result.
+    /// Refresh snapshots even when other checks have already run.
     fn verify(&self, model: &ThreatModel) -> Result<Vec<crate::verify::Outcome>> {
         use std::sync::atomic::Ordering;
         let path = self.p("verify.json");
@@ -766,12 +767,14 @@ impl Scan {
             parts.push(input::sha256(&std::fs::read(f)?));
         }
         let key = key_of(parts.into_iter());
-        if self.verified.load(Ordering::SeqCst)
+        let cached = if self.verified.load(Ordering::SeqCst)
             && let Some(v) = read(&path).and_then(|s| serde_json::from_str::<VerifyFile>(&s).ok())
             && v.key == key
         {
-            return Ok(v.outcomes);
-        }
+            v.outcomes
+        } else {
+            Vec::new()
+        };
         self.events
             .emit("phase", serde_json::json!({ "phase": "verify" }));
         let results = crate::verify::load_results(&self.check_results)?;
@@ -784,7 +787,7 @@ impl Scan {
             at: &now,
             gh_token: crate::verify::gh_token_in_env(),
         };
-        let outcomes = crate::verify::run_all(model, &ctx, |o| {
+        let outcomes = crate::verify::run_all(model, &ctx, &cached, |o| {
             self.events
                 .emit("verify", serde_json::to_value(o).unwrap_or_default());
         });
@@ -984,6 +987,12 @@ pub fn dir_key(dir: &Path) -> Result<String> {
     let mut parts = Vec::new();
     for e in walkdir::WalkDir::new(dir) {
         let e = e?;
+        if !e.file_type().is_dir() && !e.file_type().is_file() {
+            anyhow::bail!(
+                "model contains a symlink or special file: {}",
+                e.path().display()
+            );
+        }
         if e.file_type().is_file() {
             let rel = e
                 .path()
