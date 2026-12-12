@@ -629,6 +629,26 @@ fn warning() -> String {
 
 pub fn from_review(model: &ThreatModel, threat_id: &str, review: &Review) -> Vec<Finding> {
     let t = model.threats.iter().find(|t| t.id == threat_id);
+    if !matches!(review.verdict.as_str(), "conforms" | "deviates")
+        || (review.verdict == "deviates" && review.findings.is_empty())
+    {
+        return vec![Finding {
+            known: None,
+            id: fp(&[rules::CONFORMANCE, threat_id, "unknown"]),
+            rule: rules::CONFORMANCE.into(),
+            level: "warning".into(),
+            title: format!("Insufficient control evidence for {threat_id}"),
+            message: review.summary.clone(),
+            requirements: t.map(|t| t.requirements.clone()).unwrap_or_default(),
+            threats: vec![threat_id.to_string()],
+            spec: None,
+            trace: vec![],
+            location: None,
+            cwe: vec![],
+            assets: vec![],
+            ja: None,
+        }];
+    }
     review
         .findings
         .iter()
@@ -873,6 +893,21 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn unknown_control_evidence_cannot_pass() {
+        let model = model();
+        let review = Review {
+            verdict: "unknown".into(),
+            summary: "Policy not supplied".into(),
+            findings: vec![],
+        };
+        let findings = from_review(&model, "T1", &review);
+        assert_eq!(
+            evaluate(&model, &[], &findings, &[])[0].result,
+            "Needs Review"
+        );
     }
 
     fn run(expect: Expect, outcome: Outcome, violated: Option<&str>) -> ModelRun {

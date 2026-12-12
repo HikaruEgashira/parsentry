@@ -257,7 +257,7 @@ impl ThreatModel {
         let mut e = Vec::new();
         if !code.is_empty() && !self.specs.iter().any(|s| s.level == "implementation") {
             e.push(format!(
-                "the inputs contain code ({} artifacts, e.g. {}) but no spec has level \"implementation\": specify the code's attack surfaces and checks as a TLA+ module",
+                "the inputs contain code ({} artifacts, e.g. {}) but no spec has level \"implementation\": specify evidenced normal operations and controls as a TLA+ module",
                 code.len(),
                 code.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
             ));

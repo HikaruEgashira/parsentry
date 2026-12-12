@@ -162,7 +162,7 @@ pub fn evaluate(
 /// The catalog section of the model prompt.
 pub fn prompt_section(fws: &[Framework]) -> String {
     let mut s = String::from(
-        "\n## Frameworks\n\nMap every requirement onto the criteria below in its `mappings` (`<FRAMEWORK>:<criterion id>`, e.g. `SOC2:CC8.1`, `FedRAMP:CM`, `SLSA:Build-L2`). A requirement may map to several frameworks. Where the inputs leave a criterion unaddressed but the system clearly needs it, add a requirement derived from the system's evident intent and map it, so the gap is evaluated instead of silently skipped.\n",
+        "\n## Frameworks\n\nMap documented requirements only to supported criteria in `mappings` (`<FRAMEWORK>:<criterion id>`, e.g. `SOC2:CC8.1`). Leave unsupported criteria unmapped. Do not infer requirements from presumed intent.\n",
     );
     for f in fws {
         s.push_str(&format!("\n### {} — {} ({})\n", f.id, f.title, f.version));
