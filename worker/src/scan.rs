@@ -117,7 +117,7 @@ impl Scan {
         let corpus = self.ingest()?;
         // Input ControlCatalogs must conform to Gemara's #ControlCatalog.
         let catalogs = self.catalogs(&corpus)?;
-        let corpus_key = key_of(corpus.iter().map(|a| format!("{} {}", a.id, a.sha256)));
+        let corpus_key = audit_key(corpus.iter().map(|a| format!("{} {}", a.id, a.sha256)));
 
         let (inventory, model) = if let Some(src) = &self.fixed_model {
             (None, self.fixed(src)?)
@@ -184,6 +184,9 @@ impl Scan {
             // ---- model -------------------------------------------------------
             let model_path = self.model_dir().join("threat-model.json");
             let accepted = read(&self.p("model.key"));
+            let pending = read(&self.p("model.pending_key"));
+            let current =
+                accepted.as_deref() == Some(&corpus_key) || pending.as_deref() == Some(&corpus_key);
             if accepted.is_some()
                 && accepted.as_deref() != Some(&corpus_key)
                 && read(&self.p("model.pending_key")).as_deref() != Some(&corpus_key)
@@ -198,6 +201,10 @@ impl Scan {
                 if self.p("findings.json").is_file() {
                     std::fs::copy(self.p("findings.json"), prev.join("findings.json"))?;
                 }
+            }
+            if !current && !self.no_agent && model_path.is_file() {
+                let backup = self.p(&format!("superseded-{}.json", dir_key(&self.model_dir())?));
+                std::fs::rename(&model_path, backup)?;
             }
             let loaded = model_path.is_file().then(|| ThreatModel::load(&model_path));
             let errors: Vec<String> = match &loaded {
@@ -223,12 +230,7 @@ impl Scan {
                 }
             };
             let model = match loaded {
-                Some(Ok(m))
-                    if errors.is_empty()
-                        && (accepted.as_deref() == Some(&corpus_key)
-                            || read(&self.p("model.pending_key")).as_deref()
-                                == Some(&corpus_key)) =>
-                {
+                Some(Ok(m)) if errors.is_empty() && current => {
                     std::fs::write(self.p("model.key"), &corpus_key)?;
                     m
                 }
@@ -374,7 +376,7 @@ impl Scan {
             }
             let dir = self.p(&format!("conformance/{}", sanitize(&t.id)));
             std::fs::create_dir_all(&dir)?;
-            let k = key_of(
+            let k = audit_key(
                 std::iter::once(serde_json::to_string(t)?).chain(
                     paths
                         .iter()
@@ -422,7 +424,7 @@ impl Scan {
                     .iter()
                     .filter_map(|(a, _)| a.location.as_ref().map(|l| l.artifact.as_str()))
                     .collect();
-                let k = key_of(
+                let k = audit_key(
                     std::iter::once(serde_json::to_string(
                         &items
                             .iter()
@@ -997,6 +999,10 @@ pub fn dir_key(dir: &Path) -> Result<String> {
     Ok(key_of(parts.into_iter()))
 }
 
+fn audit_key(parts: impl Iterator<Item = String>) -> String {
+    key_of(std::iter::once("owner-control-audit-v1".to_owned()).chain(parts))
+}
+
 pub fn key_of(parts: impl Iterator<Item = String>) -> String {
     let mut v: Vec<String> = parts.collect();
     v.sort();
@@ -1106,6 +1112,13 @@ pub fn now_rfc3339() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_keys_exclude_legacy_results() {
+        let parts = || std::iter::once("same input".to_owned());
+        assert_ne!(audit_key(parts()), key_of(parts()));
+        assert_eq!(audit_key(parts()), audit_key(parts()));
+    }
 
     #[test]
     fn sanitize_ids() {

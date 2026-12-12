@@ -1,13 +1,9 @@
 ---
 name: parsentry
 description: >
-  Use this skill when the user wants a threat model or a security / governance
-  assessment of a system from its controls, specifications, design documents,
-  infrastructure, pipelines or code. Parsentry has you write the threat model
-  as a TLA+ specification, model-checks every requirement with TLC, and reports
-  design risks with counterexample traces. Triggers: threat model, security
-  design review, controls assessment, SOC 2 / ISO evidence, formal verification
-  of a design, "parsentry", 脅威モデリング, 統制評価, 仕様のリスク.
+  Audit documented controls for the system owner using supplied evidence only.
+  Parsentry compares requirements with ordinary operations in TLA+ and source artifacts.
+  Triggers: control assessment, SOC 2 / ISO evidence, parsentry, 統制評価.
 compatibility: Requires parsentry CLI (cargo install parsentry), Java 11+, and git.
 metadata:
   author: HikaruEgashira
@@ -60,12 +56,11 @@ the work directory other than the ones a prompt tells you to write.
   ORM models, migrations and IaC resources rather than reading files one by one.
 - **model** — Write `threat-model.json` and the TLA+ modules and configs. If the prompt lists
   problems with the current model, fix every one in a single pass.
-  - Model the design the inputs describe, including the paths they mention in passing
-    (hotfixes, manual overrides, break-glass access, drift remediation).
-  - Model each guard as a CONSTANT, set the `expect: pass` config to the values the
-    implementation actually uses, and add one sanity model per guard that TLC must refute.
-  - **Never weaken a property, remove it from a config, or change constants away from the
-    implementation to make TLC pass.** A violation is the result the user needs.
+  - Use only documented requirements and normal operations. Do not search for vulnerabilities,
+    construct attack paths, supply hostile inputs, probe systems or remove controls.
+  - Preserve actual settings and properties. Optional sanity checks negate only a normal
+    milestone with unchanged controls. `threats` is the legacy key for control reviews.
+  - Cite artifacts and lines. Mark insufficient evidence unknown, never pass or fail by inference.
 - **fix** — Only syntax, undefined symbols, unbounded state spaces and mismatched constants.
   The same "never weaken" rule applies.
 - **conformance** — The output lists one prompt file per threat and one per service of the
@@ -86,8 +81,7 @@ People follow a scan live on the web screen. Every prompt the scan writes ends w
 - `parsentry broadcast --scan <workdir> --kind intent|fact|decision|hint|question "<one line>"`
   when you decide what to examine next, establish a fact (cite `file:line`), reach a verdict,
   or leave a lead.
-- When you find something new to explore (an entry point, a trust boundary, a guard, a data
-  flow, a suspected deviation), add it as a node:
+- When you record control evidence or an unresolved question, add it as a node:
   `parsentry path add --scan <workdir> --id <short-id> --kind intent|fact|finding|hint --label "…" [--from <node>] [--rel spawns|yields|proves|derived_from]`.
   Settle it later by adding the same id with `--state confirmed|dismissed`;
   `parsentry path show --scan <workdir>` lists the ids so far. The scan adds a node per phase
@@ -103,8 +97,7 @@ When `PARSENTRY_SCAN_COMPLETE` appears, read `report.md` from the printed work d
 tell the user:
 
 1. The evaluation (Passed / Failed / Needs Review / Not Run counts).
-2. Each Failed requirement: the violated property and its counterexample in one sentence
-   (the steps that lead to the violation), and whether conformance confirmed it in code.
+2. Each Failed requirement: expected versus observed behavior and supporting evidence.
 3. Non-conformances with `artifact:line`, and the assets that fail — especially those handling
    personal data — with the requirement each one violates.
 4. What evidence is missing (Needs Review), so the user knows what to provide next.

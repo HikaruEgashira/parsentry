@@ -315,7 +315,18 @@ fn skill_mode_prints_the_model_prompt() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(s.contains("spec-driven threat model"));
+    assert!(s.contains("evidence-only control audit"));
+    assert!(s.contains("normal reachability sanity check"));
+    assert!(s.contains("unknown for insufficient evidence"));
+    assert!(s.contains("NoCompletedJob"));
+    for stale in [
+        "Unguarded.cfg",
+        "attack path in one paragraph",
+        "includes malicious values",
+        "remove one guard",
+    ] {
+        assert!(!s.contains(stale));
+    }
     assert!(s.contains("release-pipeline/docs/controls.md"));
     assert!(s.contains("parsentry scan --workdir"));
 }
