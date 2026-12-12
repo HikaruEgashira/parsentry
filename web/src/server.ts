@@ -17,6 +17,8 @@ export interface Config {
   socket?: string;
   home: string;
   bin: string;
+  /** Hostnames beyond loopback that count as local (e.g. a tailscale serve front-end). */
+  allowedHosts?: string[];
 }
 
 function defaultHome(env: NodeJS.ProcessEnv) {
@@ -34,6 +36,10 @@ export function configFromEnv(env = process.env): Config {
     socket: env.PARSENTRY_SOCKET || undefined,
     home: defaultHome(env),
     bin: env.PARSENTRY_BIN ?? "parsentry",
+    allowedHosts: (env.PARSENTRY_ALLOWED_HOSTS ?? "")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
   };
 }
 
@@ -199,7 +205,8 @@ export function createServer(cfg: Config) {
 
   const authorized = (req: Request) => {
     const host = (req.headers.get("host") ?? "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
-    if (!LOOPBACK.has(host)) return false; // DNS rebinding
+    // DNS rebinding: only loopback plus hosts this deployment declared local (PARSENTRY_ALLOWED_HOSTS).
+    if (!LOOPBACK.has(host) && !(cfg.allowedHosts ?? []).includes(host)) return false;
     // Browsers cannot send a custom header cross-origin without a preflight we never grant.
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers.get("x-parsentry") !== "1") return false;
     return true;

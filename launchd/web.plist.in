@@ -14,6 +14,8 @@
 		<string>@PARSENTRY_HOME@</string>
 		<key>PARSENTRY_PORT</key>
 		<string>@PORT@</string>
+		<key>PARSENTRY_ALLOWED_HOSTS</key>
+		<string>@PARSENTRY_ALLOWED_HOSTS@</string>
 		<key>NODE_ENV</key>
 		<string>production</string>
 	</dict>
