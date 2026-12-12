@@ -30,6 +30,10 @@ https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKI
   <img src="docs/images/concept.svg" alt="How parsentry relates promises, the system and its findings">
 </picture>
 
+## 運用証跡の収集
+
+[独立したコレクター](collector/README.md) は、Bearer 認証した観測データを非公開の R2 または S3 に保存します。収集時には合否を判定しません。別の読み取り権限で取得した `payload` をモデルの `facts.json` に保存し、`snapshot` の `pointer` に `/facts/gate_before_action` などを指定します。観測時刻 `observed_at` を更新せずに `parsentry scan --model controls --no-agent` で再評価します。
+
 ## 考え方
 
 - 約束を性質にする

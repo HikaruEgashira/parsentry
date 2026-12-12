@@ -1,0 +1,76 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  TokenSecretArn:
+    Type: String
+Resources:
+  Evidence:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+  Writer:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AppendEvidence
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${Evidence.Arn}/evidence/v1/*'
+                Condition:
+                  StringEquals:
+                    s3:if-none-match: '*'
+  Collector:
+    Type: AWS::Lambda::Function
+    Properties:
+      Code: ./src
+      Runtime: nodejs22.x
+      Handler: lambda.handler
+      Role: !GetAtt Writer.Arn
+      Timeout: 15
+      Environment:
+        Variables:
+          EVIDENCE_BUCKET: !Ref Evidence
+          COLLECTOR_TOKEN: !Sub '{{resolve:secretsmanager:${TokenSecretArn}:SecretString}}'
+  Endpoint:
+    Type: AWS::Lambda::Url
+    Properties:
+      AuthType: NONE
+      TargetFunctionArn: !GetAtt Collector.Arn
+  InvokeUrl:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Collector
+      Principal: '*'
+      Action: lambda:InvokeFunctionUrl
+      FunctionUrlAuthType: NONE
+  InvokeViaUrlOnly:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Collector
+      Principal: '*'
+      Action: lambda:InvokeFunction
+      InvokedViaFunctionUrl: true
+Outputs:
+  EndpointUrl:
+    Value: !GetAtt Endpoint.FunctionUrl
+  BucketName:
+    Value: !Ref Evidence

@@ -32,6 +32,8 @@ https://github.com/HikaruEgashira/parsentry/blob/main/skills/setup-parsentry/SKI
 
 ## Rechecking operational evidence
 
+The optional [standalone collector](collector/README.md) stores authenticated snapshots in private R2 or S3. It does not evaluate controls. For its flat facts, use the import procedure there and a pointer such as `/facts/gate_before_action` instead of the nested example below.
+
 In a trusted `--model` directory, add a check to a requirement's `traceability[].checks`:
 
 ```json

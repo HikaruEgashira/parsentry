@@ -1,0 +1,81 @@
+name: Evidence collector
+on:
+  pull_request:
+    paths: ['collector/**', '.github/workflows/collector.yml']
+  push:
+    branches: [main]
+    paths: ['collector/**', '.github/workflows/collector.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: {node-version: '22', package-manager-cache: false}
+      - name: Install CUE for Gemara validation
+        run: |
+          curl -fsSL --proto =https -o "$RUNNER_TEMP/cue.tgz" https://github.com/cue-lang/cue/releases/download/v0.17.1/cue_v0.17.1_linux_amd64.tar.gz
+          echo "a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369  $RUNNER_TEMP/cue.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cue.tgz" -C "$RUNNER_TEMP" cue
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: node --test collector/test/*.test.mjs
+      - run: npx --yes wrangler@4.100.0 deploy --dry-run
+        working-directory: collector
+      - run: pipx run --spec cfn-lint==1.63.0 cfn-lint collector/template.yaml --ignore-checks W3002
+
+  cloudflare:
+    needs: test
+    if: github.event_name == 'push' && vars.COLLECTOR_CLOUDFLARE == 'true'
+    environment: collector-cloudflare
+    concurrency: collector-cloudflare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: {node-version: '22', package-manager-cache: false}
+      - working-directory: collector
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}"
+          test "${#COLLECTOR_TOKEN}" -ge 32
+          token_file=$(mktemp --suffix=.json)
+          trap 'rm -f "$token_file"' EXIT
+          jq -n '{COLLECTOR_TOKEN: env.COLLECTOR_TOKEN}' > "$token_file"
+          unset COLLECTOR_TOKEN
+          npx --yes wrangler@4.100.0 deploy --secrets-file "$token_file"
+
+  aws:
+    needs: test
+    if: github.event_name == 'push' && vars.COLLECTOR_AWS == 'true'
+    environment: collector-aws
+    concurrency: collector-aws
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - working-directory: collector
+        env:
+          ARTIFACT_BUCKET: ${{ vars.AWS_ARTIFACT_BUCKET }}
+          TOKEN_ARN: ${{ vars.COLLECTOR_TOKEN_ARN }}
+        run: |
+          aws cloudformation package --template-file template.yaml \
+            --s3-bucket "${ARTIFACT_BUCKET:?}" --output-template-file packaged.yaml
+          aws cloudformation deploy --template-file packaged.yaml \
+            --stack-name parsentry-collector --capabilities CAPABILITY_IAM \
+            --parameter-overrides TokenSecretArn="${TOKEN_ARN:?}" --no-fail-on-empty-changeset
