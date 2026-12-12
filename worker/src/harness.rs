@@ -501,7 +501,7 @@ impl Pool<'_> {
                 tail.push_str(&l);
                 tail.push('\n');
                 if tail.len() > 8000 {
-                    tail.drain(..tail.len() - 4000);
+                    tail.drain(..tail.ceil_char_boundary(tail.len() - 4000));
                 }
             }
             (tail, refused)
@@ -576,13 +576,13 @@ impl Pool<'_> {
         }
         let err_text = (!ok).then(|| {
             let tail = parser.last_error.clone().unwrap_or_else(|| {
-                stderr_tail
-                    .trim()
-                    .lines()
-                    .rev()
-                    .take(5)
-                    .collect::<Vec<_>>()
-                    .join(" | ")
+                startup_error(
+                    &stderr_tail,
+                    agent == sandbox::Agent::Codex
+                        && sandbox::codex_home(&sb.home)
+                            .join("installation_id")
+                            .is_symlink(),
+                )
             });
             format!("{} exited {:?}: {}", p.name, code, tail)
         });
@@ -627,6 +627,33 @@ impl Pool<'_> {
             Some(e) => Attempt::Failed(e),
         }
     }
+}
+
+fn startup_error(stderr: &str, linked_id: bool) -> String {
+    let aqua_warning =
+        |line: &str| line.contains("aqua") && line.contains("update the last used datetime");
+    let mut lines = stderr
+        .trim()
+        .lines()
+        .rev()
+        .filter(|line| !aqua_warning(line))
+        .take(5)
+        .collect::<Vec<_>>();
+    lines.reverse();
+    let mut error = lines.join(" | ");
+    if linked_id
+        && error.contains("failed to initialize in-process app-server client")
+        && error.contains("Operation not permitted")
+    {
+        error.push_str("; CODEX_HOME/installation_id is a symlink; use a Codex home with a local installation_id and the same trust policy (srt restricts writes outside it)");
+    }
+    if stderr.lines().any(aqua_warning) {
+        if !error.is_empty() {
+            error.push_str(" | ");
+        }
+        error.push_str("auxiliary warning: aqua could not update its last-used timestamp");
+    }
+    error
 }
 
 /// A honeytoken trip of one run: where the decoy was, and the process group to kill.
@@ -938,6 +965,20 @@ pub fn shell_words(s: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_codex_startup_from_aqua_warnings() {
+        let fatal = "Error: failed to initialize in-process app-server client: Operation not permitted (os error 1)";
+        let warning = "WRN update the last used datetime program=aqua\n";
+        let stderr = format!("{warning}{fatal}\n{}", warning.repeat(6));
+        let error = startup_error(&stderr, true);
+        assert!(error.starts_with(fatal));
+        assert!(error.contains("installation_id"));
+        assert_eq!(error.matches("auxiliary warning").count(), 1);
+        assert!(!startup_error(&stderr, false).contains("installation_id"));
+        let trust = "Not inside a trusted directory";
+        assert_eq!(startup_error(trust, true), trust);
+    }
 
     #[test]
     fn harness_config_has_a_language() {

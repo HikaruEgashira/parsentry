@@ -229,6 +229,12 @@ const CLAUDE_CONFIG: &[&str] = &[
 ];
 const CODEX_CONFIG: &[&str] = &[".codex/config.toml", ".codex/AGENTS.md", ".codex/rules"];
 
+pub fn codex_home(home: &Path) -> PathBuf {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".codex"))
+}
+
 /// The filesystem and network policy of one run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Policy {
@@ -310,11 +316,7 @@ impl Sandbox {
                 deny_write.extend(CLAUDE_CONFIG.iter().map(|r| home.join(r)));
             }
             Agent::Codex => {
-                allow_write.push(
-                    std::env::var_os("CODEX_HOME")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| home.join(".codex")),
-                );
+                allow_write.push(codex_home(home));
                 deny_write.extend(CODEX_CONFIG.iter().map(|r| home.join(r)));
             }
             Agent::Other => {}
