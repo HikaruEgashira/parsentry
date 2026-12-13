@@ -315,9 +315,9 @@ fn skill_mode_prints_the_model_prompt() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(s.contains("evidence-only control audit"));
-    assert!(s.contains("normal reachability sanity check"));
-    assert!(s.contains("unknown for insufficient evidence"));
+    assert!(s.contains("requirements and system model"));
+    assert!(s.contains("W ∧ S ⊢ R"));
+    assert!(s.contains("replaced by TRUE"));
     assert!(s.contains("NoCompletedJob"));
     for stale in [
         "Unguarded.cfg",
@@ -453,6 +453,63 @@ fn privacy_policy_is_evaluated_per_asset() {
             .iter()
             .any(|f| f["rule"] == "asset/violation" && f["assets"][0] == "access-logs")
     );
+}
+
+#[test]
+fn controls_and_assumptions_are_mutation_tested_against_their_intent() {
+    if !tlc_available() {
+        if std::env::var("CI").is_ok() {
+            panic!("TLC must be available in CI");
+        }
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let fx = root().join("tests/fixtures/intent-model");
+    let out = bin()
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg("--model")
+        .arg(fx.join("model"))
+        .arg(fx.join("requirements.md"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let read = |f: &str| std::fs::read_to_string(work.path().join(f)).unwrap();
+    let check: serde_json::Value = serde_json::from_str(&read("check.json")).unwrap();
+    assert_eq!(check["mutations"].as_array().unwrap().len(), 2, "{check}");
+    let findings: Vec<serde_json::Value> = serde_json::from_str(&read("findings.json")).unwrap();
+    let has = |rule: &str, v: &str| {
+        findings.iter().any(|f| {
+            f["rule"] == rule
+                && (f["spec"]["property"] == v || f["title"].as_str().unwrap_or("").contains(v))
+        })
+    };
+    // Removing OnlyTrusted lets untrusted input run: R1's property depends on the control.
+    assert!(!has(
+        "intent/property-independent-of-controls",
+        "NoUntrustedRun"
+    ));
+    assert!(!has("intent/control-not-needed", "OnlyTrusted"));
+    // RunRecorded holds whatever the controls are, and Logged constrains nothing.
+    assert!(
+        has("intent/property-independent-of-controls", "RunRecorded"),
+        "{findings:?}"
+    );
+    assert!(has("intent/control-not-needed", "Logged"), "{findings:?}");
+    let eval: Vec<serde_json::Value> = serde_json::from_str(&read("evaluation.json")).unwrap();
+    let res = |id: &str| {
+        eval.iter().find(|e| e["requirement"] == id).unwrap()["result"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(res("R1"), "Passed");
+    assert_eq!(res("R2"), "Needs Review");
 }
 
 #[test]

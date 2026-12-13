@@ -13,10 +13,13 @@ Init == registered = {} /\ deleted = {} /\ reads = {}
 
 Signup(u) == u \notin registered /\ registered' = registered \cup {u} /\ UNCHANGED <<deleted, reads>>
 
+\* The owner check get_user would need (absent: ReadRequiresOwner = FALSE).
+ReadGate(c, u) == ReadRequiresOwner => c = u
+
 \* GET /users/<id>: caller c reads profile u.
 GetUser(c, u) ==
     /\ u \in registered
-    /\ ReadRequiresOwner => c = u
+    /\ ReadGate(c, u)
     /\ reads' = reads \cup {<<c, u>>}
     /\ UNCHANGED <<registered, deleted>>
 

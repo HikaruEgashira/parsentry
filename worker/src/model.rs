@@ -85,6 +85,9 @@ pub struct Requirement {
     /// Japanese rendering of the text (`ja.text`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ja: Option<Ja>,
+    /// Why the requirement exists (see `system`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<crate::system::Intent>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -132,6 +135,10 @@ pub struct Spec {
     #[serde(default)]
     pub sources: Vec<String>,
     pub models: Vec<ModelCheck>,
+    /// The module as a system model: machine and environment actions, controls and
+    /// assumptions (see `system`). Its controls and assumptions are mutation-tested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<crate::system::SystemModel>,
     /// Violations the implementation is known to have (hand-written models): a mark for the
     /// whole spec, or one per property. A known violation is still a finding and still fails
     /// its requirement, but `--fail-on-error` does not stop on it until its `until` passes.
@@ -490,6 +497,7 @@ mod tests {
                     expect: Expect::Violation,
                     ..Default::default()
                 }],
+                system: None,
                 known: Some(KnownSpec::All(KnownMark::Dated {
                     reference: " ".into(),
                     until: Some("2026-13-01".into()),
