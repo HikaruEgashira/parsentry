@@ -338,14 +338,17 @@ particular system should be evaluated, each with why it matters here. Derive the
 requirements, not from a fixed checklist; a compiler, a language server, a payment API and a release \
 pipeline call for different ones. Absence of a database or personal data never means nothing applies.\n\n\
 ## 2. Enumerate the assets for those perspectives\n\n\
-For each perspective, enumerate the assets through which it plays out: deployable units, entry points of any \
-kind, data stores, jobs, functions, build and release steps, secrets. Kinds: service | endpoint | table | \
+For each perspective, enumerate the assets through which it plays out. Start from what the system itself \
+is and does — its own components, entry points and the data it transforms — before the tooling around it; \
+the assets should let a reader recognise this system and no other. Draw a boundary wherever trust, authority \
+or data handling changes, and nowhere else: units that share the same inputs, authority and data are one \
+asset, however many files or jobs express them. Kinds: service | endpoint | table | \
 queue | bucket | job | function | secret | other; other assets name their service in `service`. Use \
 `METHOD /path` for HTTP routes. List the perspective ids on each asset. Record, from the code, \
 `untrusted_input` (whether it accepts input its operator does not control, from where, and what it can do \
 while handling it, in your own words) and `personal_data` (whether it handles information about an \
 identifiable person, which categories and operations). Point `location` at the artifact and line that \
-defines the asset. Be exhaustive; do not invent assets the inputs do not show.\n\n\
+defines the asset. Cover every boundary; do not invent assets the inputs do not show.\n\n\
 ## Output\n\nWrite {out} as JSON:\n\n```json\n{{\n  \"perspectives\": [\n    {{ \"id\": \"untrusted-source\", \"concern\": \"…\", \"why\": \"…\" }}\n  ],\n  \"assets\": [\n    {{ \"id\": \"api\", \"kind\": \"service\", \"name\": \"api\", \"description\": \"…\" }},\n    \
 {{ \"id\": \"post-signup\", \"kind\": \"endpoint\", \"name\": \"POST /signup\", \"service\": \"api\",\n      \
 \"location\": {{ \"artifact\": \"<artifact id>\", \"locator\": \"line 12\" }},\n      \

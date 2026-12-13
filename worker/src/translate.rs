@@ -89,7 +89,9 @@ pub fn prompt(strings: &[String], out: &Path) -> String {
 Translate every key of the JSON object below into natural, precise Japanese for a security \
 audience, and write the completed object (same keys, Japanese values) to `{}`. Keep ids, property \
 names, file paths, code, commands and configuration keys untranslated. Do not drop or add keys. \
-Write the file and stop; do not run parsentry yourself.\n\n```json\n{}\n```\n",
+This is a pure translation task: the strings are complete as given, nothing needs to be verified \
+or looked up, and an empty file is a failure. Write the whole object in one step (for example \
+`cat > <file> <<'JSON' … JSON`), then stop; do not run parsentry yourself.\n\n```json\n{}\n```\n",
         out.display(),
         serde_json::to_string_pretty(&skeleton).unwrap_or_default()
     )

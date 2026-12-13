@@ -559,8 +559,8 @@ impl Scan {
                 }
                 std::fs::write(&tr_path, serde_json::to_string_pretty(&tr)?)?;
             } else {
-                let text = crate::translate::prompt(&need, &self.p("translate.result.json"))
-                    + &self.extra();
+                // No scan context: evidence and broadcast rules made agents refuse to translate.
+                let text = crate::translate::prompt(&need, &self.p("translate.result.json"));
                 std::fs::write(&pf, &text)?;
                 std::fs::write(self.p("translate.key"), &k)?;
                 let _ = std::fs::remove_file(self.p("translate.result.json"));
