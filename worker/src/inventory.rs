@@ -11,7 +11,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Inventory {
+    /// The concerns this system is evaluated under, derived from the system
+    /// itself before any asset is listed.
+    #[serde(default)]
+    pub perspectives: Vec<Perspective>,
     pub assets: Vec<Asset>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Perspective {
+    pub id: String,
+    pub concern: String,
+    #[serde(default)]
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -33,6 +45,9 @@ pub struct Asset {
     /// personal data but are reached through exactly this.
     #[serde(default)]
     pub untrusted_input: UntrustedInput,
+    /// Perspective ids this asset was enumerated for.
+    #[serde(default)]
+    pub perspectives: Vec<String>,
     #[serde(default)]
     pub description: String,
 }
@@ -69,6 +84,10 @@ impl Inventory {
         if self.assets.is_empty() {
             e.push("inventory has no assets: enumerate the services, endpoints and data stores in the code".into());
         }
+        if self.perspectives.is_empty() {
+            e.push("inventory has no perspectives: first describe what the system is and the concerns it should be evaluated under".into());
+        }
+        let pids: BTreeSet<&str> = self.perspectives.iter().map(|p| p.id.as_str()).collect();
         let ids: BTreeSet<&str> = self.assets.iter().map(|a| a.id.as_str()).collect();
         if ids.len() != self.assets.len() {
             e.push("asset ids must be unique".into());
@@ -97,6 +116,14 @@ impl Inventory {
                     "asset {}: handles personal data but lists no categories",
                     a.id
                 ));
+            }
+            for p in &a.perspectives {
+                if !pids.contains(p.as_str()) {
+                    e.push(format!(
+                        "asset {}: perspective {p} is not listed in perspectives",
+                        a.id
+                    ));
+                }
             }
             if a.untrusted_input.handles && a.untrusted_input.sources.is_empty() {
                 e.push(format!(
@@ -209,6 +236,11 @@ mod tests {
     #[test]
     fn validates_and_groups() {
         let inv = Inventory {
+            perspectives: vec![Perspective {
+                id: "p".into(),
+                concern: "c".into(),
+                why: String::new(),
+            }],
             assets: vec![
                 asset("svc", "service", None, false),
                 asset("users", "table", Some("svc"), true),
@@ -220,10 +252,15 @@ mod tests {
         assert_eq!(g["svc"].len(), 2);
         assert_eq!(g["unassigned-queue"].len(), 1);
         let bad = Inventory {
+            perspectives: vec![],
             assets: vec![asset("t", "tabel", Some("nope"), false)],
         };
         let e = bad.validate().join("\n");
-        assert!(e.contains("kind must be") && e.contains("not a service"));
+        assert!(
+            e.contains("kind must be")
+                && e.contains("not a service")
+                && e.contains("no perspectives")
+        );
     }
 
     #[test]
@@ -273,7 +310,14 @@ mod tests {
         };
         assert_eq!(ids(&cli), vec!["P2", "P4"]);
         cli.untrusted_input.sources.clear();
-        let e = Inventory { assets: vec![cli] }.validate().join("\n");
+        cli.perspectives = vec!["nope".into()];
+        let e = Inventory {
+            perspectives: vec![],
+            assets: vec![cli],
+        }
+        .validate()
+        .join("\n");
+        assert!(e.contains("perspective nope is not listed"), "{e}");
         assert!(e.contains("untrusted input but lists no sources"), "{e}");
     }
 

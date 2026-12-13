@@ -298,24 +298,26 @@ pub fn inventory(
 You are enumerating the assets of the system so each one can be evaluated against the requirements \
 (controls, privacy policy, specifications). Read the code, IaC and interface definitions below.\n\n\
 ## Inputs\n\nThe corpus index is at {workdir}/corpus.json.\n{corpus}\n\
-## Enumerate\n\n\
-Enumerate every asset through which the system can be affected or can affect anything: deployable units, \
-entry points of any kind (network routes, CLI commands, protocol methods, hooks), data stores, jobs, \
-functions, build and release steps, secrets. Kinds: service | endpoint | table | queue | bucket | job | \
-function | secret | other; other assets name their service in `service`. Use `METHOD /path` for HTTP routes.\n\n\
-Think about what the system actually is before deciding what matters. A compiler, CLI, language server or \
-static site has no tables, yet it is reached through every file, repository and message it is given and acts \
-with the privileges of whoever runs it. Absence of a database or personal data never means nothing applies.\n\n\
-For each asset record, from the code, the trust boundary it sits on: `untrusted_input` — whether it accepts \
-input its operator does not control, from where (`sources`), and what it can do while handling it \
-(`capabilities`), in your own words — and `personal_data` — whether it handles information about an \
-identifiable person, which `categories` and which `operations`. Point `location` at the artifact and line \
-that defines the asset. Be exhaustive; do not invent assets the inputs do not show.\n\n\
-## Output\n\nWrite {out} as JSON:\n\n```json\n{{\n  \"assets\": [\n    {{ \"id\": \"api\", \"kind\": \"service\", \"name\": \"api\", \"description\": \"…\" }},\n    \
+## 1. Understand the system, then list the perspectives\n\n\
+First work out what this system is: what it does, who runs it, where it runs, what it is given and by whom, \
+what it produces and who relies on that. From that, write `perspectives` — the concerns under which this \
+particular system should be evaluated, each with why it matters here. Derive them from the system and the \
+requirements, not from a fixed checklist; a compiler, a language server, a payment API and a release \
+pipeline call for different ones. Absence of a database or personal data never means nothing applies.\n\n\
+## 2. Enumerate the assets for those perspectives\n\n\
+For each perspective, enumerate the assets through which it plays out: deployable units, entry points of any \
+kind, data stores, jobs, functions, build and release steps, secrets. Kinds: service | endpoint | table | \
+queue | bucket | job | function | secret | other; other assets name their service in `service`. Use \
+`METHOD /path` for HTTP routes. List the perspective ids on each asset. Record, from the code, \
+`untrusted_input` (whether it accepts input its operator does not control, from where, and what it can do \
+while handling it, in your own words) and `personal_data` (whether it handles information about an \
+identifiable person, which categories and operations). Point `location` at the artifact and line that \
+defines the asset. Be exhaustive; do not invent assets the inputs do not show.\n\n\
+## Output\n\nWrite {out} as JSON:\n\n```json\n{{\n  \"perspectives\": [\n    {{ \"id\": \"untrusted-source\", \"concern\": \"…\", \"why\": \"…\" }}\n  ],\n  \"assets\": [\n    {{ \"id\": \"api\", \"kind\": \"service\", \"name\": \"api\", \"description\": \"…\" }},\n    \
 {{ \"id\": \"post-signup\", \"kind\": \"endpoint\", \"name\": \"POST /signup\", \"service\": \"api\",\n      \
 \"location\": {{ \"artifact\": \"<artifact id>\", \"locator\": \"line 12\" }},\n      \
 \"personal_data\": {{ \"handles\": true, \"categories\": [\"email\", \"name\"], \"operations\": [\"collect\", \"store\"] }} }},\n    \
-{{ \"id\": \"cli-build\", \"kind\": \"endpoint\", \"name\": \"tool build <file>\", \"service\": \"cli\",\n      \
+{{ \"id\": \"cli-build\", \"kind\": \"endpoint\", \"name\": \"tool build <file>\", \"perspectives\": [\"untrusted-source\"],\n      \
 \"untrusted_input\": {{ \"handles\": true, \"sources\": [\"file\", \"config\"], \"capabilities\": [\"codegen\", \"file-write\", \"exec\"] }} }},\n    \
 {{ \"id\": \"users\", \"kind\": \"table\", \"name\": \"users\", \"service\": \"api\", \"personal_data\": {{ \"handles\": true, \"categories\": [\"email\"], \"operations\": [\"store\"] }} }}\n  ]\n}}\n```\n",
         workdir = workdir.display(),
