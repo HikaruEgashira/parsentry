@@ -299,21 +299,24 @@ You are enumerating the assets of the system so each one can be evaluated agains
 (controls, privacy policy, specifications). Read the code, IaC and interface definitions below.\n\n\
 ## Inputs\n\nThe corpus index is at {workdir}/corpus.json.\n{corpus}\n\
 ## Enumerate\n\n\
-- **service** — each deployable unit (web app, API, worker, function app). Other assets name it in `service`.\n\
-- **endpoint** — every externally or internally reachable entry point: HTTP routes (method + path), GraphQL \
-operations, gRPC methods, webhooks, CLI commands, message consumers. Use `METHOD /path` as the name.\n\
-- **table** — every database table / collection / index, from schemas, migrations, ORM models and IaC.\n\
-- **queue**, **bucket**, **job**, **function**, **secret**, **other** — message queues and topics, object \
-storage, scheduled jobs, serverless functions, secrets and keys.\n\n\
-For every asset decide whether it handles **personal data** — information about an identifiable person \
-(name, email, phone, address, birthdate, IP address, device id, location, payment, health, government id, \
-free text written by users). List the `categories` and the `operations` it performs \
-(collect | store | read | transmit | share | delete). Point `location` at the artifact and line that \
-defines the asset. Be exhaustive for endpoints and tables; do not invent assets the inputs do not show.\n\n\
+Enumerate every asset through which the system can be affected or can affect anything: deployable units, \
+entry points of any kind (network routes, CLI commands, protocol methods, hooks), data stores, jobs, \
+functions, build and release steps, secrets. Kinds: service | endpoint | table | queue | bucket | job | \
+function | secret | other; other assets name their service in `service`. Use `METHOD /path` for HTTP routes.\n\n\
+Think about what the system actually is before deciding what matters. A compiler, CLI, language server or \
+static site has no tables, yet it is reached through every file, repository and message it is given and acts \
+with the privileges of whoever runs it. Absence of a database or personal data never means nothing applies.\n\n\
+For each asset record, from the code, the trust boundary it sits on: `untrusted_input` — whether it accepts \
+input its operator does not control, from where (`sources`), and what it can do while handling it \
+(`capabilities`), in your own words — and `personal_data` — whether it handles information about an \
+identifiable person, which `categories` and which `operations`. Point `location` at the artifact and line \
+that defines the asset. Be exhaustive; do not invent assets the inputs do not show.\n\n\
 ## Output\n\nWrite {out} as JSON:\n\n```json\n{{\n  \"assets\": [\n    {{ \"id\": \"api\", \"kind\": \"service\", \"name\": \"api\", \"description\": \"…\" }},\n    \
 {{ \"id\": \"post-signup\", \"kind\": \"endpoint\", \"name\": \"POST /signup\", \"service\": \"api\",\n      \
 \"location\": {{ \"artifact\": \"<artifact id>\", \"locator\": \"line 12\" }},\n      \
 \"personal_data\": {{ \"handles\": true, \"categories\": [\"email\", \"name\"], \"operations\": [\"collect\", \"store\"] }} }},\n    \
+{{ \"id\": \"cli-build\", \"kind\": \"endpoint\", \"name\": \"tool build <file>\", \"service\": \"cli\",\n      \
+\"untrusted_input\": {{ \"handles\": true, \"sources\": [\"file\", \"config\"], \"capabilities\": [\"codegen\", \"file-write\", \"exec\"] }} }},\n    \
 {{ \"id\": \"users\", \"kind\": \"table\", \"name\": \"users\", \"service\": \"api\", \"personal_data\": {{ \"handles\": true, \"categories\": [\"email\"], \"operations\": [\"store\"] }} }}\n  ]\n}}\n```\n",
         workdir = workdir.display(),
         out = out.display(),
@@ -345,6 +348,7 @@ that applies to particular assets, set `applies_to` to asset or service ids, `ki
 `kind:endpoint`) or `personal-data` (every asset that handles personal data). Requirements from a privacy \
 policy — purposes of collection, data minimisation, retention, third-party sharing, cross-border transfer, \
 access, correction and deletion requests, consent, security of processing — normally apply to `personal-data`. \
+Requirements that concern input the operator does not control normally apply to `untrusted-input`. \
 Each asset is then reviewed against the requirements that apply to it.\n",
         p.display()
     )
@@ -374,6 +378,15 @@ rather than guessing.\n\n## Assets\n\n"
         } else {
             "no personal data recorded".into()
         };
+        let ui = if a.untrusted_input.handles {
+            format!(
+                "; untrusted input from {} (capabilities: {})",
+                a.untrusted_input.sources.join(", "),
+                a.untrusted_input.capabilities.join(", ")
+            )
+        } else {
+            String::new()
+        };
         let loc = a
             .location
             .as_ref()
@@ -381,7 +394,7 @@ rather than guessing.\n\n## Assets\n\n"
             .unwrap_or_default();
         let _ = writeln!(
             s,
-            "### `{}` {} `{}`{loc}\n\n{pd}. {}\n",
+            "### `{}` {} `{}`{loc}\n\n{pd}{ui}. {}\n",
             a.id, a.kind, a.name, a.description
         );
         for r in reqs {

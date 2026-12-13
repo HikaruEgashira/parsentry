@@ -27,8 +27,25 @@ pub struct Asset {
     pub location: Option<Source>,
     #[serde(default)]
     pub personal_data: PersonalData,
+    /// Input from outside the user's trust (files, repositories, network,
+    /// editor/IPC messages) and what the asset can do with it. Local tools —
+    /// compilers, CLIs, language servers, code generators — have no tables or
+    /// personal data but are reached through exactly this.
+    #[serde(default)]
+    pub untrusted_input: UntrustedInput,
     #[serde(default)]
     pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct UntrustedInput {
+    pub handles: bool,
+    /// Where it comes from, in the agent's words (no fixed vocabulary).
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// What the asset can do while handling it, in the agent's words.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -81,6 +98,12 @@ impl Inventory {
                     a.id
                 ));
             }
+            if a.untrusted_input.handles && a.untrusted_input.sources.is_empty() {
+                e.push(format!(
+                    "asset {}: handles untrusted input but lists no sources",
+                    a.id
+                ));
+            }
         }
         e
     }
@@ -102,7 +125,7 @@ impl Inventory {
 }
 
 /// Requirements that apply to an asset: listed by id, by kind (`kind:table`), or
-/// by personal data (`personal-data`).
+/// by personal data (`personal-data`), or by untrusted input (`untrusted-input`).
 pub fn applicable<'a>(model: &'a ThreatModel, a: &Asset) -> Vec<&'a crate::model::Requirement> {
     model
         .requirements
@@ -112,6 +135,7 @@ pub fn applicable<'a>(model: &'a ThreatModel, a: &Asset) -> Vec<&'a crate::model
                 t == &a.id
                     || t.strip_prefix("kind:") == Some(a.kind.as_str())
                     || (t == "personal-data" && a.personal_data.handles)
+                    || (t == "untrusted-input" && a.untrusted_input.handles)
                     || a.service.as_deref() == Some(t.as_str())
             })
         })
@@ -224,6 +248,12 @@ mod tests {
                     applies_to: vec!["users".into()],
                     ..Default::default()
                 },
+                Requirement {
+                    id: "P4".into(),
+                    text: "".into(),
+                    applies_to: vec!["untrusted-input".into()],
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
@@ -235,6 +265,16 @@ mod tests {
         };
         assert_eq!(ids(&asset("users", "table", None, true)), vec!["P1", "P3"]);
         assert_eq!(ids(&asset("get", "endpoint", None, false)), vec!["P2"]);
+        let mut cli = asset("compile", "endpoint", None, false);
+        cli.untrusted_input = UntrustedInput {
+            handles: true,
+            sources: vec!["file".into()],
+            capabilities: vec!["codegen".into(), "file-write".into()],
+        };
+        assert_eq!(ids(&cli), vec!["P2", "P4"]);
+        cli.untrusted_input.sources.clear();
+        let e = Inventory { assets: vec![cli] }.validate().join("\n");
+        assert!(e.contains("untrusted input but lists no sources"), "{e}");
     }
 
     #[test]
