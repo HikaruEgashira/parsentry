@@ -11,7 +11,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Inventory {
+    /// The concerns this system is evaluated under, derived from the system
+    /// itself before any asset is listed.
+    #[serde(default)]
+    pub perspectives: Vec<Perspective>,
     pub assets: Vec<Asset>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Perspective {
+    pub id: String,
+    pub concern: String,
+    #[serde(default)]
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -27,8 +39,28 @@ pub struct Asset {
     pub location: Option<Source>,
     #[serde(default)]
     pub personal_data: PersonalData,
+    /// Input from outside the user's trust (files, repositories, network,
+    /// editor/IPC messages) and what the asset can do with it. Local tools —
+    /// compilers, CLIs, language servers, code generators — have no tables or
+    /// personal data but are reached through exactly this.
+    #[serde(default)]
+    pub untrusted_input: UntrustedInput,
+    /// Perspective ids this asset was enumerated for.
+    #[serde(default)]
+    pub perspectives: Vec<String>,
     #[serde(default)]
     pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct UntrustedInput {
+    pub handles: bool,
+    /// Where it comes from, in the agent's words (no fixed vocabulary).
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// What the asset can do while handling it, in the agent's words.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -52,6 +84,10 @@ impl Inventory {
         if self.assets.is_empty() {
             e.push("inventory has no assets: enumerate the services, endpoints and data stores in the code".into());
         }
+        if self.perspectives.is_empty() {
+            e.push("inventory has no perspectives: first describe what the system is and the concerns it should be evaluated under".into());
+        }
+        let pids: BTreeSet<&str> = self.perspectives.iter().map(|p| p.id.as_str()).collect();
         let ids: BTreeSet<&str> = self.assets.iter().map(|a| a.id.as_str()).collect();
         if ids.len() != self.assets.len() {
             e.push("asset ids must be unique".into());
@@ -81,6 +117,20 @@ impl Inventory {
                     a.id
                 ));
             }
+            for p in &a.perspectives {
+                if !pids.contains(p.as_str()) {
+                    e.push(format!(
+                        "asset {}: perspective {p} is not listed in perspectives",
+                        a.id
+                    ));
+                }
+            }
+            if a.untrusted_input.handles && a.untrusted_input.sources.is_empty() {
+                e.push(format!(
+                    "asset {}: handles untrusted input but lists no sources",
+                    a.id
+                ));
+            }
         }
         e
     }
@@ -102,7 +152,7 @@ impl Inventory {
 }
 
 /// Requirements that apply to an asset: listed by id, by kind (`kind:table`), or
-/// by personal data (`personal-data`).
+/// by personal data (`personal-data`), or by untrusted input (`untrusted-input`).
 pub fn applicable<'a>(model: &'a ThreatModel, a: &Asset) -> Vec<&'a crate::model::Requirement> {
     model
         .requirements
@@ -112,6 +162,7 @@ pub fn applicable<'a>(model: &'a ThreatModel, a: &Asset) -> Vec<&'a crate::model
                 t == &a.id
                     || t.strip_prefix("kind:") == Some(a.kind.as_str())
                     || (t == "personal-data" && a.personal_data.handles)
+                    || (t == "untrusted-input" && a.untrusted_input.handles)
                     || a.service.as_deref() == Some(t.as_str())
             })
         })
@@ -185,6 +236,11 @@ mod tests {
     #[test]
     fn validates_and_groups() {
         let inv = Inventory {
+            perspectives: vec![Perspective {
+                id: "p".into(),
+                concern: "c".into(),
+                why: String::new(),
+            }],
             assets: vec![
                 asset("svc", "service", None, false),
                 asset("users", "table", Some("svc"), true),
@@ -196,10 +252,15 @@ mod tests {
         assert_eq!(g["svc"].len(), 2);
         assert_eq!(g["unassigned-queue"].len(), 1);
         let bad = Inventory {
+            perspectives: vec![],
             assets: vec![asset("t", "tabel", Some("nope"), false)],
         };
         let e = bad.validate().join("\n");
-        assert!(e.contains("kind must be") && e.contains("not a service"));
+        assert!(
+            e.contains("kind must be")
+                && e.contains("not a service")
+                && e.contains("no perspectives")
+        );
     }
 
     #[test]
@@ -224,6 +285,12 @@ mod tests {
                     applies_to: vec!["users".into()],
                     ..Default::default()
                 },
+                Requirement {
+                    id: "P4".into(),
+                    text: "".into(),
+                    applies_to: vec!["untrusted-input".into()],
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
@@ -235,6 +302,23 @@ mod tests {
         };
         assert_eq!(ids(&asset("users", "table", None, true)), vec!["P1", "P3"]);
         assert_eq!(ids(&asset("get", "endpoint", None, false)), vec!["P2"]);
+        let mut cli = asset("compile", "endpoint", None, false);
+        cli.untrusted_input = UntrustedInput {
+            handles: true,
+            sources: vec!["file".into()],
+            capabilities: vec!["codegen".into(), "file-write".into()],
+        };
+        assert_eq!(ids(&cli), vec!["P2", "P4"]);
+        cli.untrusted_input.sources.clear();
+        cli.perspectives = vec!["nope".into()];
+        let e = Inventory {
+            perspectives: vec![],
+            assets: vec![cli],
+        }
+        .validate()
+        .join("\n");
+        assert!(e.contains("perspective nope is not listed"), "{e}");
+        assert!(e.contains("untrusted input but lists no sources"), "{e}");
     }
 
     #[test]
