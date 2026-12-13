@@ -24,6 +24,9 @@ Run == /\ input /= "none" /\ ~ran
 Next == Submit \/ Run
 Spec == Init /\ [][Next]_vars
 
+\* R3: violated by the model, and checked first in the same config: the other
+\* properties must still be mutation-tested on their own.
+NeverRuns == ~ran
 \* R1: holds because of OnlyTrusted.
 NoUntrustedRun == ran => input = "trusted"
 \* R2: restates the type of ran; holds whatever the controls are.

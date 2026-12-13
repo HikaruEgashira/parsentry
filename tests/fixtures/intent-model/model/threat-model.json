@@ -1,27 +1,90 @@
 {
   "system": "Runner",
   "requirements": [
-    { "id": "R1", "text": "The runner executes only trusted input.", "intent": { "origin": "documented", "rationale": "Untrusted input must not run code." } },
-    { "id": "R2", "text": "Every run is logged.", "intent": { "origin": "documented", "rationale": "Runs must be auditable." } }
+    {
+      "id": "R1",
+      "text": "The runner executes only trusted input.",
+      "intent": {
+        "origin": "documented",
+        "rationale": "Untrusted input must not run code."
+      }
+    },
+    {
+      "id": "R2",
+      "text": "Every run is logged.",
+      "intent": {
+        "origin": "documented",
+        "rationale": "Runs must be auditable."
+      }
+    },
+    {
+      "id": "R3",
+      "text": "The runner never runs anything.",
+      "intent": {
+        "origin": "documented",
+        "rationale": "Stand-in for a requirement the model violates."
+      }
+    }
   ],
   "threats": [],
-  "specs": [{
-    "module": "spec/Gate.tla",
-    "level": "design",
-    "models": [{ "config": "spec/Gate.cfg", "expect": "pass" }],
-    "system": {
-      "actions": [
-        { "name": "Submit", "actor": "environment" },
-        { "name": "Run", "actor": "machine" }
+  "specs": [
+    {
+      "module": "spec/Gate.tla",
+      "level": "design",
+      "models": [
+        {
+          "config": "spec/Gate.cfg",
+          "expect": "pass"
+        }
       ],
-      "controls": [
-        { "name": "OnlyTrusted", "text": "only trusted input runs", "requirements": ["R1"] },
-        { "name": "Logged", "text": "the run is logged", "requirements": ["R2"] }
+      "system": {
+        "actions": [
+          {
+            "name": "Submit",
+            "actor": "environment"
+          },
+          {
+            "name": "Run",
+            "actor": "machine"
+          }
+        ],
+        "controls": [
+          {
+            "name": "OnlyTrusted",
+            "text": "only trusted input runs",
+            "requirements": [
+              "R1"
+            ]
+          },
+          {
+            "name": "Logged",
+            "text": "the run is logged",
+            "requirements": [
+              "R2"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "traceability": [
+    {
+      "requirement": "R1",
+      "properties": [
+        "NoUntrustedRun"
+      ]
+    },
+    {
+      "requirement": "R2",
+      "properties": [
+        "RunRecorded"
+      ]
+    },
+    {
+      "requirement": "R3",
+      "properties": [
+        "NeverRuns"
       ]
     }
-  }],
-  "traceability": [
-    { "requirement": "R1", "properties": ["NoUntrustedRun"] },
-    { "requirement": "R2", "properties": ["RunRecorded"] }
   ]
 }

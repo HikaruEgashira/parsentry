@@ -288,34 +288,63 @@ pub fn validate(
     e
 }
 
-/// One mutant model check.
+/// One model check of a single traced property: the unmutated `baseline`, or a mutant
+/// with one `control` / `assumption` replaced by TRUE.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Mutation {
     pub module: String,
     pub config: String,
-    /// `control` | `assumption`
+    pub property: String,
+    /// `baseline` | `control` | `assumption`
     pub kind: String,
+    #[serde(default)]
     pub target: String,
     pub outcome: crate::tlc::Outcome,
-    /// Property TLC reported violated (temporal: attributed when the config checks one).
-    pub violated: Option<String>,
+    /// TLC found a behaviour violating the property (a deadlock does not count).
+    pub violated: bool,
 }
 
-/// The mutants to check: one per control and assumption of every spec with a
-/// system model, against each of its expect=pass configurations.
-pub fn plan(m: &ThreatModel) -> Vec<(String, String, String, String)> {
+/// One planned check: (module, config, property, temporal, kind, target).
+pub type Planned = (String, String, String, bool, String, String);
+
+/// Per spec with a system model, per expect=pass config, per traced property in it:
+/// a baseline, then one mutant per control and assumption.
+pub fn plan(m: &ThreatModel, configs: &BTreeMap<String, String>) -> Vec<Planned> {
+    let traced: BTreeSet<&str> = m
+        .traceability
+        .iter()
+        .flat_map(|t| t.properties.iter().map(String::as_str))
+        .collect();
     let mut v = Vec::new();
     for s in &m.specs {
         let Some(sys) = &s.system else { continue };
+        if sys.controls.is_empty() && sys.assumptions.is_empty() {
+            continue;
+        }
         for mc in s.models.iter().filter(|mc| mc.expect == Expect::Pass) {
-            for (kind, els) in [("control", &sys.controls), ("assumption", &sys.assumptions)] {
-                for c in els.iter() {
+            let cfg = configs.get(&mc.config).map(String::as_str).unwrap_or("");
+            let temporal = crate::tlc::temporal_names(cfg);
+            for p in crate::tlc::config_properties(cfg)
+                .into_iter()
+                .filter(|p| traced.contains(p.as_str()))
+            {
+                let t = temporal.contains(&p);
+                let mut push = |kind: &str, target: &str| {
                     v.push((
                         s.module.clone(),
                         mc.config.clone(),
+                        p.clone(),
+                        t,
                         kind.to_string(),
-                        c.name.clone(),
-                    ));
+                        target.to_string(),
+                    ))
+                };
+                push("baseline", "");
+                for c in &sys.controls {
+                    push("control", &c.name);
+                }
+                for a in &sys.assumptions {
+                    push("assumption", &a.name);
                 }
             }
         }
@@ -323,13 +352,9 @@ pub fn plan(m: &ThreatModel) -> Vec<(String, String, String, String)> {
     v
 }
 
-/// Findings from the mutants (see the module docs). Properties traced to requirements
-/// only; nothing is concluded from a mutant that could not be checked.
-pub fn findings(
-    m: &ThreatModel,
-    runs: &[crate::findings::ModelRun],
-    mutations: &[Mutation],
-) -> Vec<crate::findings::Finding> {
+/// Findings from the mutants (see the module docs). Nothing is concluded for a
+/// property whose baseline did not pass, or from a mutant that could not be checked.
+pub fn findings(m: &ThreatModel, mutations: &[Mutation]) -> Vec<crate::findings::Finding> {
     use crate::findings::{Finding, SpecRef, rules};
     use crate::tlc::Outcome;
     let mut out = Vec::new();
@@ -346,68 +371,75 @@ pub fn findings(
     };
     let fp =
         |parts: &[&str]| crate::input::sha256(parts.join("\u{1f}").as_bytes())[..16].to_string();
-    for s in &m.specs {
-        let Some(sys) = &s.system else { continue };
-        let mine: Vec<&Mutation> = mutations.iter().filter(|x| x.module == s.module).collect();
-        if mine.is_empty() || mine.iter().any(|x| x.outcome == Outcome::Unavailable) {
+    // (module, config, property) whose baseline passed.
+    let held: Vec<&Mutation> = mutations
+        .iter()
+        .filter(|x| x.kind == "baseline" && x.outcome == Outcome::Pass)
+        .collect();
+    let mutants_of = |b: &Mutation| -> Vec<&Mutation> {
+        mutations
+            .iter()
+            .filter(|x| {
+                x.kind != "baseline"
+                    && x.module == b.module
+                    && x.config == b.config
+                    && x.property == b.property
+            })
+            .collect()
+    };
+    let checked = |ms: &[&Mutation]| {
+        ms.iter()
+            .all(|x| matches!(x.outcome, Outcome::Pass | Outcome::Violation))
+    };
+    for b in &held {
+        let ms = mutants_of(b);
+        if ms.is_empty() || !checked(&ms) || ms.iter().any(|x| x.violated) {
             continue;
         }
-        // Properties checked (and passing) unmutated in this spec.
-        for r in runs.iter().filter(|r| {
-            r.module == s.module && r.expect == Expect::Pass && r.result.outcome == Outcome::Pass
-        }) {
-            let ms: Vec<&&Mutation> = mine.iter().filter(|x| x.config == r.config).collect();
-            if ms.is_empty() || ms.iter().any(|x| x.outcome == Outcome::Error) {
-                continue;
-            }
-            for p in r.checks.iter().filter(|p| traced.contains_key(p.as_str())) {
-                if ms.iter().any(|x| x.violated.as_deref() == Some(p.as_str())) {
-                    continue;
-                }
-                let reqs = traced[p.as_str()].clone();
-                out.push(Finding {
-                    id: fp(&[rules::INTENT_VACUOUS, &s.module, &r.config, p]),
-                    rule: rules::INTENT_VACUOUS.into(),
-                    level: "warning".into(),
-                    title: format!("{p} holds without any control or assumption ({})", r.config),
-                    message: format!(
-                        "Removing each of the {} controls and assumptions of {} in turn never violated {p}. The property restates the model rather than testing the controls the requirement relies on (W ∧ S ⊢ R does not depend on S).",
-                        ms.len(),
-                        s.module
-                    ),
-                    ja: Some(crate::model::Ja {
-                        title: Some(format!("{p} は統制や前提なしでも成り立つ ({})", r.config)),
-                        message: Some(format!(
-                            "{} の統制と前提を 1 つずつ外しても {p} は破れませんでした。性質はモデルを言い換えているだけで、要件が依存する統制を検査していません (W ∧ S ⊢ R が S に依存していない)。",
-                            s.module
-                        )),
-                        ..Default::default()
-                    }),
-                    requirements: reqs,
-                    threats: vec![],
-                    known: None,
-                    spec: Some(SpecRef { module: s.module.clone(), config: r.config.clone(), property: Some(p.clone()) }),
-                    trace: vec![],
-                    location: None,
-                    cwe: vec![],
-                    assets: vec![],
-                });
-            }
-        }
+        let p = &b.property;
+        out.push(Finding {
+            id: fp(&[rules::INTENT_VACUOUS, &b.module, &b.config, p]),
+            rule: rules::INTENT_VACUOUS.into(),
+            level: "warning".into(),
+            title: format!("{p} holds without any control or assumption ({})", b.config),
+            message: format!(
+                "Removing each of the {} controls and assumptions of {} in turn never violated {p}. The property restates the model rather than testing the controls the requirement relies on (W ∧ S ⊢ R does not depend on S).",
+                ms.len(),
+                b.module
+            ),
+            ja: Some(crate::model::Ja {
+                title: Some(format!("{p} は統制や前提なしでも成り立つ ({})", b.config)),
+                message: Some(format!(
+                    "{} の統制と前提を 1 つずつ外しても {p} は破れませんでした。性質はモデルを言い換えているだけで、要件が依存する統制を検査していません (W ∧ S ⊢ R が S に依存していない)。",
+                    b.module
+                )),
+                ..Default::default()
+            }),
+            requirements: traced.get(p.as_str()).cloned().unwrap_or_default(),
+            threats: vec![],
+            known: None,
+            spec: Some(SpecRef { module: b.module.clone(), config: b.config.clone(), property: Some(p.clone()) }),
+            trace: vec![],
+            location: None,
+            cwe: vec![],
+            assets: vec![],
+        });
+    }
+    for s in &m.specs {
+        let Some(sys) = &s.system else { continue };
         for c in &sys.controls {
-            let ms: Vec<&&Mutation> = mine
-                .iter()
-                .filter(|x| x.kind == "control" && x.target == c.name)
-                .collect();
-            if ms.is_empty() || ms.iter().any(|x| x.outcome == Outcome::Error) {
-                continue;
-            }
             let serves = |p: &str| {
                 traced
                     .get(p)
                     .is_some_and(|rs| rs.iter().any(|r| c.requirements.contains(r)))
             };
-            if ms.iter().any(|x| x.violated.as_deref().is_some_and(serves)) {
+            let ms: Vec<&Mutation> = held
+                .iter()
+                .filter(|b| b.module == s.module && serves(&b.property))
+                .flat_map(|b| mutants_of(b))
+                .filter(|x| x.kind == "control" && x.target == c.name)
+                .collect();
+            if ms.is_empty() || !checked(&ms) || ms.iter().any(|x| x.violated) {
                 continue;
             }
             out.push(Finding {

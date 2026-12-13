@@ -361,6 +361,40 @@ pub fn config_properties(cfg: &str) -> Vec<String> {
     out
 }
 
+/// `cfg` checking only `property` (as INVARIANT, or as PROPERTY when `temporal`): every
+/// other INVARIANT / PROPERTY list is dropped, the rest of the config is kept. TLC stops
+/// at the first violation, so a property is only known to hold when checked on its own.
+pub fn single_property(cfg: &str, property: &str, temporal: bool) -> String {
+    let mut out = Vec::new();
+    let mut in_list = false;
+    for raw in cfg.lines() {
+        let line = raw.split("\\*").next().unwrap_or("").trim();
+        let first = line.split_whitespace().next().unwrap_or("");
+        if matches!(
+            first,
+            "INVARIANT" | "INVARIANTS" | "PROPERTY" | "PROPERTIES"
+        ) {
+            in_list = true;
+            continue;
+        }
+        if !first.is_empty()
+            && first.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+            && first.len() > 1
+        {
+            in_list = false;
+        }
+        if in_list && !line.is_empty() {
+            continue;
+        }
+        out.push(raw.to_string());
+    }
+    out.push(format!(
+        "{} {property}",
+        if temporal { "PROPERTY" } else { "INVARIANT" }
+    ));
+    out.join("\n") + "\n"
+}
+
 /// Temporal properties are unnamed in TLC output; if the config checks exactly
 /// one PROPERTY, it is the violated one.
 pub fn temporal_names(cfg: &str) -> Vec<String> {
@@ -449,6 +483,17 @@ The behavior up to this point is:
         assert_eq!(r.violation_kind.as_deref(), Some("temporal"));
         assert_eq!(r.loops_to, Some(1));
         assert_eq!(r.trace[0].vars, vec![("x".into(), "0".into())]);
+    }
+
+    #[test]
+    fn keeps_one_property() {
+        let cfg = "CONSTANTS N = 2\nSPECIFICATION Spec\nINVARIANTS\n    A\n    B\nPROPERTY L\nCHECK_DEADLOCK FALSE\n";
+        let one = single_property(cfg, "B", false);
+        assert_eq!(config_properties(&one), vec!["B"]);
+        assert!(one.contains("CONSTANTS N = 2") && one.contains("CHECK_DEADLOCK FALSE"));
+        let l = single_property(cfg, "L", true);
+        assert_eq!(temporal_names(&l), vec!["L"]);
+        assert_eq!(config_properties(&l), vec!["L"]);
     }
 
     #[test]
