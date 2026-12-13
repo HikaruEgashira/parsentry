@@ -52,7 +52,7 @@ SSE は activity を seq で tail し、`id:` と Last-Event-ID で再開する�
 システムモデルと意図 (`worker/src/system.rs`): 要求工学 (Zave–Jackson: W ∧ S ⊢ R) と Leveson の intent specification
 に基づく。要件は `intent` (origin = documented | framework | inferred, rationale, refines)、implementation の spec は
 `system` (machine / environment の action、controls、assumptions) を持つ。check で TLC が通った expect pass の config に対し、
-control と assumption を 1 つずつ TRUE に置き換えた変異を TLC にかける (check.json の mutations)。どの変異でも破れない
+追跡済みの性質を 1 つずつ単独の config で、変異なし (baseline) と control・assumption を 1 つずつ TRUE に置き換えた変異で TLC にかける (check.json の mutations。TLC は最初の違反で止まるため性質ごとに分ける)。どの変異でも破れない
 追跡済み性質 = intent/property-independent-of-controls、外しても宣言した要件の性質が破れない統制 = intent/control-not-needed。
 
 finding の規則と要件評価は `worker/src/findings.rs`。期待 pass のモデルの違反 = 設計リスク、

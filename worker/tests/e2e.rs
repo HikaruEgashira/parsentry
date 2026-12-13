@@ -481,7 +481,10 @@ fn controls_and_assumptions_are_mutation_tested_against_their_intent() {
     );
     let read = |f: &str| std::fs::read_to_string(work.path().join(f)).unwrap();
     let check: serde_json::Value = serde_json::from_str(&read("check.json")).unwrap();
-    assert_eq!(check["mutations"].as_array().unwrap().len(), 2, "{check}");
+    // NeverRuns fails unmutated, which stops the shared config at its first violation;
+    // each traced property is still checked on its own: 3 baselines, and 2 mutants for
+    // each of the two that hold.
+    assert_eq!(check["mutations"].as_array().unwrap().len(), 7, "{check}");
     let findings: Vec<serde_json::Value> = serde_json::from_str(&read("findings.json")).unwrap();
     let has = |rule: &str, v: &str| {
         findings.iter().any(|f| {
@@ -510,6 +513,7 @@ fn controls_and_assumptions_are_mutation_tested_against_their_intent() {
     };
     assert_eq!(res("R1"), "Passed");
     assert_eq!(res("R2"), "Needs Review");
+    assert_eq!(res("R3"), "Failed");
 }
 
 #[test]

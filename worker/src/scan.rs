@@ -318,7 +318,7 @@ impl Scan {
             Some(c) if c.key == spec_key => c,
             prev => {
                 let runs = self.model_check(&model)?;
-                let mutations = self.mutants(&model, &runs)?;
+                let mutations = self.mutants(&model)?;
                 let attempts = prev.map(|p| p.fix_attempts).unwrap_or(0);
                 let c = CheckFile {
                     key: spec_key,
@@ -492,11 +492,7 @@ impl Scan {
             .emit("phase", serde_json::json!({ "phase": "report" }));
         let today = today();
         let mut all = findings::from_checks(&model, &check.runs, &today);
-        all.extend(crate::system::findings(
-            &model,
-            &check.runs,
-            &check.mutations,
-        ));
+        all.extend(crate::system::findings(&model, &check.mutations));
         for f in &mut all {
             if let Some(k) = f.known.as_ref().filter(|k| k.expired) {
                 let u = k.until.clone().unwrap_or_default();
@@ -933,40 +929,65 @@ impl Scan {
         Ok(all)
     }
 
-    /// Model-check one mutant per control and assumption (operator replaced by TRUE) for
-    /// every expect=pass configuration that passed unmutated. Each mutant runs in a
-    /// copy of the module's directory, so the model itself is never changed.
-    fn mutants(&self, m: &ThreatModel, runs: &[ModelRun]) -> Result<Vec<crate::system::Mutation>> {
-        let plan = crate::system::plan(m);
+    /// Check every traced property of the system models on its own (TLC stops at the
+    /// first violation), unmutated and with each control and assumption replaced by TRUE.
+    /// Runs in a copy of the module's directory, so the model itself is never changed.
+    fn mutants(&self, m: &ThreatModel) -> Result<Vec<crate::system::Mutation>> {
+        let configs: std::collections::BTreeMap<String, String> = m
+            .specs
+            .iter()
+            .flat_map(|s| s.models.iter())
+            .map(|mc| {
+                (
+                    mc.config.clone(),
+                    read(&self.model_dir().join(&mc.config)).unwrap_or_default(),
+                )
+            })
+            .collect();
+        let plan = crate::system::plan(m, &configs);
         if plan.is_empty() {
             return Ok(vec![]);
         }
         let jar = tlc::locate_jar(self.fetch_tlc);
-        let mut out = Vec::new();
-        for (module, config, kind, target) in plan {
-            let passed = runs.iter().any(|r| {
-                r.module == module && r.config == config && r.result.outcome == tlc::Outcome::Pass
-            });
-            if !passed {
+        let mut out: Vec<crate::system::Mutation> = Vec::new();
+        for (module, config, property, temporal, kind, target) in plan {
+            if kind != "baseline"
+                && !out.iter().any(|b| {
+                    b.kind == "baseline"
+                        && b.module == module
+                        && b.config == config
+                        && b.property == property
+                        && b.outcome == tlc::Outcome::Pass
+                })
+            {
                 continue;
             }
             let src = self.model_dir().join(&module);
             let text = read(&src).unwrap_or_default();
-            let Some(mutant) = crate::system::mutate(&text, &target) else {
-                continue;
+            let body = if kind == "baseline" {
+                text
+            } else {
+                match crate::system::mutate(&text, &target) {
+                    Some(t) => t,
+                    None => continue,
+                }
             };
             let result = match &jar {
                 Ok(jar) => {
                     let tmp = tempfile::tempdir()?;
                     copy_dir(src.parent().unwrap(), tmp.path())?;
                     let name = src.file_name().unwrap().to_str().unwrap().to_string();
-                    std::fs::write(tmp.path().join(&name), mutant)?;
-                    let cfg_abs = self.model_dir().join(&config);
+                    std::fs::write(tmp.path().join(&name), body)?;
+                    let cfg = tmp.path().join(".parsentry-property.cfg");
+                    std::fs::write(
+                        &cfg,
+                        tlc::single_property(&configs[&config], &property, temporal),
+                    )?;
                     tlc::check(
                         jar,
                         tmp.path(),
                         &name,
-                        cfg_abs.to_str().unwrap(),
+                        cfg.to_str().unwrap(),
                         self.tlc_timeout,
                     )
                 }
@@ -981,19 +1002,16 @@ impl Scan {
                     seconds: 0.0,
                 },
             };
-            let cfg = read(&self.model_dir().join(&config)).unwrap_or_default();
-            let temporal = tlc::temporal_names(&cfg);
-            let violated = result.violated.clone().or_else(|| {
-                (result.violation_kind.as_deref() == Some("temporal") && temporal.len() == 1)
-                    .then(|| temporal[0].clone())
-            });
+            let violated = result.outcome == tlc::Outcome::Violation
+                && result.violation_kind.as_deref() != Some("deadlock");
             self.events.emit(
                 "check",
-                serde_json::json!({ "module": module, "config": config, "mutant": target, "status": result.outcome, "violated": violated }),
+                serde_json::json!({ "module": module, "config": config, "property": property, "mutant": target, "status": result.outcome }),
             );
             out.push(crate::system::Mutation {
                 module,
                 config,
+                property,
                 kind,
                 target,
                 outcome: result.outcome,
