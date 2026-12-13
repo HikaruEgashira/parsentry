@@ -62,7 +62,7 @@ type Activity = {
   summary: string;
 };
 type AssetResult = {
-  asset: { id: string; kind: string; name: string; service?: string | null; location?: { artifact: string; locator: string } | null; personal_data?: { handles?: boolean; categories?: string[]; operations?: string[] }; description?: string };
+  asset: { id: string; kind: string; name: string; service?: string | null; location?: { artifact: string; locator: string } | null; personal_data?: { handles?: boolean; categories?: string[]; operations?: string[] }; untrusted_input?: { handles?: boolean; sources?: string[]; capabilities?: string[] }; perspectives?: string[]; description?: string };
   result: string;
   verdicts: { asset: string; requirement: string; verdict: string; evidence: string; evidence_ja?: string; artifact?: string | null; line?: number | null }[];
   findings: string[];
@@ -77,6 +77,7 @@ type Detail = {
   runs: Run[];
   feedback: { finding: string; verdict: string; note: string }[];
   assets: AssetResult[] | null;
+  perspectives?: { id: string; concern: string; why?: string }[] | null;
   frameworks: { framework: string; criterion: string; title: string; result: string; requirements: string[] }[] | null;
   path?: { nodes: PathNode[]; edges: { src: string; dst: string; rel: string }[] };
 };
@@ -342,6 +343,10 @@ pass: "合格",
 "Assets": "資産",
 "Personal data": "個人情報",
 "Personal data only": "個人情報を扱う資産のみ",
+"Untrusted input": "信頼できない入力",
+"Perspectives": "観点",
+"All assets": "すべての資産",
+"capabilities": "能力",
 "Kinds": "種類",
 "Evidence": "根拠",
 "Location": "場所",
@@ -1340,27 +1345,54 @@ function overview(d: Detail): Node {
   );
 }
 
-let assetsPdOnly = false;
+let assetsFilter = "";
 function assetsView(d: Detail): Node {
   const all = d.assets ?? [];
   if (!all.length) return h("div", { class: "card empty" }, t("No asset inventory. It is built when the inputs contain code, IaC or interface definitions."));
+  const persp = d.perspectives ?? [];
   const wrap = h("div", { class: "grid" });
   const draw = () => {
-    const rows = all.filter((a) => !assetsPdOnly || a.asset.personal_data?.handles);
+    const match = (a: AssetResult) =>
+      !assetsFilter ||
+      (assetsFilter === ":pd" && a.asset.personal_data?.handles) ||
+      (assetsFilter === ":ui" && a.asset.untrusted_input?.handles) ||
+      (a.asset.perspectives ?? []).includes(assetsFilter);
+    const rows = all.filter(match);
     const kinds = [...new Set(all.map((a) => a.asset.kind))];
     const pd = all.filter((a) => a.asset.personal_data?.handles);
-    const toggle = h("label", { style: "display:flex;gap:6px;align-items:center;margin:0;font-weight:400" }, h("input", { type: "checkbox", checked: assetsPdOnly, onchange: (e: Event) => ((assetsPdOnly = (e.target as HTMLInputElement).checked), draw()) }), t("Personal data only"));
+    const ui = all.filter((a) => a.asset.untrusted_input?.handles);
+    const filter = h(
+      "select",
+      { onchange: (e: Event) => ((assetsFilter = (e.target as HTMLSelectElement).value), draw()) },
+      ...[["", t("All assets")], [":ui", t("Untrusted input")], [":pd", t("Personal data only")], ...persp.map((p) => [p.id, `${t("Perspectives")}: ${p.id}`])].map(([v, l]) =>
+        h("option", { value: v, selected: v === assetsFilter }, l),
+      ),
+    );
     wrap.replaceChildren(
       h(
         "div",
         { class: "kpis" },
         ...([
           [t("Assets"), String(all.length)],
+          [t("Untrusted input"), `${ui.length}`],
           [t("Personal data"), `${pd.length}`],
           [t("Failed"), String(all.filter((a) => a.result === "Failed").length)],
           [t("Kinds"), kinds.join(", ")],
         ] as [string, string][]).map(([l, v]) => h("div", { class: "card kpi" }, h("div", { class: "l" }, l), h("div", { class: "v", style: "font-size:15px" }, v))),
       ),
+      persp.length
+        ? card(
+            t("Perspectives"),
+            table(
+              [t("Perspectives"), t("Description"), t("Assets")],
+              persp.map((p) => [
+                h("b", { class: "mono" }, p.id),
+                h("div", {}, p.concern, p.why ? h("div", { class: "sub" }, p.why) : null),
+                String(all.filter((a) => (a.asset.perspectives ?? []).includes(p.id)).length),
+              ]),
+            ),
+          )
+        : null,
       card(
         t("Assets"),
         h(
@@ -1376,10 +1408,13 @@ function assetsView(d: Detail): Node {
                 badge(a.result),
                 h("span", { class: "badge plain" }, t(a.asset.kind)),
                 h("b", { class: "mono" }, a.asset.name),
+                a.asset.untrusted_input?.handles ? h("span", { class: "badge t-err" }, `${t("Untrusted input")}: ${(a.asset.untrusted_input.sources ?? []).join(", ")}`) : null,
                 a.asset.personal_data?.handles ? h("span", { class: "badge t-warn" }, `${t("Personal data")}: ${(a.asset.personal_data.categories ?? []).join(", ")}`) : null,
+                ...(a.asset.perspectives ?? []).map((p) => h("span", { class: "badge plain mono" }, p)),
                 a.asset.service ? h("span", { class: "sub" }, a.asset.service) : null,
                 a.asset.location ? h("span", { class: "sub mono" }, `${a.asset.location.artifact} ${a.asset.location.locator}`) : null,
               ),
+              a.asset.untrusted_input?.capabilities?.length ? h("p", { class: "sub" }, `${t("capabilities")}: ${a.asset.untrusted_input.capabilities.join(", ")}`) : null,
               a.verdicts.length
                 ? table(
                     [t("Requirement"), t("Result"), t("Evidence"), t("Location")],
@@ -1389,7 +1424,7 @@ function assetsView(d: Detail): Node {
             ),
           ),
         ),
-        toggle,
+        filter,
       ),
     );
   };
