@@ -124,7 +124,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
                 .iter()
                 .any(|s| s["action"].as_str().unwrap().starts_with("Hotfix"))
         })
-        .expect("counterexample goes through the hotfix path");
+        .unwrap_or_else(|| panic!("counterexample goes through the hotfix path: {violations:#?}"));
     assert_eq!(violated["requirements"][0], "RP-01.02");
     assert!(
         findings

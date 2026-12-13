@@ -285,14 +285,16 @@ export function createServer(cfg: Config) {
     const row = one<ScanRow>("SELECT * FROM scans WHERE id = $id", { id });
     if (!row) return json({ error: "not found" }, 404);
     const wd = row.workdir;
-    const [model, findings, evaluation, check, frameworks, assets] = await Promise.all([
+    const [model, findings, evaluation, check, frameworks, assets, inventory] = await Promise.all([
       readJson(join(wd, "model/threat-model.json")),
       readJson(join(wd, "findings.json")),
       readJson(join(wd, "evaluation.json")),
       readJson(join(wd, "check.json")),
       readJson(join(wd, "frameworks.json")),
       readJson(join(wd, "assets.json")).then((a) => a ?? readJson(join(wd, "inventory.json")).then((i: any) => i?.assets?.map((asset: any) => ({ asset: { ...asset, personal_data: { handles: false, categories: [], operations: [], ...(asset?.personal_data ?? {}) } }, result: "Not Run", verdicts: [], findings: [] })) ?? null)),
+      readJson(join(wd, "inventory.json")),
     ]);
+    const perspectives = (inventory as any)?.perspectives ?? null;
     const tasks = all("SELECT * FROM tasks WHERE scan = $id ORDER BY phase, id", { id });
     const feedback = all("SELECT finding, verdict, note FROM feedback WHERE scan = $id", { id });
     const runs = all(
@@ -307,7 +309,7 @@ export function createServer(cfg: Config) {
         edges: all("SELECT src, dst, rel FROM path_edges WHERE scan = $id ORDER BY ts, rowid", { id }),
       };
     } catch {}
-    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback, frameworks, assets, path });
+    return json({ scan: scanView(row), model, findings, evaluation, check, tasks, runs, feedback, frameworks, assets, perspectives, path });
   }
 
   async function serveFile(id: string, rel: string): Promise<Response> {
