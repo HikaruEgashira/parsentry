@@ -90,6 +90,9 @@ struct VerifyFile {
 struct CheckFile {
     key: String,
     runs: Vec<ModelRun>,
+    /// Mutants of the system models' controls and assumptions (see `system`).
+    #[serde(default)]
+    mutations: Vec<crate::system::Mutation>,
     #[serde(default)]
     fix_attempts: u32,
 }
@@ -219,6 +222,14 @@ impl Scan {
                         .map(|a| a.id.clone())
                         .collect();
                     let mut e = m.validate_with(&self.model_dir(), &code);
+                    let inv: Option<crate::inventory::Inventory> =
+                        read(&self.p("inventory.json")).and_then(|s| serde_json::from_str(&s).ok());
+                    e.extend(crate::system::validate(
+                        m,
+                        &self.model_dir(),
+                        &code,
+                        inv.as_ref(),
+                    ));
                     // Checks run commands: only a model a person wrote may define them.
                     for t in m.traceability.iter().filter(|t| !t.checks.is_empty()) {
                         e.push(format!(
@@ -307,10 +318,12 @@ impl Scan {
             Some(c) if c.key == spec_key => c,
             prev => {
                 let runs = self.model_check(&model)?;
+                let mutations = self.mutants(&model, &runs)?;
                 let attempts = prev.map(|p| p.fix_attempts).unwrap_or(0);
                 let c = CheckFile {
                     key: spec_key,
                     runs,
+                    mutations,
                     fix_attempts: attempts,
                 };
                 std::fs::write(self.p("check.json"), serde_json::to_string_pretty(&c)?)?;
@@ -479,6 +492,11 @@ impl Scan {
             .emit("phase", serde_json::json!({ "phase": "report" }));
         let today = today();
         let mut all = findings::from_checks(&model, &check.runs, &today);
+        all.extend(crate::system::findings(
+            &model,
+            &check.runs,
+            &check.mutations,
+        ));
         for f in &mut all {
             if let Some(k) = f.known.as_ref().filter(|k| k.expired) {
                 let u = k.until.clone().unwrap_or_default();
@@ -913,6 +931,76 @@ impl Scan {
             serde_json::json!({ "artifacts": all.len(), "kinds": counts }),
         );
         Ok(all)
+    }
+
+    /// Model-check one mutant per control and assumption (operator replaced by TRUE) for
+    /// every expect=pass configuration that passed unmutated. Each mutant runs in a
+    /// copy of the module's directory, so the model itself is never changed.
+    fn mutants(&self, m: &ThreatModel, runs: &[ModelRun]) -> Result<Vec<crate::system::Mutation>> {
+        let plan = crate::system::plan(m);
+        if plan.is_empty() {
+            return Ok(vec![]);
+        }
+        let jar = tlc::locate_jar(self.fetch_tlc);
+        let mut out = Vec::new();
+        for (module, config, kind, target) in plan {
+            let passed = runs.iter().any(|r| {
+                r.module == module && r.config == config && r.result.outcome == tlc::Outcome::Pass
+            });
+            if !passed {
+                continue;
+            }
+            let src = self.model_dir().join(&module);
+            let text = read(&src).unwrap_or_default();
+            let Some(mutant) = crate::system::mutate(&text, &target) else {
+                continue;
+            };
+            let result = match &jar {
+                Ok(jar) => {
+                    let tmp = tempfile::tempdir()?;
+                    copy_dir(src.parent().unwrap(), tmp.path())?;
+                    let name = src.file_name().unwrap().to_str().unwrap().to_string();
+                    std::fs::write(tmp.path().join(&name), mutant)?;
+                    let cfg_abs = self.model_dir().join(&config);
+                    tlc::check(
+                        jar,
+                        tmp.path(),
+                        &name,
+                        cfg_abs.to_str().unwrap(),
+                        self.tlc_timeout,
+                    )
+                }
+                Err(_) => tlc::CheckResult {
+                    outcome: tlc::Outcome::Unavailable,
+                    violated: None,
+                    violation_kind: None,
+                    trace: vec![],
+                    loops_to: None,
+                    errors: vec![],
+                    distinct_states: None,
+                    seconds: 0.0,
+                },
+            };
+            let cfg = read(&self.model_dir().join(&config)).unwrap_or_default();
+            let temporal = tlc::temporal_names(&cfg);
+            let violated = result.violated.clone().or_else(|| {
+                (result.violation_kind.as_deref() == Some("temporal") && temporal.len() == 1)
+                    .then(|| temporal[0].clone())
+            });
+            self.events.emit(
+                "check",
+                serde_json::json!({ "module": module, "config": config, "mutant": target, "status": result.outcome, "violated": violated }),
+            );
+            out.push(crate::system::Mutation {
+                module,
+                config,
+                kind,
+                target,
+                outcome: result.outcome,
+                violated,
+            });
+        }
+        Ok(out)
     }
 
     fn model_check(&self, m: &ThreatModel) -> Result<Vec<ModelRun>> {

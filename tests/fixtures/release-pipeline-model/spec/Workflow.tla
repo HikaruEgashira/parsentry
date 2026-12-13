@@ -28,10 +28,13 @@ Checks ==
          ELSE checks' = "skipped"
     /\ UNCHANGED <<event, deployed>>
 
+\* The job's success() gate (the default; `if: always()` removes it).
+DeployGate == DeployRequiresSuccess => checks = "success"
+
 \* jobs.deploy: needs [checks]; runs once checks finished.
 Deploy ==
     /\ checks /= "none" /\ ~deployed
-    /\ DeployRequiresSuccess => checks = "success"
+    /\ DeployGate
     /\ deployed' = TRUE
     /\ UNCHANGED <<event, checks>>
 

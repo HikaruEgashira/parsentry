@@ -49,6 +49,12 @@ SSE は activity を seq で tail し、`id:` と Last-Event-ID で再開する�
 スキャンは人が候補から開始する (active)。scope の id は定義のハッシュなので、変更は「未探索」になり `discover --due`
 が拾う。探索結果はオントロジー (`worker/src/ontology.rs`: entities / relations。same-as・連結成分・タグのグループは読むたびに導出) としても持ち、drafts を写し、エージェントは `parsentry discover add | link | tag` で足す。候補ごとの指紋 (HEAD+index / pushed_at・ETag / ETag・Last-Modified) を discover-cache.json に持ち、変化分だけ再採点する。
 
+システムモデルと意図 (`worker/src/system.rs`): 要求工学 (Zave–Jackson: W ∧ S ⊢ R) と Leveson の intent specification
+に基づく。要件は `intent` (origin = documented | framework | inferred, rationale, refines)、implementation の spec は
+`system` (machine / environment の action、controls、assumptions) を持つ。check で TLC が通った expect pass の config に対し、
+control と assumption を 1 つずつ TRUE に置き換えた変異を TLC にかける (check.json の mutations)。どの変異でも破れない
+追跡済み性質 = intent/property-independent-of-controls、外しても宣言した要件の性質が破れない統制 = intent/control-not-needed。
+
 finding の規則と要件評価は `worker/src/findings.rs`。期待 pass のモデルの違反 = 設計リスク、
 期待 violation の健全性モデルが合格 = 性質が空虚、対応付けの欠落 = 証拠不足。
 

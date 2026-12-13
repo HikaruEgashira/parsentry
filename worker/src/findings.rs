@@ -110,6 +110,8 @@ pub mod rules {
     pub const ASSET_UNKNOWN: &str = "asset/unverified";
     pub const CHECK_FAILED: &str = "impl/check-failed";
     pub const KNOWN_RESOLVED: &str = "model/known-resolved";
+    pub const INTENT_VACUOUS: &str = "intent/property-independent-of-controls";
+    pub const INTENT_UNJUSTIFIED: &str = "intent/control-not-needed";
 }
 
 fn fp(parts: &[&str]) -> String {
