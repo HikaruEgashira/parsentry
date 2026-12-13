@@ -341,8 +341,9 @@ pipeline call for different ones. Absence of a database or personal data never m
 For each perspective, enumerate the assets through which it plays out. Start from what the system itself \
 is and does — its own components, entry points and the data it transforms — before the tooling around it; \
 the assets should let a reader recognise this system and no other. Draw a boundary wherever trust, authority \
-or data handling changes, and nowhere else: units that share the same inputs, authority and data are one \
-asset, however many files or jobs express them. Kinds: service | endpoint | table | \
+or data handling changes: each distinct way input enters (a command, a protocol handler, a network \
+listener, a tool exposed to another program) is its own asset, while repetitions that share the same \
+inputs, authority and data (many jobs, many files of one module) are one. Kinds: service | endpoint | table | \
 queue | bucket | job | function | secret | other; other assets name their service in `service`. Use \
 `METHOD /path` for HTTP routes. List the perspective ids on each asset. Record, from the code, \
 `untrusted_input` (whether it accepts input its operator does not control, from where, and what it can do \
