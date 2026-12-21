@@ -847,7 +847,9 @@ fn newest_holding(
             (_, out) => bail!("{}", tail(&out, &format!("gh api {path} failed"))),
         }
     };
-    let mut seen: BTreeMap<i64, bool> = BTreeMap::new();
+    // GitHub lists a repository's artifacts by id, which does not follow their creation time: gather
+    // the candidates of the first pages, then take them newest first by `created_at`.
+    let mut found: Vec<(i64, i64, String)> = Vec::new();
     for page in 1..=5 {
         let list = api(format!(
             "repos/{repo}/actions/artifacts?per_page=100&page={page}"
@@ -869,22 +871,31 @@ fn newest_holding(
             let Some(id) = run["id"].as_i64() else {
                 continue;
             };
-            if seen.contains_key(&id) {
-                continue;
-            }
-            let r = api(format!("repos/{repo}/actions/runs/{id}"))?;
-            let ours = r["path"]
+            let at = a["created_at"]
                 .as_str()
-                .is_some_and(|p| p.rsplit('/').next() == Some(workflow))
-                || r["workflow_id"].as_i64().map(|w| w.to_string()).as_deref() == Some(workflow);
-            seen.insert(id, ours);
-            if ours {
-                let url = r["html_url"].as_str().map(String::from);
-                return Ok(Some((id, name.to_string(), url)));
-            }
+                .and_then(parse_rfc3339)
+                .unwrap_or(i64::MIN);
+            found.push((at, id, name.to_string()));
         }
         if arts.len() < 100 {
             break;
+        }
+    }
+    found.sort_by_key(|x| std::cmp::Reverse(x.0));
+    let mut seen: BTreeMap<i64, bool> = BTreeMap::new();
+    for (_, id, name) in found {
+        if seen.contains_key(&id) {
+            continue;
+        }
+        let r = api(format!("repos/{repo}/actions/runs/{id}"))?;
+        let ours = r["path"]
+            .as_str()
+            .is_some_and(|p| p.rsplit('/').next() == Some(workflow))
+            || r["workflow_id"].as_i64().map(|w| w.to_string()).as_deref() == Some(workflow);
+        seen.insert(id, ours);
+        if ours {
+            let url = r["html_url"].as_str().map(String::from);
+            return Ok(Some((id, name, url)));
         }
     }
     Ok(None)
@@ -1543,11 +1554,12 @@ mod tests {
             d.path().join("artifacts.json"),
             concat!(
                 r#"{"artifacts":["#,
-                r#"{"name":"check-results-9","expired":false,"workflow_run":{"id":9,"head_branch":"main"}},"#,
-                r#"{"name":"apply-evidence-8","expired":false,"workflow_run":{"id":8,"head_branch":"main"}},"#,
-                r#"{"name":"apply-evidence-7","expired":false,"workflow_run":{"id":7,"head_branch":"topic"}},"#,
-                r#"{"name":"apply-evidence-6","expired":false,"workflow_run":{"id":6,"head_branch":"main"}},"#,
-                r#"{"name":"apply-evidence-5","expired":false,"workflow_run":{"id":5,"head_branch":"main"}}"#,
+                // Listed by id, not by time: run 5's artifact comes first but is older than run 6's.
+                r#"{"name":"apply-evidence-5","expired":false,"created_at":"2026-12-07T01:00:00Z","workflow_run":{"id":5,"head_branch":"main"}},"#,
+                r#"{"name":"check-results-9","expired":false,"created_at":"2026-12-07T05:30:00Z","workflow_run":{"id":9,"head_branch":"main"}},"#,
+                r#"{"name":"apply-evidence-8","expired":false,"created_at":"2026-12-07T05:20:00Z","workflow_run":{"id":8,"head_branch":"main"}},"#,
+                r#"{"name":"apply-evidence-7","expired":false,"created_at":"2026-12-07T05:10:00Z","workflow_run":{"id":7,"head_branch":"topic"}},"#,
+                r#"{"name":"apply-evidence-6","expired":false,"created_at":"2026-12-07T04:00:00Z","workflow_run":{"id":6,"head_branch":"main"}}"#,
                 r#"]}"#
             ),
         )

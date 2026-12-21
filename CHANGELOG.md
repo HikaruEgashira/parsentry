@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.8.1] - 2026-12-22
+
+- `newest_holding` takes the artifacts newest first by their creation time: GitHub lists a repository's artifacts by id, which can put an older run's evidence first.
+
 ## [4.8.0] - 2026-12-22
 
 - A `run` check's `evidence` can set `"newest_holding": true` to read the newest run of the workflow (on the branch) that holds the evidence artifact, for a workflow that makes it only when it acts, such as an apply that runs only for a change. The latest run must still have succeeded.
