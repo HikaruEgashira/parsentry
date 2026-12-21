@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.8.0] - 2026-12-22
+
+- A `run` check's `evidence` can set `"newest_holding": true` to read the newest run of the workflow (on the branch) that holds the evidence artifact, for a workflow that makes it only when it acts, such as an apply that runs only for a change. The latest run must still have succeeded.
+- System models with intent, each traced property mutation-tested on its own; inventory derives perspectives from the system; a standalone evidence collector (#602, #605–#612).
+
 ## [4.7.1] - 2026-12-13
 
 - Fixed models can re-evaluate fresh local JSON observations with `snapshot` checks. Missing or stale evidence requires review; contradictory evidence fails. CI result overrides cannot replace observations.
