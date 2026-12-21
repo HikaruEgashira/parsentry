@@ -53,6 +53,13 @@ Use the actual observation time (UTC Unix seconds, integer), not the rescan time
 - Use a regular JSON file (up to 1 MiB; basename only, ASCII letters, digits, `.`, `_`, `-`, ending in `.json`). Fixed model trees must not contain symlinks or special files. The scanner copies model files into its work directory: use redacted records, not raw secrets.
 - `verify.json` records the filename and SHA-256 of the bytes evaluated when available. This identifies the snapshot, not the authenticity or completeness of its source. Trust the collector and model separately; other check kinds such as `script` can run commands.
 
+A `run` check reads the latest completed run of a workflow. When the workflow leaves its evidence only on the runs that act (an apply that runs only for a change), let the check read the newest run that holds it; the latest run must still have succeeded:
+
+```json
+{"id":"org-apply","kind":"run","repo":"o/r","workflow":"terraform.yml","branch":"main","if_no_token":"skip",
+ "evidence":{"artifact":"apply-evidence-","file":"apply-evidence.json","field":"status","pass":["applied","nothing_to_apply"],"newest_holding":true}}
+```
+
 ## Intent
 
 - Promises become properties

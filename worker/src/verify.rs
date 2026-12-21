@@ -88,6 +88,11 @@ pub struct Evidence {
     pub field: String,
     /// The values that pass (strings; numbers and booleans compare by their JSON text).
     pub pass: Vec<String>,
+    /// Read the evidence of the newest run of the workflow (on the branch) that holds the artifact,
+    /// instead of the latest run's: for a workflow that makes it only when it acts (an apply that
+    /// runs only for a change). The latest run must still have succeeded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub newest_holding: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -712,7 +717,7 @@ fn gh_run(
     let id = r["databaseId"].as_i64().unwrap_or(0);
     // (name, created) of the run's unexpired artifacts, newest first.
     let mut arts: Vec<(String, i64)> = Vec::new();
-    if artifact.is_some() || evidence.is_some() {
+    if artifact.is_some() || evidence.is_some_and(|e| !e.newest_holding) {
         let mut cmd = gh();
         cmd.args(["api", "--paginate"]).arg(format!(
             "repos/{repo}/actions/runs/{id}/artifacts?per_page=100"
@@ -749,6 +754,43 @@ fn gh_run(
         return fail(format!("the run holds no unexpired artifact {name}"), url);
     }
     let mut detail = format!("the latest run succeeded {}h ago", age.max(0) / 3600);
+    if let Some(ev) = evidence
+        && ev.newest_holding
+    {
+        let (eid, name, eurl) = match newest_holding(repo, workflow, branch, &ev.artifact) {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                return fail(
+                    format!(
+                        "no run of {workflow} holds an unexpired evidence artifact {}",
+                        ev.artifact
+                    ),
+                    url,
+                );
+            }
+            Err(e) => return fail(format!("{e:#}"), url),
+        };
+        let at = eurl.clone().unwrap_or_else(|| format!("run {eid}"));
+        return match read_evidence(repo, eid, &name, ev) {
+            Ok(v) if ev.pass.contains(&v) => {
+                detail.push_str(&format!(
+                    "; evidence {}:{} of {at} = {v}",
+                    ev.file, ev.field
+                ));
+                (Status::Passed, detail, eurl.or(url))
+            }
+            Ok(v) => fail(
+                format!(
+                    "evidence {name}/{} {} of {at} is {v}, not one of {}",
+                    ev.file,
+                    ev.field,
+                    ev.pass.join(", ")
+                ),
+                eurl.or(url),
+            ),
+            Err(e) => fail(format!("evidence {name}/{}: {e:#}", ev.file), eurl.or(url)),
+        };
+    }
     if let Some(ev) = evidence {
         // Only the judged attempt's evidence counts: an artifact of an earlier attempt of the
         // same run was made before this attempt started.
@@ -784,6 +826,68 @@ fn gh_run(
         }
     }
     (Status::Passed, detail, url)
+}
+
+/// The newest unexpired artifact named `prefix…` of a run of `workflow` (on `branch`): the run id,
+/// the artifact's name and the run's URL. The repository's artifacts come newest first; at most
+/// five pages of them are read, and each candidate run is looked up once.
+fn newest_holding(
+    repo: &str,
+    workflow: &str,
+    branch: Option<&str>,
+    prefix: &str,
+) -> Result<Option<(i64, String, Option<String>)>> {
+    let api = |path: String| -> Result<serde_json::Value> {
+        let mut cmd = gh();
+        cmd.arg("api").arg(&path);
+        match run_with_timeout(cmd, Duration::from_secs(60))? {
+            (Some(0), out) => {
+                serde_json::from_str(out.trim()).with_context(|| format!("gh api {path}"))
+            }
+            (_, out) => bail!("{}", tail(&out, &format!("gh api {path} failed"))),
+        }
+    };
+    let mut seen: BTreeMap<i64, bool> = BTreeMap::new();
+    for page in 1..=5 {
+        let list = api(format!(
+            "repos/{repo}/actions/artifacts?per_page=100&page={page}"
+        ))?;
+        let arts = list["artifacts"].as_array().cloned().unwrap_or_default();
+        for a in &arts {
+            let Some(name) = a["name"].as_str() else {
+                continue;
+            };
+            if a["expired"] == serde_json::Value::Bool(true) || !name.starts_with(prefix) {
+                continue;
+            }
+            let run = &a["workflow_run"];
+            if let Some(b) = branch
+                && run["head_branch"].as_str() != Some(b)
+            {
+                continue;
+            }
+            let Some(id) = run["id"].as_i64() else {
+                continue;
+            };
+            if seen.contains_key(&id) {
+                continue;
+            }
+            let r = api(format!("repos/{repo}/actions/runs/{id}"))?;
+            let ours = r["path"]
+                .as_str()
+                .is_some_and(|p| p.rsplit('/').next() == Some(workflow))
+                || r["workflow_id"].as_i64().map(|w| w.to_string()).as_deref() == Some(workflow);
+            seen.insert(id, ours);
+            if ours {
+                let url = r["html_url"].as_str().map(String::from);
+                return Ok(Some((id, name.to_string(), url)));
+            }
+        }
+        if arts.len() < 100 {
+            break;
+        }
+    }
+    Ok(None)
 }
 
 /// Download one artifact of a run and read `field` from its JSON `file`, as text.
@@ -1100,6 +1204,7 @@ mod tests {
                         file: "../x.json".into(),
                         field: "".into(),
                         pass: vec![],
+                        newest_holding: false,
                     }),
                     if_no_token: None,
                 },
@@ -1268,8 +1373,12 @@ mod tests {
         assert_eq!(*if_no_token, Some(IfNoToken::Skip));
     }
 
+    /// The tests that point PARSENTRY_GH at a stand-in run one at a time.
+    static GH_STAND_IN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn runs_must_be_fresh_successful_and_hold_evidence() {
+        let _gh = GH_STAND_IN.lock().unwrap_or_else(|e| e.into_inner());
         let d = tempfile::tempdir().unwrap();
         // A stand-in for gh: the run list, the artifacts and their contents come from files.
         let gh = d.path().join("gh");
@@ -1327,6 +1436,7 @@ mod tests {
                         file: "result.json".into(),
                         field: "summary.status".into(),
                         pass: vec!["clean".into(), "ok".into()],
+                        newest_holding: false,
                     }),
                     if_no_token: None,
                 },
@@ -1394,6 +1504,123 @@ mod tests {
         std::fs::write(d.path().join("runs.json"), "[]").unwrap();
         assert!(go(rc(None, None, None)).detail.contains("no completed run"));
         unsafe { std::env::remove_var("PARSENTRY_GH") };
+    }
+
+    #[test]
+    fn newest_holding_reads_the_newest_run_that_made_the_evidence() {
+        let _gh = GH_STAND_IN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tempfile::tempdir().unwrap();
+        // The latest run (9) made no evidence; run 8 is of another workflow, run 7 of another
+        // branch; run 6 holds the newest apply evidence of the workflow on main.
+        let gh = d.path().join("gh");
+        std::fs::write(
+            &gh,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {0}/calls\ncase \"$1 $2\" in\n\
+                 'run list') cat {0}/runs.json ;;\n\
+                 'run download') for a; do dir=$a; done; echo \"$*\" > {0}/downloaded; cp {0}/apply-evidence.json \"$dir/\" ;;\n\
+                 'api repos/o/r/actions/artifacts?per_page=100&page=1') cat {0}/artifacts.json ;;\n\
+                 'api repos/o/r/actions/runs/8') echo '{{\"path\":\".github/workflows/other.yml\",\"workflow_id\":2,\"html_url\":\"https://example.test/run/8\"}}' ;;\n\
+                 'api repos/o/r/actions/runs/6') echo '{{\"path\":\".github/workflows/terraform.yml\",\"workflow_id\":1,\"html_url\":\"https://example.test/run/6\"}}' ;;\n\
+                 *) echo unexpected \"$*\" >&2; exit 1 ;;\nesac\n",
+                d.path().display()
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let runs = |conclusion: &str| {
+            std::fs::write(
+                d.path().join("runs.json"),
+                format!(r#"[{{"conclusion":"{conclusion}","updatedAt":"2026-12-07T06:00:00Z","startedAt":"2026-12-07T05:00:00Z","url":"https://example.test/run/9","databaseId":9}}]"#),
+            )
+            .unwrap()
+        };
+        std::fs::write(
+            d.path().join("artifacts.json"),
+            concat!(
+                r#"{"artifacts":["#,
+                r#"{"name":"check-results-9","expired":false,"workflow_run":{"id":9,"head_branch":"main"}},"#,
+                r#"{"name":"apply-evidence-8","expired":false,"workflow_run":{"id":8,"head_branch":"main"}},"#,
+                r#"{"name":"apply-evidence-7","expired":false,"workflow_run":{"id":7,"head_branch":"topic"}},"#,
+                r#"{"name":"apply-evidence-6","expired":false,"workflow_run":{"id":6,"head_branch":"main"}},"#,
+                r#"{"name":"apply-evidence-5","expired":false,"workflow_run":{"id":5,"head_branch":"main"}}"#,
+                r#"]}"#
+            ),
+        )
+        .unwrap();
+        let evidence = |status: &str| {
+            std::fs::write(
+                d.path().join("apply-evidence.json"),
+                format!(r#"{{"schema_version":2,"status":"{status}"}}"#),
+            )
+            .unwrap()
+        };
+        let c = check(
+            "r",
+            Kind::Run {
+                repo: "o/r".into(),
+                workflow: "terraform.yml".into(),
+                branch: Some("main".into()),
+                artifact: None,
+                max_age: None,
+                evidence: Some(Evidence {
+                    artifact: "apply-evidence-".into(),
+                    file: "apply-evidence.json".into(),
+                    field: "status".into(),
+                    pass: vec!["applied".into(), "nothing_to_apply".into()],
+                    newest_holding: true,
+                }),
+                if_no_token: None,
+            },
+        );
+        let now = parse_rfc3339("2026-12-07T12:00:00Z").unwrap();
+        let go = || {
+            // SAFETY of the env var: GH_STAND_IN serialises the tests that set PARSENTRY_GH.
+            let _ = std::fs::remove_file(d.path().join("calls"));
+            unsafe { std::env::set_var("PARSENTRY_GH", &gh) };
+            let o = run(&model(vec![c.clone()]), d.path(), &Results::default(), now).remove(0);
+            unsafe { std::env::remove_var("PARSENTRY_GH") };
+            o
+        };
+        runs("success");
+        evidence("applied");
+        let o = go();
+        assert_eq!(o.status, Status::Passed, "{}", o.detail);
+        assert!(
+            o.detail.contains("of https://example.test/run/6 = applied"),
+            "{}",
+            o.detail
+        );
+        assert_eq!(o.evidence.as_deref(), Some("https://example.test/run/6"));
+        let got = std::fs::read_to_string(d.path().join("downloaded")).unwrap();
+        assert!(
+            got.starts_with("run download 6 ") && got.contains("-n apply-evidence-6 "),
+            "{got}"
+        );
+        // Run 5 is never looked up: the newest holding run is enough.
+        let calls = std::fs::read_to_string(d.path().join("calls")).unwrap();
+        assert!(!calls.contains("runs/5"), "{calls}");
+        evidence("stopped");
+        let o = go();
+        assert_eq!(o.status, Status::Failed);
+        assert!(
+            o.detail
+                .contains("is stopped, not one of applied, nothing_to_apply"),
+            "{}",
+            o.detail
+        );
+        // The latest run must still have succeeded.
+        evidence("applied");
+        runs("failure");
+        assert!(go().detail.contains("concluded failure"));
+        // No run of the workflow holds it.
+        runs("success");
+        std::fs::write(d.path().join("artifacts.json"), r#"{"artifacts":[]}"#).unwrap();
+        assert!(go().detail.contains("no run of terraform.yml holds"));
     }
 
     #[test]
