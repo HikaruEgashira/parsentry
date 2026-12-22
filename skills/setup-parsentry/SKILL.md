@@ -39,7 +39,9 @@ scanning skill. Do every step yourself; stop only for something that needs the u
    limit concurrency, write `$PARSENTRY_HOME/harness.yaml` (the path is printed). Set `language: ja`
    there when the user works in Japanese, so agent-written text and reports are Japanese by default.
 7. **Keep it running.** On macOS run `scripts/install-launchd.sh`: it loads `dev.parsentry.web`
-   (the screen, restarted on exit and at login) and `dev.parsentry.discover` (discovery every 6 hours).
+   and `dev.parsentry.discover`. launchd holds the web socket and starts `parsentry web-gate` on the first connection.
+   The gate starts the screen and shuts it down after an idle period. Discovery checks for due scopes
+   when `scopes.yaml` changes and on the interval in `launchd/discover.plist.in`.
    On Linux, run `bun web/src/server.ts` under a systemd user unit with the same environment.
    Confirm `curl -s http://127.0.0.1:8766/api/health` returns `{"ok":true}`.
 8. **Discovery.** Run `parsentry scope init` to write `$PARSENTRY_HOME/scopes.yaml` (defaults: `ghq root`
