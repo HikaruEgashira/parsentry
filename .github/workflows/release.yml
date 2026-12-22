@@ -45,6 +45,7 @@ jobs:
         with:
           name: parsentry-${{ matrix.target }}
           path: parsentry-${{ matrix.target }}.tar.gz
+          retention-days: 3
 
   publish:
     name: Publish to crates.io
