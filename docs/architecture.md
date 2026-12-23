@@ -131,7 +131,8 @@ are derived on every read and never stored: `same-as` (same type and canonical k
 
 `parsentry scan --no-agent --model <dir>` runs without any harness: inventory, model, fix,
 conformance and translate are skipped, and no LLM result, cached or not, enters the verdict. Without
-a model it exits 2; with `--fail-on-error` a Failed evaluation exits 1. `cue` is required in this mode.
+a model it exits 2; with `--fail-on-error` a Failed evaluation exits 1 unless it reports at least
+one error and every error is a known, unexpired violation. In that case it exits 0. This mode requires `cue`.
 
 Checks for this repository run locally. After committing, `scripts/quality.sh` runs fmt, clippy,
 the Rust tests and the Bun tests on a clean checkout of `HEAD` and, only if all pass, writes
