@@ -229,7 +229,7 @@ reports; there is no inventory, model, fix or translate phase.
   agent-written model. Japanese appears where the model gives `ja` (`ja.text` on a requirement).
 - Threats with `locations` that point into the inputs still get a conformance review by the agent.
 
-[`examples/change-control`](../examples/change-control) has a catalog and a model with a model that
+[`examples/change-control`](../examples/change-control) has a catalog and a model that
 passes, a sanity model TLC must violate (the guard is not vacuous), an emergency path that breaks a
 requirement, and deterministic checks for a configuration value
 (`--check-results examples/change-control/tftest.json`).
@@ -275,9 +275,11 @@ A check id is unique within the model, except that the same check (same id and d
 several requirements: it runs once and its result counts for each. The same id with a different
 definition is an error.
 
-Paths are relative to the model directory. Anything short of a pass — a failure, a stale or missing run,
-missing evidence, a tool that cannot run — is an `impl/check-failed` error and fails the requirement; it is
-never Needs Review. A requirement whose checks all pass is Passed even without a property.
+Paths are relative to the model directory. Failed checks, including stale or missing workflow runs,
+missing required artifacts and commands that cannot run, produce an `impl/check-failed` error.
+An `external` check needs review, as does a `snapshot` with missing, invalid or stale evidence.
+A valid snapshot that contradicts the expected value fails. A run skipped under
+`if_no_token: skip` is Not Run. A requirement whose checks all pass is Passed even without a property.
 
 The `verify` phase runs between ingest and check, once per `parsentry scan`, and records every outcome in
 `verify.json`. Parsentry holds no credentials: commands inherit the environment (`GH_TOKEN` for `gh`,
