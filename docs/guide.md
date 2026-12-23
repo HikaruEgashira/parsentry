@@ -418,7 +418,8 @@ Every run executes inside the agent sandbox (next section). Profiles are tried i
 first tool call fails over to the next profile; auth and quota failures trip the profile for 1m → 5m →
 30m. Every run is recorded with model, tokens, cost and latency, and its transcript (text, thinking,
 tool calls and results) is kept. `--agent CMD` runs an ad-hoc harness; `--fail-on-error` exits 1 on a
-Failed evaluation for CI gates; `--no-agent` runs without any harness (see Continuous evaluation in CI).
+Failed evaluation, including one with no errors. If it reports one or more errors and all are known,
+unexpired violations, the exit code is 0. `--no-agent` runs without any harness (see Continuous evaluation in CI).
 
 ```yaml
 # $PARSENTRY_HOME/harness.yaml
