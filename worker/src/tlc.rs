@@ -117,16 +117,24 @@ fn verify_jar(p: &Path) -> Result<bool> {
 /// Run TLC on `module` with `config`, both relative to `dir`.
 pub fn check(jar: &Path, dir: &Path, module: &str, config: &str, timeout: Duration) -> CheckResult {
     let started = Instant::now();
-    let meta =
-        std::env::temp_dir().join(format!("parsentry-tlc-{}-{}", std::process::id(), unique()));
+    // Private to this run. TLC unpacks the standard modules (Naturals.tla, ...) into
+    // java.io.tmpdir under fixed names and deletes them when it exits, so runs sharing that
+    // directory read each other's half-written or deleted modules and report a broken spec.
+    let scratch = match tempfile::Builder::new().prefix("parsentry-tlc-").tempdir() {
+        Ok(d) => d,
+        Err(e) => return unavailable(format!("cannot create a temp directory: {e}"), started),
+    };
+    let mut tmpdir = std::ffi::OsString::from("-Djava.io.tmpdir=");
+    tmpdir.push(scratch.path());
     let child = Command::new(std::env::var("PARSENTRY_JAVA").unwrap_or_else(|_| "java".into()))
         .current_dir(dir)
+        .arg(tmpdir)
         .args(["-XX:+UseParallelGC", "-Xss16m", "-cp"])
         .arg(jar)
         .args([
             "tlc2.TLC", "-tool", "-workers", "auto", "-cleanup", "-metadir",
         ])
-        .arg(&meta)
+        .arg(scratch.path().join("states"))
         .args(["-config", config, module])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -154,7 +162,6 @@ pub fn check(jar: &Path, dir: &Path, module: &str, config: &str, timeout: Durati
             Ok(None) if started.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = std::fs::remove_dir_all(&meta);
                 return unavailable(
                     format!(
                         "TLC timed out after {}s; shrink the model's constants",
@@ -169,7 +176,6 @@ pub fn check(jar: &Path, dir: &Path, module: &str, config: &str, timeout: Durati
     }
     let out = out_t.join().unwrap_or_default();
     let err = err_t.join().unwrap_or_default();
-    let _ = std::fs::remove_dir_all(&meta);
     let mut r = parse(&out);
     if r.outcome == Outcome::Error && r.errors.is_empty() && !err.trim().is_empty() {
         r.errors.push(err.trim().chars().take(2000).collect());

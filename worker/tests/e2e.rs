@@ -1,6 +1,6 @@
 //! End-to-end: drive a full scan with a stand-in agent and real TLC.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn root() -> PathBuf {
@@ -10,13 +10,10 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn bin() -> Command {
+/// The worker with its state under `home`. Tests run in parallel, so each has its own.
+fn bin(home: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_parsentry"));
-    // Isolate the local state database per test process.
-    c.env(
-        "PARSENTRY_HOME",
-        std::env::temp_dir().join(format!("parsentry-e2e-{}", std::process::id())),
-    );
+    c.env("PARSENTRY_HOME", home);
     c
 }
 
@@ -26,7 +23,7 @@ fn tlc_available() -> bool {
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
-        && bin()
+        && bin(tempfile::tempdir().unwrap().path())
             .arg("setup")
             .output()
             .map(|o| o.status.success())
@@ -69,9 +66,10 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     if !harness_ready() {
         return;
     }
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let r = root();
-    let out = bin()
+    let out = bin(home.path())
         .args(["scan", "--json", "--workdir"])
         .arg(work.path())
         .arg("--agent")
@@ -124,7 +122,12 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
                 .iter()
                 .any(|s| s["action"].as_str().unwrap().starts_with("Hotfix"))
         })
-        .unwrap_or_else(|| panic!("counterexample goes through the hotfix path: {violations:#?}"));
+        .unwrap_or_else(|| {
+            panic!(
+                "counterexample goes through the hotfix path: {violations:#?}\ncheck.json: {}",
+                read("check.json")
+            )
+        });
     assert_eq!(violated["requirements"][0], "RP-01.02");
     assert!(
         findings
@@ -190,7 +193,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     );
 
     // The CLI reads the findings back, filtered.
-    let o = bin()
+    let o = bin(home.path())
         .args(["results", "--json", "--level", "error"])
         .arg(work.path())
         .output()
@@ -202,7 +205,10 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     assert!(!errs.is_empty() && errs.iter().all(|f| f["level"] == "error"));
 
     // Across scans: the scan's findings appear by fingerprint, with the scan they came from.
-    let o = bin().args(["results", "--all", "--json"]).output().unwrap();
+    let o = bin(home.path())
+        .args(["results", "--all", "--json"])
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let all: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     let hit = all["findings"]
@@ -216,7 +222,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
 
     // The exploration path: phases chain, tasks hang from their phase, and the agent's own
     // node (added through the CLI during its run) hangs from its task.
-    let o = bin()
+    let o = bin(home.path())
         .args(["path", "show", "--json", "--scan"])
         .arg(work.path())
         .output()
@@ -233,7 +239,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     assert!(edge("phase:model", "phase:conformance"), "{path}");
     assert!(edge("phase:conformance", "task:T2"), "{path}");
     assert!(edge("task:T2", "deploy-always"), "{path}");
-    let o = bin()
+    let o = bin(home.path())
         .args(["broadcast", "--kind", "nope", "--scan"])
         .arg(work.path())
         .arg("x")
@@ -242,13 +248,15 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     assert!(!o.status.success(), "unknown broadcast kinds are refused");
 
     // The local store recorded the scan, the harness runs with usage, and the transcript.
-    let db = std::env::temp_dir()
-        .join(format!("parsentry-e2e-{}", std::process::id()))
-        .join("parsentry.db");
+    let db = home.path().join("parsentry.db");
     let q = |sql: &str| {
-        let o = Command::new("sqlite3").arg(&db).arg(sql).output();
-        o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default()
+        let o = Command::new("sqlite3").arg(&db).arg(sql).output().unwrap();
+        assert!(
+            o.status.success(),
+            "{sql}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
     };
     if Command::new("sqlite3").arg("-version").output().is_ok() {
         let id = work
@@ -291,7 +299,7 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
     }
 
     // A second run is served from state: no agent round, same result.
-    let again = bin()
+    let again = bin(home.path())
         .args(["scan", "--workdir"])
         .arg(work.path())
         .arg(r.join("examples/release-pipeline"))
@@ -302,8 +310,9 @@ fn release_pipeline_scan_finds_the_hotfix_bypass() {
 
 #[test]
 fn skill_mode_prints_the_model_prompt() {
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
-    let out = bin()
+    let out = bin(home.path())
         .args(["scan", "--workdir"])
         .arg(work.path())
         .arg(root().join("examples/release-pipeline"))
@@ -333,9 +342,10 @@ fn skill_mode_prints_the_model_prompt() {
 
 #[test]
 fn invalid_model_is_sent_back_with_errors() {
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let ex = root().join("examples/release-pipeline");
-    bin()
+    bin(home.path())
         .args(["scan", "--workdir"])
         .arg(work.path())
         .arg(&ex)
@@ -346,7 +356,7 @@ fn invalid_model_is_sent_back_with_errors() {
         r#"{"system":"x","requirements":[],"threats":[],"specs":[],"traceability":[]}"#,
     )
     .unwrap();
-    let out = bin()
+    let out = bin(home.path())
         .args(["scan", "--workdir"])
         .arg(work.path())
         .arg(&ex)
@@ -359,10 +369,11 @@ fn invalid_model_is_sent_back_with_errors() {
 
 #[test]
 fn agent_written_models_may_not_define_checks() {
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let ex = root().join("examples/release-pipeline");
     let scan = || {
-        bin()
+        bin(home.path())
             .args(["scan", "--workdir"])
             .arg(work.path())
             .arg(&ex)
@@ -395,9 +406,10 @@ fn privacy_policy_is_evaluated_per_asset() {
     if !harness_ready() {
         return;
     }
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let r = root();
-    let out = bin()
+    let out = bin(home.path())
         .args(["scan", "--workdir"])
         .arg(work.path())
         .arg("--agent")
@@ -463,9 +475,10 @@ fn controls_and_assumptions_are_mutation_tested_against_their_intent() {
         }
         return;
     }
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let fx = root().join("tests/fixtures/intent-model");
-    let out = bin()
+    let out = bin(home.path())
         .args(["scan", "--workdir"])
         .arg(work.path())
         .arg("--model")
@@ -516,6 +529,88 @@ fn controls_and_assumptions_are_mutation_tested_against_their_intent() {
     assert_eq!(res("R3"), "Failed");
 }
 
+/// TLC unpacks its standard modules into java.io.tmpdir. Runs that share one race on those
+/// files, so a check must not read the JVM's default: here that default is unusable.
+#[test]
+fn tlc_does_not_share_the_java_temp_directory() {
+    if !tlc_available() {
+        if std::env::var("CI").is_ok() {
+            panic!("TLC must be available in CI");
+        }
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let shared = tempfile::tempdir().unwrap();
+    for module in ["Naturals", "Sequences", "FiniteSets", "TLC", "Integers"] {
+        std::fs::create_dir(shared.path().join(format!("{module}.tla"))).unwrap();
+    }
+    // The fixture, with a spec that needs a standard module.
+    let fx = root().join("tests/fixtures/intent-model");
+    let copy = tempfile::tempdir().unwrap();
+    for e in walk(&fx) {
+        let dest = copy.path().join(e.strip_prefix(&fx).unwrap());
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(&e, &dest).unwrap();
+    }
+    let spec = copy.path().join("model/spec/Gate.tla");
+    let text = std::fs::read_to_string(&spec).unwrap();
+    let (header, body) = text.split_once('\n').unwrap();
+    std::fs::write(&spec, format!("{header}\nEXTENDS Naturals\n{body}")).unwrap();
+    let out = bin(home.path())
+        .args(["scan", "--workdir"])
+        .arg(work.path())
+        .arg("--model")
+        .arg(copy.path().join("model"))
+        .arg(copy.path().join("requirements.md"))
+        .env(
+            "JAVA_TOOL_OPTIONS",
+            format!("-Djava.io.tmpdir={}", shared.path().display()),
+        )
+        .output()
+        .unwrap();
+    let check = std::fs::read_to_string(work.path().join("check.json")).unwrap();
+    assert!(
+        out.status.success(),
+        "{}\n{check}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let check: serde_json::Value = serde_json::from_str(&check).unwrap();
+    let runs = check["runs"].as_array().unwrap();
+    assert!(!runs.is_empty());
+    for run in runs {
+        assert!(
+            ["pass", "violation"].contains(&run["result"]["outcome"].as_str().unwrap()),
+            "{run:#}"
+        );
+    }
+}
+
+/// A crate version cannot be published twice: nothing may reach crates.io before every
+/// target has built, or a failed build leaves a version that cannot be released again.
+#[test]
+fn release_publishes_only_after_every_target_built() {
+    let text = std::fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
+    let w: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let jobs = &w["jobs"];
+    let needs = |job: &str| -> Vec<&str> {
+        match &jobs[job]["needs"] {
+            serde_yaml::Value::String(s) => vec![s],
+            serde_yaml::Value::Sequence(v) => v.iter().map(|x| x.as_str().unwrap()).collect(),
+            _ => vec![],
+        }
+    };
+    assert_eq!(needs("publish"), ["build"]);
+    assert_eq!(needs("release"), ["build", "publish"]);
+    // A job condition such as always() would run them after a failed build.
+    for job in ["publish", "release"] {
+        assert!(jobs[job]["if"].is_null(), "{job} has a condition");
+    }
+    assert!(jobs["build"]["continue-on-error"].is_null());
+    assert_eq!(w["on"]["push"]["tags"][0], "v*");
+    assert_eq!(jobs["publish"]["permissions"]["id-token"], "write");
+}
+
 #[test]
 fn hand_written_model_is_checked_without_an_agent() {
     if !tlc_available() {
@@ -524,11 +619,12 @@ fn hand_written_model_is_checked_without_an_agent() {
         }
         return;
     }
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let ex = root().join("examples/change-control");
     // No --agent and no harness: a phase that needed an agent would print its prompt.
     let scan = |model: &std::path::Path| {
-        bin()
+        bin(home.path())
             .args(["scan", "--workdir"])
             .arg(work.path())
             .arg("--model")
@@ -706,7 +802,7 @@ fn hand_written_model_is_checked_without_an_agent() {
     );
 }
 
-fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
+fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
@@ -940,6 +1036,7 @@ fn gemara_schema_is_enforced_on_catalogs() {
     if !cue_available() || !tlc_available() {
         return;
     }
+    let home = tempfile::tempdir().unwrap();
     let ex = root().join("examples/change-control");
     let copy = tempfile::tempdir().unwrap();
     for e in walk(&ex) {
@@ -948,7 +1045,7 @@ fn gemara_schema_is_enforced_on_catalogs() {
         std::fs::copy(&e, &dest).unwrap();
     }
     let scan = |extra: &[&str], cue: Option<&str>| {
-        let mut c = bin();
+        let mut c = bin(home.path());
         c.args(["scan", "--workdir"])
             .arg(tempfile::tempdir().unwrap().path())
             .args(extra)
@@ -989,9 +1086,10 @@ fn gemara_schema_is_enforced_on_catalogs() {
 
 #[test]
 fn scan_fails_closed_without_the_sandbox() {
+    let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let r = root();
-    let out = bin()
+    let out = bin(home.path())
         .args(["scan", "--workdir"])
         .arg(work.path())
         .arg("--agent")
@@ -1041,8 +1139,7 @@ fn sandbox_denies_and_logs_what_the_agent_may_not_do() {
     let outside = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let r = root();
-    let out = bin()
-        .env("PARSENTRY_HOME", home.path())
+    let out = bin(home.path())
         .args(["scan", "--json", "--workdir"])
         .arg(work.path())
         .arg("--agent")
@@ -1100,8 +1197,7 @@ fn reading_a_honeytoken_stops_the_run_without_leaking_it() {
     let work = tempfile::tempdir().unwrap();
     let r = root();
     let started = std::time::Instant::now();
-    let out = bin()
-        .env("PARSENTRY_HOME", home.path())
+    let out = bin(home.path())
         .args(["scan", "--json", "--workdir"])
         .arg(work.path())
         .arg("--agent")

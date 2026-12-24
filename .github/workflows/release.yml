@@ -49,6 +49,8 @@ jobs:
 
   publish:
     name: Publish to crates.io
+    # A published version cannot be replaced: every target must build first.
+    needs: build
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:

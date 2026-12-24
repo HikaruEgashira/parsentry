@@ -27,12 +27,12 @@
 		<string>@PARSENTRY_BIN@</string>
 		<string>web-gate</string>
 		<string>--web</string>
-		<string>@REPO_ROOT@/web</string>
+		<string>@APP@/web</string>
 		<string>--bun</string>
 		<string>@BUN@</string>
 	</array>
 	<key>WorkingDirectory</key>
-	<string>@REPO_ROOT@/web</string>
+	<string>@APP@/web</string>
 	<key>Sockets</key>
 	<dict>
 		<key>web</key>

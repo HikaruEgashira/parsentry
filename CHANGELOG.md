@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.2] - 2026-12-24
+
+- Scans that run at the same time no longer report a broken spec at random: every TLC run gets its own Java temp directory. TLC unpacks its standard modules there under fixed names, so concurrent runs overwrote and deleted each other's files.
+- The agent sandbox keeps settings, hooks and instruction files read-only in `CLAUDE_CONFIG_DIR` and `CODEX_HOME` too. Before, only the files in `~/.claude` and `~/.codex` were protected.
+- `scripts/install-launchd.sh` installs a copy of the worker and the screen in `$PARSENTRY_HOME/app`, so the services keep running when the checkout is deleted.
+- A release publishes to crates.io only after every target has built.
+
 ## [4.8.1] - 2026-12-22
 
 - `newest_holding` takes the artifacts newest first by their creation time: GitHub lists a repository's artifacts by id, which can put an older run's evidence first.

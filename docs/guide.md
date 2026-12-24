@@ -516,6 +516,9 @@ scripts/install-launchd.sh             # builds the worker and the screen, loads
 scripts/install-launchd.sh uninstall
 ```
 
+The services run from a copy in `$PARSENTRY_HOME/app`, so the checkout or worktree that installed them
+can be deleted. Run the script again to install a newer build.
+
 - **Dashboard** — scans, evaluations, tokens and cost, and the scopes in force.
 - **Discovery** — the candidates, and the scopes from scopes.yaml (read-only, with the file). The search
   box beside the heading filters the candidates as you type; **Enter** also searches local clones and
