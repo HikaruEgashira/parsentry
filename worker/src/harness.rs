@@ -405,7 +405,7 @@ impl Pool<'_> {
                 &mut command,
                 &self.workdir,
                 &crate::store::home().join("scans"),
-                &sandbox::codex_home(&sb.home),
+                &sb.agent_dirs.codex,
                 &mut policy,
             ) {
                 Ok(runtime) => runtime,
@@ -593,9 +593,7 @@ impl Pool<'_> {
                 startup_error(
                     &stderr_tail,
                     agent == sandbox::Agent::Codex
-                        && sandbox::codex_home(&sb.home)
-                            .join("installation_id")
-                            .is_symlink(),
+                        && sb.agent_dirs.codex.join("installation_id").is_symlink(),
                 )
             });
             format!("{} exited {:?}: {}", p.name, code, tail)

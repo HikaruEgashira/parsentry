@@ -81,6 +81,8 @@ pub struct Sandbox {
     /// The parsentry database the agent reports to.
     pub db: PathBuf,
     pub home: PathBuf,
+    /// Where the agent CLIs keep their state and configuration.
+    pub agent_dirs: AgentDirs,
     /// This scan's honeytokens, planted in the work directory.
     pub honey: Option<Arc<crate::honeytoken::Set>>,
 }
@@ -105,6 +107,7 @@ impl Sandbox {
                 .filter_map(|p| p.canonicalize().ok())
                 .collect(),
             db: crate::store::home().join("parsentry.db"),
+            agent_dirs: AgentDirs::from_env(&home),
             home,
             honey: Some(Arc::new(crate::honeytoken::Set::plant(workdir)?)),
         };
@@ -213,26 +216,57 @@ const SECRETS: &[&str] = &[
 ];
 
 /// Agent CLI state that decides what runs outside the sandbox later (hooks, MCP
-/// servers, instructions): writable state directories, but never these.
+/// servers, instructions), relative to the CLI's state directory: the directory is
+/// writable, but never these.
 const CLAUDE_CONFIG: &[&str] = &[
-    ".claude/settings.json",
-    ".claude/settings.local.json",
-    ".claude/CLAUDE.md",
-    ".claude/hooks",
-    ".claude/commands",
-    ".claude/agents",
-    ".claude/skills",
-    ".claude/plugins",
-    ".claude/output-styles",
-    ".claude/rules",
+    "settings.json",
+    "settings.local.json",
+    "CLAUDE.md",
+    "hooks",
+    "commands",
+    "agents",
+    "skills",
+    "plugins",
+    "output-styles",
+    "rules",
+    // Its place when CLAUDE_CONFIG_DIR is set; `~/.claude.json` otherwise.
     ".claude.json",
 ];
-const CODEX_CONFIG: &[&str] = &[".codex/config.toml", ".codex/AGENTS.md", ".codex/rules"];
+const CODEX_CONFIG: &[&str] = &["config.toml", "AGENTS.md", "rules"];
 
-pub fn codex_home(home: &Path) -> PathBuf {
-    std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".codex"))
+/// The state directories of the agent CLIs. Resolved from the environment once, so a
+/// policy depends only on its `Sandbox`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentDirs {
+    pub claude: PathBuf,
+    pub codex: PathBuf,
+}
+
+impl AgentDirs {
+    pub fn from_env(home: &Path) -> Self {
+        Self::resolve(
+            home,
+            std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
+            std::env::var_os("CODEX_HOME").map(PathBuf::from),
+        )
+    }
+
+    fn resolve(home: &Path, claude: Option<PathBuf>, codex: Option<PathBuf>) -> Self {
+        AgentDirs {
+            claude: claude.unwrap_or_else(|| home.join(".claude")),
+            codex: codex.unwrap_or_else(|| home.join(".codex")),
+        }
+    }
+}
+
+/// `names` under the CLI's state directory and under its default place, which a run
+/// started without the variable reads.
+fn protected(dir: &Path, default: PathBuf, names: &[&str]) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = names.iter().map(|n| dir.join(n)).collect();
+    if dir != default {
+        v.extend(names.iter().map(|n| default.join(n)));
+    }
+    v
 }
 
 /// The filesystem and network policy of one run.
@@ -305,19 +339,18 @@ impl Sandbox {
         let home = &self.home;
         match agent {
             Agent::Claude => {
-                allow_write.push(
-                    std::env::var_os("CLAUDE_CONFIG_DIR")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| home.join(".claude")),
-                );
+                let dir = &self.agent_dirs.claude;
+                allow_write.push(dir.clone());
                 // Its version locks and its log cache.
                 allow_write.push(home.join(".local/state/claude"));
                 allow_write.push(home.join("Library/Caches/claude-cli-nodejs"));
-                deny_write.extend(CLAUDE_CONFIG.iter().map(|r| home.join(r)));
+                deny_write.extend(protected(dir, home.join(".claude"), CLAUDE_CONFIG));
+                deny_write.push(home.join(".claude.json"));
             }
             Agent::Codex => {
-                allow_write.push(codex_home(home));
-                deny_write.extend(CODEX_CONFIG.iter().map(|r| home.join(r)));
+                let dir = &self.agent_dirs.codex;
+                allow_write.push(dir.clone());
+                deny_write.extend(protected(dir, home.join(".codex"), CODEX_CONFIG));
             }
             Agent::Other => {}
         }
@@ -1341,6 +1374,7 @@ mod tests {
             inputs: vec![home.join("src")],
             db: home.join("ps/parsentry.db"),
             home: home.to_path_buf(),
+            agent_dirs: AgentDirs::resolve(home, None, None),
             honey: None,
         }
     }
@@ -1407,6 +1441,33 @@ mod tests {
         assert!(p.allow_write.contains(&home.join(".codex")));
         assert!(p.deny_write.contains(&home.join(".codex/config.toml")));
         assert!(p.egress.contains(&"chatgpt.com:443".to_string()));
+    }
+
+    #[test]
+    fn policy_follows_the_configured_agent_directories() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let (claude, codex) = (home.join("alt/claude"), home.join("alt/codex"));
+        let mut sb = sandbox(home);
+        sb.agent_dirs = AgentDirs::resolve(home, Some(claude.clone()), Some(codex.clone()));
+        let prompt = home.join("wd/conformance/T1/prompt.md");
+
+        let p = sb.policy("T1", &prompt, Agent::Claude);
+        assert!(p.allow_write.contains(&claude));
+        assert!(!p.allow_write.contains(&home.join(".claude")));
+        // What the CLI runs later stays read-only where it is configured to look...
+        for f in ["settings.json", "hooks", "CLAUDE.md", ".claude.json"] {
+            assert!(p.deny_write.contains(&claude.join(f)), "{f}");
+        }
+        // ...and in the default place.
+        assert!(p.deny_write.contains(&home.join(".claude/settings.json")));
+        assert!(p.deny_write.contains(&home.join(".claude.json")));
+
+        let p = sb.policy("T1", &prompt, Agent::Codex);
+        assert!(p.allow_write.contains(&codex));
+        assert!(!p.allow_write.contains(&home.join(".codex")));
+        assert!(p.deny_write.contains(&codex.join("config.toml")));
+        assert!(p.deny_write.contains(&home.join(".codex/config.toml")));
     }
 
     #[test]

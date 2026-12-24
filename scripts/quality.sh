@@ -25,6 +25,8 @@ work=$(mktemp -d)
 trap 'git worktree remove --force "$work" >/dev/null 2>&1 || true' EXIT
 git worktree add --detach -q "$work" "$sha"
 cd "$work"
+# The web tests and the steps below use $work/target: ignore a target directory configured for the machine.
+export CARGO_TARGET_DIR="$work/target"
 echo "quality: $sha"
 cargo fmt --all --check
 cargo clippy --locked --all-targets -q -- -D warnings
