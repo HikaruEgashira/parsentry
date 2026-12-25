@@ -16,27 +16,42 @@ HTTP 200 returns `{id,key}`. The ID is the SHA-256 hex digest of the normalized 
 
 ## Deployment
 
-The [collector workflow](../.github/workflows/collector.yml) tests changes automatically. Deployment remains opt-in per target. For direct AWS deployment, set `ARTIFACT_BUCKET` and `TOKEN_ARN` as described below and run from `collector/`:
+The [collector workflow](../.github/workflows/collector.yml) only tests changes; it deploys nothing. Deploy from your own environment, from `collector/`.
 
-```sh
-packaged=$(mktemp)
-aws cloudformation package --template-file template.yaml --s3-bucket "${ARTIFACT_BUCKET:?}" --output-template-file "$packaged" &&
-aws cloudformation deploy --template-file "$packaged" --stack-name parsentry-collector --capabilities CAPABILITY_IAM --parameter-overrides TokenSecretArn="${TOKEN_ARN:?}"
-```
-
-Generate a different token per deployment (`openssl rand -hex 32`); use at least 32 random printable ASCII characters without spaces or commas. Store it only in secret storage and authorized clients. Never commit it. Restrict each GitHub environment to `main`. Set the corresponding **repository variable** below to `true` only after configuring the environment. Collector or collector-workflow changes on main deploy enabled targets after tests; pull requests only test. No target is enabled by default.
+Generate a different token per deployment (`openssl rand -hex 32`); use at least 32 random printable ASCII characters without spaces or commas. Store it only in secret storage and authorized clients. Never commit it.
 
 ### Cloudflare Workers
 
 1. Create private R2 bucket `parsentry-evidence` in the Worker account. Do not enable a public domain or `r2.dev`. `wrangler.toml` binds it as `EVIDENCE_BUCKET`.
-2. In `collector-cloudflare`, set variable `CLOUDFLARE_ACCOUNT_ID` and secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts edit for this account) and `COLLECTOR_TOKEN`. Enable repository variable `COLLECTOR_CLOUDFLARE`. Wrangler uploads the secret with the deployment. Use the reported workers.dev URL.
+2. With `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (Workers Scripts edit for this account) and `COLLECTOR_TOKEN` exported from secret storage, run the command below. Wrangler uploads the secret with the deployment. Use the reported workers.dev URL.
+
+   ```sh
+   (
+     set -eu
+     umask 077
+     dir=$(mktemp -d)
+     trap 'rm -rf "$dir"' EXIT
+     test "${#COLLECTOR_TOKEN}" -ge 32
+     jq -n '{COLLECTOR_TOKEN: env.COLLECTOR_TOKEN}' > "$dir/token.json"
+     unset COLLECTOR_TOKEN
+     npx --yes wrangler@4.100.0 deploy --secrets-file "$dir/token.json"
+   )
+   ```
+
 3. For rotation update the secret and redeploy. The Worker uses conditional writes; the R2 binding itself is not write-only.
 
 ### AWS Lambda
 
 1. Create a private deployment artifact bucket and a Secrets Manager secret containing just the token (plain string, not JSON) in the deployment region. Restrict access to Lambda configuration as it contains the resolved token. For rotation use a new secret ARN and redeploy; changing the value alone does not refresh CloudFormation references.
-2. In `collector-aws` set variables `AWS_REGION`, `AWS_ARTIFACT_BUCKET`, `COLLECTOR_TOKEN_ARN`, `AWS_ROLE_ARN`. Trust GitHub OIDC only for audience `sts.amazonaws.com` and subject `repo:OWNER/REPO:environment:collector-aws`. Scope deployment privileges to packaging artifacts, deploying the stack and its resources, passing its execution role and resolving the token. Enable repository variable `COLLECTOR_AWS`.
-3. The workflow packages `src` before deploying `template.yaml`. Read `EndpointUrl` and `BucketName` from stack `parsentry-collector`. Function URL events use payload v2; `NONE` permits HTTP invocation without AWS signatures, not unauthenticated writes. Node.js 22 provides SDK v3. `EVIDENCE_BUCKET` names the private, versioned, retained bucket. The execution role permits only `PutObject` under `evidence/v1/` with `If-None-Match: *`. Leave optional `S3_ENDPOINT` unset except for a trusted S3-compatible test endpoint with isolated test credentials.
+2. Set `ARTIFACT_BUCKET` and `TOKEN_ARN` to them and run the command below. Scope deployment privileges to packaging artifacts, deploying the stack and its resources, passing its execution role and resolving the token.
+
+   ```sh
+   packaged=$(mktemp)
+   aws cloudformation package --template-file template.yaml --s3-bucket "${ARTIFACT_BUCKET:?}" --output-template-file "$packaged" &&
+   aws cloudformation deploy --template-file "$packaged" --stack-name parsentry-collector --capabilities CAPABILITY_IAM --parameter-overrides TokenSecretArn="${TOKEN_ARN:?}"
+   ```
+
+3. The command packages `src` before deploying `template.yaml`. Read `EndpointUrl` and `BucketName` from stack `parsentry-collector`. Function URL events use payload v2; `NONE` permits HTTP invocation without AWS signatures, not unauthenticated writes. Node.js 22 provides SDK v3. `EVIDENCE_BUCKET` names the private, versioned, retained bucket. The execution role permits only `PutObject` under `evidence/v1/` with `If-None-Match: *`. Leave optional `S3_ENDPOINT` unset except for a trusted S3-compatible test endpoint with isolated test credentials.
 
 ## Separate policy evaluation
 
