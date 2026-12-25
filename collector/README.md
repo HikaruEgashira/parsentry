@@ -29,6 +29,7 @@ Generate a different token per deployment (`openssl rand -hex 32`); use at least
    (
      set -eu
      umask 077
+     : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}"
      dir=$(mktemp -d)
      trap 'rm -rf "$dir"' EXIT
      test "${#COLLECTOR_TOKEN}" -ge 32
