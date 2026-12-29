@@ -440,6 +440,10 @@ egress:               # destinations agents may reach besides their model API an
   - "*.internal.example.com"
 ```
 
+Without a model in the command, each CLI uses its own default. To pin the model and the effort, add
+them to `command:`, e.g. `claude -p --model claude-mythos-5-2 --effort high …` and
+`codex exec --json -m gpt-6.3-astra --effort high …`. The run records the model.
+
 ### Agent sandbox
 
 Every harness run, `--agent` commands included, executes inside Anthropic's

@@ -456,6 +456,14 @@ impl Pool<'_> {
         if let Some(t) = sb.honey.as_ref().and_then(|h| h.env()) {
             command.env(crate::honeytoken::ENV_VAR, &t.value);
         }
+        if agent == sandbox::Agent::Codex
+            && let Some(ca) = codex_ca(
+                std::env::var_os("CODEX_CA_CERTIFICATE").is_some()
+                    || std::env::var_os("SSL_CERT_FILE").is_some(),
+            )
+        {
+            command.env("CODEX_CA_CERTIFICATE", ca);
+        }
         // Its own process group, so a honeytoken trip can kill srt and everything under it.
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let child = command
@@ -533,6 +541,8 @@ impl Pool<'_> {
             }
         };
         let mut parser = StreamParser::default();
+        // Codex's stream does not name its model; the command does. A stream that does wins.
+        parser.usage.model = requested_model(&argv);
         let mut raw = std::fs::File::create(&transcript).ok();
         for line in std::io::BufReader::new(child.stdout.take().unwrap())
             .lines()
@@ -698,6 +708,25 @@ fn prepare_codex(
         command.env("CODEX_HOME", local);
     }
     Ok(Some(runtime))
+}
+
+/// The CA bundle for Codex when the environment names none. Inside srt on macOS Codex cannot
+/// load the system's roots, and every request fails ("workspace routing discovery failed").
+fn codex_ca(configured: bool) -> Option<&'static Path> {
+    let system = Path::new("/etc/ssl/cert.pem");
+    (cfg!(target_os = "macos") && !configured && system.is_file()).then_some(system)
+}
+
+/// The model a harness command asks for (`-m X`, `--model X`, `--model=X`).
+fn requested_model(argv: &[String]) -> Option<String> {
+    let name = argv.iter().enumerate().find_map(|(i, a)| {
+        if a == "-m" || a == "--model" {
+            argv.get(i + 1).cloned()
+        } else {
+            a.strip_prefix("--model=").map(str::to_string)
+        }
+    })?;
+    (!name.is_empty()).then_some(name)
 }
 
 fn startup_error(stderr: &str, linked_id: bool) -> String {
@@ -1036,6 +1065,30 @@ pub fn shell_words(s: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requested_model_reads_the_command() {
+        let of = |c: &str| requested_model(&shell_words(c));
+        assert_eq!(
+            of("codex exec --json -m gpt-6.3-astra --effort high -").as_deref(),
+            Some("gpt-6.3-astra")
+        );
+        assert_eq!(
+            of("claude -p --model claude-mythos-5-2").as_deref(),
+            Some("claude-mythos-5-2")
+        );
+        assert_eq!(of("claude --model=opus -p").as_deref(), Some("opus"));
+        assert_eq!(of(CODEX_COMMAND), None);
+    }
+
+    #[test]
+    fn codex_ca_keeps_a_configured_bundle() {
+        assert_eq!(codex_ca(true), None);
+        assert_eq!(
+            codex_ca(false).is_some(),
+            cfg!(target_os = "macos") && Path::new("/etc/ssl/cert.pem").is_file()
+        );
+    }
 
     #[test]
     fn codex_isolates_managed_workspace_and_linked_identity() -> Result<()> {

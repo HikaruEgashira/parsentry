@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.8.3] - 2026-12-29
+
+- Codex runs on macOS when neither `CODEX_CA_CERTIFICATE` nor `SSL_CERT_FILE` is set: the worker passes `/etc/ssl/cert.pem`. Inside the sandbox Codex cannot load the system's certificates, and every run failed with "workspace routing discovery failed".
+- A run records the model its command asks for (`-m`, `--model`) when the harness does not report one, as Codex does not.
+
 ## [4.8.2] - 2026-12-24
 
 - Scans that run at the same time no longer report a broken spec at random: every TLC run gets its own Java temp directory. TLC unpacks its standard modules there under fixed names, so concurrent runs overwrote and deleted each other's files.
