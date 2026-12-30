@@ -52,7 +52,7 @@ Generate a different token per deployment (`openssl rand -hex 32`); use at least
    aws cloudformation deploy --template-file "$packaged" --stack-name parsentry-collector --capabilities CAPABILITY_IAM --parameter-overrides TokenSecretArn="${TOKEN_ARN:?}"
    ```
 
-3. The command packages `src` before deploying `template.yaml`. Read `EndpointUrl` and `BucketName` from stack `parsentry-collector`. Function URL events use payload v2; `NONE` permits HTTP invocation without AWS signatures, not unauthenticated writes. Node.js 22 provides SDK v3. `EVIDENCE_BUCKET` names the private, versioned, retained bucket. The execution role permits only `PutObject` under `evidence/v1/` with `If-None-Match: *`. Leave optional `S3_ENDPOINT` unset except for a trusted S3-compatible test endpoint with isolated test credentials.
+3. The command packages `src` before deploying `template.yaml`. Read `EndpointUrl` and `BucketName` from stack `parsentry-collector`. Function URL events use payload v2; `NONE` permits HTTP invocation without AWS signatures, not unauthenticated writes. Node.js 24 provides SDK v3. `EVIDENCE_BUCKET` names the private, versioned, retained bucket. The execution role permits only `PutObject` under `evidence/v1/` with `If-None-Match: *`. Leave optional `S3_ENDPOINT` unset except for a trusted S3-compatible test endpoint with isolated test credentials.
 
 ## Separate policy evaluation
 
