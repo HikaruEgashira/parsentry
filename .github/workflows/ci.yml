@@ -107,3 +107,21 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  collector:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/collector.yml
+
+  quality-gate:
+    if: always() && github.event_name == 'pull_request'
+    needs: [worker, collector]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both jobs to succeed
+        env:
+          WORKER: ${{ needs.worker.result }}
+          COLLECTOR: ${{ needs.collector.result }}
+        run: |
+          test "$WORKER" = success
+          test "$COLLECTOR" = success
