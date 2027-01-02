@@ -1,10 +1,7 @@
 #!/bin/sh
-# Local quality gate (Treewitness): run every check on a clean checkout of one
-# commit and, only if all pass, record that commit's tree in
-# .github/local-runs/quality for the Treewitness App to verify.
+# Local quality check: run every check on a clean checkout of one commit.
 #
-#   scripts/quality.sh            # check HEAD and write the record
-#   scripts/quality.sh --check    # check only
+#   scripts/quality.sh
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
@@ -35,7 +32,3 @@ cargo run --locked -q -- setup >/dev/null
 cargo test --locked -q
 (cd web && bun install --frozen-lockfile --silent && PARSENTRY_BIN="$work/target/debug/parsentry" bun test --timeout 60000)
 cd "$repo"
-[ "${1:-}" = "--check" ] && exit 0
-mkdir -p .github/local-runs
-"${TREEWITNESS:-treewitness}" --revision "$sha" --output .github/local-runs/quality
-echo "quality: recorded $(cat .github/local-runs/quality)"
