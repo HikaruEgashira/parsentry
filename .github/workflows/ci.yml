@@ -19,9 +19,9 @@ env:
 
 jobs:
   worker:
-    name: Worker (Rust)
+    name: Worker and web
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         timeout-minutes: 5
@@ -59,84 +59,69 @@ jobs:
           npm install -g @anthropic-ai/sandbox-runtime@0.0.83
           srt --version
           srt -- sh -c 'echo ok > /dev/null'
-      - name: Cache cargo
-        timeout-minutes: 5
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Format
-        timeout-minutes: 2
-        run: cargo fmt --all --check
-      - name: Clippy
-        timeout-minutes: 10
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Fetch pinned tla2tools.jar
-        timeout-minutes: 3
-        run: cargo run --locked -q -- setup
-      - name: Test
-        timeout-minutes: 15
-        run: cargo test --locked
-      - name: Upload worker binary
-        timeout-minutes: 5
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: worker
-          path: target/debug/parsentry
-          retention-days: 1
-
-  web:
-    name: Web (Bun)
-    needs: worker
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        timeout-minutes: 5
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Install Bun
         timeout-minutes: 3
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
-      - name: Install Java (TLC)
+      - name: Cache cargo
         timeout-minutes: 5
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          distribution: temurin
-          java-version: "21"
-      - name: Install the agent sandbox (srt)
-        timeout-minutes: 5
-        # Every agent run executes inside sandbox-runtime; the e2e scans run under it.
-        # Ubuntu 24.04 blocks unprivileged user namespaces by default, which bubblewrap needs.
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap socat ripgrep
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          npm install -g @anthropic-ai/sandbox-runtime@0.0.83
-          srt --version
-          srt -- sh -c 'echo ok > /dev/null'
-      - name: Download worker binary
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-main-v2-${{ hashFiles('Cargo.lock') }}
+      - parallel:
+          - name: Format
+            timeout-minutes: 2
+            run: cargo fmt --all --check
+          - name: Clippy
+            timeout-minutes: 10
+            run: cargo clippy --locked --all-targets -- -D warnings
+          - name: Install dependencies
+            timeout-minutes: 3
+            working-directory: web
+            run: bun install --frozen-lockfile
+      - name: Fetch pinned tla2tools.jar
         timeout-minutes: 3
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: worker
-          path: bin
-      - name: Install dependencies
-        timeout-minutes: 3
-        working-directory: web
-        run: bun install --frozen-lockfile
-      - name: Test
+        run: cargo run --locked -q -- setup
+      - name: Test worker
+        timeout-minutes: 15
+        run: cargo test --locked
+      - name: Test web
         timeout-minutes: 10
         working-directory: web
         env:
-          PARSENTRY_BIN: ${{ github.workspace }}/bin/parsentry
+          PARSENTRY_BIN: ${{ github.workspace }}/target/debug/parsentry
+        run: bun test --timeout 60000
+      - name: Save cargo cache
+        if: github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  collector:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/collector.yml
+
+  quality-gate:
+    if: always() && github.event_name == 'pull_request'
+    needs: [worker, collector]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both jobs to succeed
+        env:
+          WORKER: ${{ needs.worker.result }}
+          COLLECTOR: ${{ needs.collector.result }}
         run: |
-          chmod +x "$PARSENTRY_BIN"
-          "$PARSENTRY_BIN" setup
-          bun test --timeout 60000
+          test "$WORKER" = success
+          test "$COLLECTOR" = success

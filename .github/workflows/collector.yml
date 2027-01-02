@@ -1,7 +1,6 @@
 name: Evidence collector
 on:
-  pull_request:
-    paths: ['collector/**', '.github/workflows/collector.yml']
+  workflow_call:
   push:
     branches: [main]
     paths: ['collector/**', '.github/workflows/collector.yml']
