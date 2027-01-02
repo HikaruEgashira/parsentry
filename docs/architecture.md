@@ -125,16 +125,20 @@ mirrored in; agents add what discovery cannot see with `parsentry discover add |
 are derived on every read and never stored: `same-as` (same type and canonical key), `component`
 (connected by any relation) and `tag`.
 
-## CI and quality record
+## CI
 
-![CI and quality record](architecture/ci.png)
+`parsentry scan --no-agent --model <dir>` runs without a harness. It skips inventory, model,
+fix, conformance and translate. Without a model it exits 2. With `--fail-on-error`, a Failed
+evaluation exits 1 unless it reports at least one error and every error is a known, unexpired
+violation. In that case it exits 0. This mode requires `cue`.
 
-`parsentry scan --no-agent --model <dir>` runs without any harness: inventory, model, fix,
-conformance and translate are skipped, and no LLM result, cached or not, enters the verdict. Without
-a model it exits 2; with `--fail-on-error` a Failed evaluation exits 1 unless it reports at least
-one error and every error is a known, unexpired violation. In that case it exits 0. This mode requires `cue`.
+Pull requests run the worker, web and collector checks in GitHub Actions. The quality gate succeeds
+only when both the worker and collector jobs succeed.
 
-Checks for this repository run locally. After committing, `scripts/quality.sh` runs fmt, clippy,
-the Rust tests and the Bun tests on a clean checkout of `HEAD` and, only if all pass, writes
-`.github/local-runs/quality`. The Treewitness App verifies that record on the pull request; a commit
-without one fails the check.
+```mermaid
+flowchart LR
+    pr[Pull request] --> worker[Worker and web checks]
+    pr --> collector[Collector checks]
+    worker --> gate[Quality gate]
+    collector --> gate
+```

@@ -93,7 +93,6 @@ e2e は Java と tla2tools.jar (`parsentry setup`) が要る。CI では欠け�
 手元の常駐: launchd がポートを持ち、接続時に `parsentry web-gate` (`worker/src/gate.rs`) が画面を
 `$PARSENTRY_HOME/web.sock` で起動して中継し、2 分無通信で両方終了する (アイドル時はプロセス 0)。
 
-## Quality gate (Treewitness)
+## Quality checks
 
-検査は手元で行う。PR ごとに、commit 後に `scripts/quality.sh` を実行し、更新された `.github/local-runs/quality` を
-同じ PR に commit する（記録の無い commit が main に入ると Treewitness が落ちる）。GitHub API は最小に使う (polling しない、自動探索は `--max-api-calls` とキャッシュで抑える)。
+Run `scripts/quality.sh` before opening a pull request. GitHub Actions runs the Rust and web checks on each pull request.

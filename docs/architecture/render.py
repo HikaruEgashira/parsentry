@@ -150,16 +150,3 @@ with diagram("ontology", "Discovery and ontology"):
     rel >> groups
     groups >> person
     drafts >> person
-
-# 6. CI and quality
-with diagram("ci", "Headless CI and the quality record"):
-    with Cluster("CI: parsentry scan --no-agent --model <dir>"):
-        m = Document("hand-written model")
-        t = Action("TLC + deterministic\nchecks, cue vet")
-        exit_ = StartEnd("exit 0 / 1 (--fail-on-error)\n/ 2 (cannot run)")
-        m >> t >> exit_
-    with Cluster("pull request quality gate"):
-        q = Action("scripts/quality.sh\nfmt, clippy, tests, bun test\non a clean checkout")
-        rec = Document(".github/local-runs/quality")
-        tw = Decision("Treewitness App\nverifies the record")
-        q >> Edge(label="all pass") >> rec >> Edge(label="committed in PR") >> tw
